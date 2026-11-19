@@ -403,6 +403,11 @@ if(STRATA_BUILD_TESTS)
   target_include_directories(share_rules_test PRIVATE include)
   add_test(NAME share_rules_test COMMAND share_rules_test)
 
+  # which experts the layer-major prompt walk counts and streams: the model's, not the compiled shape's (a 256-expert Coder pack on the 512-expert build, #5104 #6018; header-only, no GPU)
+  add_executable(lm_walk_rule_test tests/prefill/lm_walk_rule_test.cpp)
+  target_include_directories(lm_walk_rule_test PRIVATE include)
+  add_test(NAME lm_walk_rule_test COMMAND lm_walk_rule_test)
+
   # PR #5108: the MMQ row table's over-read margin follows the backend tile bound; every fixup read stays inside (header-only, no GPU)
   add_executable(mmq_ids_margin_test tests/prefill/mmq_ids_margin_test.cpp)
   target_include_directories(mmq_ids_margin_test PRIVATE include)
