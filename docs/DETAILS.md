@@ -1794,7 +1794,12 @@ expert here: none was page-locked):
 A coding agent's recorded conversation on the two cards (a 100K-token start, then 8 turns of 1-5K tokens of code, 128
 tokens written a turn, the same tokens read by both): 137.4 s off, 130.6 s auto (reading 121.1 -> 114.3 s).
 
-## Missed experts in a verify window: the tail is skipped (on by default on CUDA, `STRATA_ROUTE_TAIL_SKIP`)
+## Missed experts in a verify window: the tail is skipped (off by default since MoMoE's 0.2.22 sync, `STRATA_ROUTE_TAIL_SKIP`)
+
+**Off by default** (upstream Strata 0.2.17, engine 0.1.63; MoMoE follows from the 0.2.22 sync): users reported lower quality.
+Upstream measured on an RTX 5090 (UD-Q4_K_XL, 48 prompts, 12,288 forced-token positions) KL 0.0126 against exact routing with the
+skip on (97.3% the same top token) for x1.24 to x1.29 decode. `STRATA_ROUTE_TAIL_SKIP=7` turns it on as before; the rest of this
+section describes it when on.
 
 When a card cannot hold every routed expert, most of a decode token's waiting time is spent on the experts that are not in VRAM:
 their copy over PCIe or their rows on the CPU pool. In a verify window of several tokens, an expert that **every** token of the window
