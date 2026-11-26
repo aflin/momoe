@@ -126,8 +126,7 @@ class LiveStart(unittest.TestCase):
             return procs[-1]
         extra = ["--busy", str(busy)] + (["--never"] if never else [])
         with mock.patch.object(server.subprocess, "Popen", popen), mock.patch.object(server, "ENGINE_READY_S", window), \
-                mock.patch.object(server, "READY_POLL_S", 0.2), mock.patch.object(server, "narrate_start", lambda *a, **k: None), \
-                mock.patch.object(server, "end_leftover_engines", lambda *a, **k: None):
+                mock.patch.object(server, "READY_POLL_S", 0.2), mock.patch.object(server, "narrate_start", lambda *a, **k: None):
             try:
                 eng = StrataEngine("strata", extra, log=log)
             except RuntimeError as e:
