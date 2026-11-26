@@ -12,12 +12,12 @@ from serve.server import ByteTokenizer, ConvCacheLog, MockEngine, Service, serve
 class ConversationCacheClear(unittest.TestCase):
     """Completed non-finite recovery clears the engine's parked conversation cache."""
 
-    PARK = ("strata serve: conversation cache: parked 5000 tokens in 12.0 ms; parked=1 bytes=104857600 evictions=4 "
+    PARK = ("momoe serve: conversation cache: parked 5000 tokens in 12.0 ms; parked=1 bytes=104857600 evictions=4 "
             "snapshot_bytes=104857600 reused_kv_bytes=0\n")
-    RESTORE = "strata serve: conversation cache: restored 4000 tokens (exact) in 30.0 ms; parked=2 bytes=209715200\n"
-    RESTORED_CLEAR = ("strata serve: after non-finite logits (#879): the restored session replaces the live one; "
+    RESTORE = "momoe serve: conversation cache: restored 4000 tokens (exact) in 30.0 ms; parked=2 bytes=209715200\n"
+    RESTORED_CLEAR = ("momoe serve: after non-finite logits (#879): the restored session replaces the live one; "
                       "dropped 1 parked conversation\n")
-    LIVE_CLEAR = ("strata serve: after non-finite logits (#879): dropped the live session, 3 checkpoints, 0 parked "
+    LIVE_CLEAR = ("momoe serve: after non-finite logits (#879): dropped the live session, 3 checkpoints, 0 parked "
                   "conversations and 2 idle slots (1 running slot not kept after their reply); reading this prompt from token 0\n")
 
     def test_clear_formats_preserve_history_for_zero_one_and_multiple_entries(self):
@@ -51,10 +51,10 @@ class ConversationCacheClear(unittest.TestCase):
             self.assertEqual((st["parked"], st["bytes"], st["evictions"], st["parks"], st["restores"],
                               st["last_event"], st["last_tokens"]), (2, 209715200, 4, 1, 1, "restored", 4000))
             with open(log, "a", encoding="utf-8") as f:
-                f.write("strata serve: non-finite logits warning only\n")
+                f.write("momoe serve: non-finite logits warning only\n")
             self.assertEqual(c.poll(str(log), 0)["parked"], 2)  # a warning alone is not an authoritative clear
             with open(log, "a", encoding="utf-8") as f:
-                f.write("strata serve: after non-finite logits (#879): dropped the live session, 3 checkpoints, 0 parked")
+                f.write("momoe serve: after non-finite logits (#879): dropped the live session, 3 checkpoints, 0 parked")
             self.assertEqual(c.poll(str(log), 0)["parked"], 2)  # incomplete lines are deferred
             with open(log, "a", encoding="utf-8") as f:
                 f.write(" conversations and 2 idle slots (1 running slot not kept after their reply); reading this prompt from token 0\n")
@@ -75,7 +75,7 @@ class ConversationCacheClear(unittest.TestCase):
                 cache = ConvCacheLog()
                 before = cache.poll(str(log), 0)
                 with log.open("a", encoding="utf-8") as f:
-                    f.write("strata serve: diagnostic: " + clear)
+                    f.write("momoe serve: diagnostic: " + clear)
                     f.write(clear.rstrip("\n") + " (recovery pending)\n")
                 self.assertEqual(cache.poll(str(log), 0), before)
 

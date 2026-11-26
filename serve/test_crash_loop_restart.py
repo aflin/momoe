@@ -92,7 +92,7 @@ class CrashLoop(unittest.TestCase):
     def test_the_fault_line_above_the_last_one_in_the_log_is_found(self):
         with tempfile.TemporaryDirectory() as d:
             log = Path(d) / "engine.log"
-            log.write_text("strata serve: verify: layer 0 never rang (operation not supported on global/shared address space)\nstrata: exiting\n", encoding="utf-8")
+            log.write_text("momoe serve: verify: layer 0 never rang (operation not supported on global/shared address space)\nstrata: exiting\n", encoding="utf-8")
             refused = self.ask(service(DyingEngine("strata: exiting", log_path=str(log))), 5)
             self.assertIn("STRATA_HC_Q8_TC=0", refused[0])
 

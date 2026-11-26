@@ -4586,7 +4586,7 @@ int main(int argc, char** argv) {
             // a --max-context set by hand past the trained one ran without a word: setup adds yarn there, a config
             // written by hand did not
             if (trained >= 1 && (double) o.max_context > trained)
-                std::fprintf(stderr, "strata generate: WARNING: --max-context %lld is past the model's trained context "
+                std::fprintf(stderr, "momoe generate: WARNING: --max-context %lld is past the model's trained context "
                                      "of %.0f and no rope scaling is active: positions past it rotate by angles the model "
                                      "never saw, and it can lose track there. To extend the context: --rope-scaling yarn "
                                      "--rope-scale %.3g (what setup writes above %.0f)\n",

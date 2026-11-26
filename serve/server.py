@@ -757,7 +757,7 @@ class ConvCacheLog:
     # #879: these two completed recovery messages follow ConversationCache::clear(), which removes every parked
     # entry and its retained K/V.  Keep history counters: the clear is not a cache park or restore event.
     CLEARED = re.compile(
-        r"strata serve: after non-finite logits \(#879\): (?:the restored session replaces the live one; dropped \d+ parked "
+        r"momoe serve: after non-finite logits \(#879\): (?:the restored session replaces the live one; dropped \d+ parked "
         r"conversations?|dropped the live session, \d+ checkpoints?, \d+ parked conversations? and \d+ idle slots? "
         r"\(\d+ running slots? not kept after their reply\); reading this prompt from token 0)$")
     EVENT = re.compile(r"conversation cache: (parked|skipped|restored) (\d+) tokens.*?parked=(\d+) bytes=(\d+)"
@@ -4131,7 +4131,7 @@ class Service:
             times.append(now)
         if len(times) >= self.CRASH_LOOP_MAX:
             why = self._engine_last_words()
-            print(f"[strata] the engine stopped {len(times)} times in {self.CRASH_LOOP_WINDOW_S / 60:g} minutes (exit code {code}); "
+            print(f"[momoe] the engine stopped {len(times)} times in {self.CRASH_LOOP_WINDOW_S / 60:g} minutes (exit code {code}); "
                   f"not starting it again for now. The last thing it said: {why or 'nothing'}", flush=True)
             raise EngineDied(self._crash_loop_text(len(times), why))
 
@@ -6674,7 +6674,7 @@ def make_handler(svc: Service):
                 if getattr(self, "answer_started", False):
                     raise
                 import traceback
-                print(f"[strata] 500 internal error ({type(e).__name__}: {e}):\n" + traceback.format_exc(), flush=True)
+                print(f"[momoe] 500 internal error ({type(e).__name__}: {e}):\n" + traceback.format_exc(), flush=True)
                 self._note(error=f"{type(e).__name__}: {e}")
                 message = f"internal server error ({type(e).__name__}: {e})"
                 self._json(500, responses_error_body(message, "server_error") if path == "/v1/responses"
