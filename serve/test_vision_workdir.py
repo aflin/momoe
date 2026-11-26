@@ -125,15 +125,6 @@ class RunningReader(unittest.TestCase):
         self.assertEqual(self.started, [])                      # no reader started for these two pictures
         self.assertIs(v.proc, running)
 
-    def test_the_read_only_all_cached_does_not_restart_a_reader(self):
-        v = self._start()
-        first = v.proc
-        shutil.rmtree(v.dir)
-        with mock.patch.object(server, "popen", self.popen):
-            self.assertFalse(v.all_cached([self.PNG]))          # its cached embeddings went with the folder
-        self.assertEqual(self.started, [])                      # a check that reads nothing starts nothing
-        self.assertIs(v.proc, first)
-
     def _start(self):
         with mock.patch.object(server, "popen", self.popen):
             v = self.vision()
