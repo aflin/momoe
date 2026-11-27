@@ -2074,10 +2074,11 @@ class StrataEngine:
         free = [b for b in self.slot_order if not self.slot_busy[b]]
         if not free:
             return None
-        if getattr(self, "inkling_engine", False):
-            # Inkling: a pass that continues the stream of a slot still ending (its thinking budget's wrap-up: the prompt,
-            # the thinking, the wrap-up) waits the moment until that slot is free, rather than reading it all again in
-            # another slot and overwriting the conversation that one held
+        if getattr(self, "slot_gs", 0) <= 1:     # (pipelined groups keep no idle slot as a cache: nothing to wait for)
+            # a pass that continues the stream of a slot still ending (a thinking budget's wrap-up: the prompt, the thinking,
+            # the wrap-up) waits the moment until that slot is free, rather than taking another slot - and overwriting the
+            # conversation that one held (Inkling read it all again there; Strata's engine copies it across, but the other
+            # slot's conversation is still gone)
             for b, st in list(getattr(self, "slot_pending", {}).items()):
                 k = len(st) - 1
                 if b in self.slot_releasing and k >= 1 and len(prompt) > k and prompt[:k] == st[:k]:

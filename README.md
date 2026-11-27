@@ -168,9 +168,10 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
 - **DeepSeek-V4.1-Flash** (249 GB of files with its n-gram table): on a PC upstream Strata's DeepSeek engine, on the
   Spark and a Mac MoMoE's; checked against each other, the measurements and the memory it needs:
   [docs/DEEPSEEK41.md](docs/DEEPSEEK41.md).
-- **Inkling-2-Mini** (Thinking Machines, 26B-A3.4B, a 15.7 GB file): upstream Strata's Inkling engine on a PC with an
-  NVIDIA card; it reads a 4,359-token prompt in 9.0 s, and pictures (opt-in) on the CPU, about 6 s for 640x400. Its
-  drafting was slower on the 4070 Ti and is off: [docs/INKLING.md](docs/INKLING.md).
+- **Inkling-2-Mini** (Thinking Machines, 26B-A3.4B, 9-23 GB files): upstream Strata's Inkling engine on a PC with an
+  NVIDIA card. On the 12 GB card UD-IQ4_XS writes 46 tok/s and UD-Q2_K_XL 81 (less exact: every version's speed and KL
+  against the 8-bit file are measured); pictures (opt-in) are read on the CPU, about 6-8 s for 640x400, and not again for
+  a follow-up: [docs/INKLING.md](docs/INKLING.md).
 - **Details:** how each column was measured, drafting per model, and the engines' speed-ups:
   [design/benchmark-notes.md](design/benchmark-notes.md). The raw numbers are in [bench/results](bench/results).
 
