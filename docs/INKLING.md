@@ -115,8 +115,16 @@ The engine's `--bench`, prompt reading and writing in tok/s at a 512 / 4,096 / 1
 
 Through the server, main + helper: UD-IQ4_XS writes a code answer at 50.1 tok/s (one card 46.0) and reads a
 4,359-token prompt in 5.2 s (one card 9.4); UD-Q8_K_XL 38.1 tok/s and 8.4 s (one card 30.4 and about 12). Answers,
-tool calls, pictures and the reused follow-up as on one card. With UD-IQ4_XS on two cards the same prompt sent again
-is read again; a next turn reuses it.
+tool calls, pictures and the reused follow-up as on one card.
+
+## Reusing the conversation
+
+Each request's prompt-end checkpoint lets the next turn read only its new tokens, even when the client sends the history
+back otherwise than the model wrote it (an agent drops the hidden thinking). A later pass of a request (the thinking
+budget's wrap-up) keeps that checkpoint: the server sends the engine `ckpt=0` for it, as upstream's does. Measured on a
+4,355-token conversation, one card, layer split and main + helper, UD-IQ4_XS and UD-Q8_K_XL: the same prompt again, the
+next turn as written and the next turn with the thinking dropped each reused all but the new tokens (before `ckpt=0`, a
+reply that reached its budget left the turn after it with nothing reused).
 
 A prompt of 16K tokens is read slowly with UD-Q8_K_XL in every placement, as with UD-IQ4_XS on one card without
 `STRATA_INK_DRAFTER=dspark`: the engine reads a long prompt slowly when its K/V in VRAM is mid-sized (5,632 tokens for

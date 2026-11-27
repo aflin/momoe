@@ -13,6 +13,12 @@ class Images(unittest.TestCase):
         self.assertTrue(keys.endswith(" image=/tmp/c.jpg"))
         self.assertNotIn("image=", server.StrataEngine.sampling_keys(s))
 
+    def test_a_later_pass_keeps_the_prompt_checkpoint(self):
+        # a thinking budget's wrap-up pass sends ckpt=0, so the engine keeps the checkpoint of the request's first pass
+        self.assertTrue(server.StrataEngine.sampling_keys({"strata_keep_ckpt": True}, inkling=True).endswith(" ckpt=0"))
+        self.assertNotIn("ckpt", server.StrataEngine.sampling_keys({}, inkling=True))
+        self.assertNotIn("ckpt=0", server.StrataEngine.sampling_keys({"strata_keep_ckpt": True}))
+
     def test_cap_default(self):
         self.assertEqual(inkling_kind.image_cap_pixels({}, environ={}), 800_000)
         self.assertEqual(inkling_kind.image_cap_pixels({"inkling_image_max_mp": 0}, environ={}), 0)
