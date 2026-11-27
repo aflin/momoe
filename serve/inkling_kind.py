@@ -258,7 +258,13 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
             if at + 1 < len(args) and "," not in str(args[at + 1]):
                 args[at + 1] = local_spec
         if is_cuda and "--layer-split" not in args and "--ep-split" not in args:
-            args += ["--layer-split", str(cfg["layer_split"]) if cfg.get("layer_split") else "auto"]
+            # MoMoE: two cards are a main card and a helper (expert parallel, "ep2": each layer's experts shared between
+            # them).  The engine's own choice for two different cards is a layer split; measured on an RTX 4070 Ti + RTX 3060
+            # (UD-IQ4_XS, --bench, prompt / writing tok/s at 512, 4K and 16K tokens): ep2 988 / 923 / 856 and 50.8 / 49.3 /
+            # 37.8, the layer split 652 / 615 / 585 and 44.7 / 43.2 / 40.4; UD-Q8_K_XL ep2 599 / 561 and 38.7 / 37.2 against
+            # 277 / 145 and 40.2 / 29.5.  "layer_split" in the config ("auto" or the engine's split) chooses otherwise.
+            default = "ep2" if n_gpus == 2 else "auto"
+            args += ["--layer-split", str(cfg["layer_split"]) if cfg.get("layer_split") else default]
         # Drop single-GPU expert caps when running multi-GPU unless the user explicitly pinned them in user_args.
         if "--vram-experts-gb" not in mine_flags:
             args = _strip_flag(args, "--vram-experts-gb")
