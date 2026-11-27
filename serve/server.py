@@ -74,6 +74,7 @@ from serve.structured import StructuredOutputError, prepare_format, validated_js
 from serve import responses as responses_api  # noqa: E402
 from serve.responses import ResponsesError, error_body as responses_error_body  # noqa: E402
 from serve import images as images_api  # noqa: E402
+from serve import inkling_dialect, inkling_kind  # noqa: E402   (Inkling-2-Mini, from upstream Strata)
 
 IM_END = "<|im_end|>"
 IMAGE_PAD = "<|image_pad|>"
@@ -902,6 +903,7 @@ class StrataEngine:
                  env: dict | None = None, lazy: bool = False, cpus: list[int] | None = None, _attempt: int = 0):
         self.spawn = (exe, list(args), cwd, log, env, False, cpus)   # to start it again after it died (issue #27)
         self.session_save_reclaim = '--session-save-reclaim' in args
+        self.inkling_engine = inkling_kind.is_inkling_exe(exe)   # Inkling-2-Mini's strata-inkling (serve/inkling_kind.py)
         paths = {k: v for k, v in zip(args, args[1:]) if k in ("--native", "--pack")}
         self.model_path = paths.get("--native") or paths.get("--pack", "pack/full")
         self.log_path = log
@@ -1311,7 +1313,7 @@ class StrataEngine:
                 raise EngineDied("the engine did not answer the VRAM command")
 
     @staticmethod
-    def sampling_keys(sampling: dict) -> str:
+    def sampling_keys(sampling: dict, inkling: bool = False) -> str:
         keys = ""
         t = sampling.get("temperature")
         if isinstance(t, (int, float)) and float(t) > 0.0:
@@ -1348,6 +1350,8 @@ class StrataEngine:
         seed = sampling.get("seed")
         if isinstance(seed, int) and seed > 0:
             keys += f" seed={seed}"
+        if inkling:            # strata-inkling: the sampling keys above, none of the Flash-Next engine's (upstream's rule)
+            return keys
         # engine settings for this request only (a request's "strata_tune"), measured without a restart
         tune = sampling.get("strata_tune")
         if isinstance(tune, dict):
@@ -1725,7 +1729,7 @@ class StrataEngine:
             raise EngineDied("the engine is unavailable; this request was not sent")
         self.progress, self.progress_ms, self.reused = None, 0, 0
         born = self.gen                                 # the engine process this request is sent to
-        keys = self.sampling_keys(sampling or {})
+        keys = (self.sampling_keys(sampling or {}, inkling=True) if getattr(self, 'inkling_engine', False) else self.sampling_keys(sampling or {}))
         out: list[int] = []
         pending: list[int] = []
         prompt, left = list(ids), int(max_new)
@@ -2149,8 +2153,8 @@ class StrataEngine:
         self.progress, self.progress_ms, self.reused = None, 0, 0
         self.prefill_tok_s_mean = None
         # an image request takes the same sampling keys as text (#75: it used to decode greedily whatever was asked)
-        head = f"GENI {int(max_new)}{self.sampling_keys(sampling or {})} {embeddings}" if embeddings else \
-            f"GEN {int(max_new)}{self.sampling_keys(sampling or {})}"
+        head = f"GENI {int(max_new)}{(self.sampling_keys(sampling or {}, inkling=True) if getattr(self, 'inkling_engine', False) else self.sampling_keys(sampling or {}))} {embeddings}" if embeddings else \
+            f"GEN {int(max_new)}{(self.sampling_keys(sampling or {}, inkling=True) if getattr(self, 'inkling_engine', False) else self.sampling_keys(sampling or {}))}"
         try:
             self.proc.stdin.write(f"{head} {','.join(str(int(t)) for t in ids)}\n")
             self.proc.stdin.flush()
@@ -3089,6 +3093,8 @@ def engine_args(cfg: dict) -> list[str]:
     config: "auto" by default, or the first layer of each later GPU's share, e.g. "18" or "16,32"; see
     layer_split_value).  Momoe's ggml engine (momoe-cuda, momoe-metal) gets none of the options for Strata's engine:
     it ends at an option it does not know, and its --batch is the prompt's chunk size."""
+    if inkling_kind.is_inkling(cfg):            # Inkling-2-Mini's engine takes its own flags (serve/inkling_kind.py)
+        return inkling_kind.engine_args(cfg, cfg.get("exe"))
     args = list(cfg["args"])
     ggml = runconfig.ggml_engine(cfg)
     if ggml:
@@ -3918,10 +3924,26 @@ class Service:
             self.stop_ids = {int(eos)}
             self.parser_cls = dsml.DsmlOutputParser
             self._force_text = dsml.to_dsml_force
+        elif family == inkling_kind.ARCH:
+            # Inkling-2-Mini (upstream Strata's serve/inkling_dialect.py): its end tokens, its channel tokens read by
+            # InklingOutputParser, a forced call opened in its own form.  The channel tags' ids, so a tag the model
+            # writes as plain text (quoting one) is not read as a channel.
+            from serve.frontend import InklingOutputParser
+            self.stop_ids = set(inkling_kind.end_ids(self.tok)) or self.stop_ids
+            self.parser_cls = InklingOutputParser
+            self._force_text = inkling_dialect.force_text
+            ids = set()
+            for tag in inkling_dialect.ALL_CHANNEL_TAGS:
+                with contextlib.suppress(Exception):
+                    one = self.tok.encode(tag, parse_special=True)
+                    if len(one) == 1:
+                        ids.add(int(one[0]))
+            self.inkling_special_ids = ids or None
         import serve.frontend as _frontend
         _frontend.use_family(family)
 
     _force_text = None
+    inkling_special_ids = None              # Inkling-2-Mini: its channel tokens' ids (set_family)
 
     def force_text(self, force):
         """A forced call's opening text in the family's own form (DSML for DeepSeek-V4.1)."""
@@ -4620,6 +4642,12 @@ class Service:
         thinking) is rendered as a default one up to the answer - the same prompt start, so the conversation cache
         keeps it - and its effort follows in a short system turn right before the answer (thinking off: the template's
         empty thinking block).  The engine (--tail-role-token) checkpoints in front of that turn."""
+        if self.family == inkling_kind.ARCH:          # Inkling-2-Mini: its thinking level reaches the template (upstream #6612 #6620 #6627)
+            tk = inkling_dialect.template_kwargs(kwargs)
+            on = tk.get("enable_thinking") is True
+            rendered = self.template.render(inkling_dialect.prepare_messages(messages, has_tools=bool(tools), thinking=on),
+                                            tools=tools, **tk)
+            return inkling_dialect.finish_prompt(rendered, has_tools=bool(tools), thinking=on)
         if self.glm and kwargs.get("reasoning_effort"):     # GLM-5's levels: low, high and max (its default)
             kwargs = dict(kwargs)
             g = {"low": "low", "medium": "high"}.get(kwargs["reasoning_effort"])
@@ -5220,7 +5248,10 @@ class Service:
                                     break
                                 piece = detok.push(t)
                                 tail = (tail + piece)[-2:]
-                                evs = cut(parser.feed(piece))
+                                if self.inkling_special_ids is not None and hasattr(parser, "feed_token"):
+                                    evs = cut(parser.feed_token(piece, is_special=t in self.inkling_special_ids))
+                                else:
+                                    evs = cut(parser.feed(piece))
                                 self._note(n, evs, st, rate)
                                 last_print = self._progress(last_print, st=st)
                                 for ev in evs:
@@ -8179,7 +8210,7 @@ def main() -> int:
                   fit_max_tokens=a.fit_max_tokens or (not a.no_fit_max_tokens and cfg.get("fit_max_tokens") is not False))
     if a.engine == "strata":                            # the model card's sampling when nothing else is said (see MODEL_CARD_SAMPLING)
         svc.model_arch = cfg.get("arch") or "qwen4exp"
-        svc.set_family(svc.model_arch if svc.model_arch == "deepseek41" else None)
+        svc.set_family(svc.model_arch if svc.model_arch in ("deepseek41", inkling_kind.ARCH) else None)
     svc.answer_room = cfg.get("answer_room") is not False
     svc.reasoning_close_retry = cfg.get("reasoning_close_retry") is True    # #1053: opt-in, off by default
     if cfg.get("images"):                               # image generation (serve/images.py), set up by setup --images
