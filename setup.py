@@ -6002,7 +6002,7 @@ def write_config(path: Path, cfg: dict):
 # "sampling" or "mcp_servers" block, "allowed_hosts", "cors_origins" - and is kept when setup runs again
 SETUP_KEYS = frozenset({"exe", "args", "cwd", "tokenizer", "model_name", "log", "lib_dirs", "port", "backend", "env",
                         "gpu", "gpus_asked", "layer_split", "host", "api_key", "draft_vocab", "vision"})
-SETUP_ENV = frozenset({"STRATA_HIPBLASLT_TUNING", "STRATA_ROCBLAS_TUNING", "STRATA_RESIDENT_PIN", "STRATA_NO_ARENA_THP", "STRATA_MMQ_KQ", "STRATA_HC_Q8",
+SETUP_ENV = frozenset({"STRATA_INK_DRAFTER", "STRATA_HIPBLASLT_TUNING", "STRATA_ROCBLAS_TUNING", "STRATA_RESIDENT_PIN", "STRATA_NO_ARENA_THP", "STRATA_MMQ_KQ", "STRATA_HC_Q8",
                        "STRATA_ROUTE_TAIL_SKIP"}) | frozenset(GFX1103_SWITCHES) | frozenset(GFX1150_SWITCHES)   # the "env" entries setup writes (the gfx1103 switches are setup's too: a re-run refreshes them, they do not linger)
 # 0.1.44 added these three, written for Unsloth's files only (unsloth_default_env).  In any other model's config they are the
 # user's own (STRATA_ROUTE_TAIL_SKIP=0 to turn the tail skip off, STRATA_MMQ_KQ=1 ...): a setup run again keeps them there
@@ -8948,8 +8948,9 @@ INKLING_FILES = {
 # The picture reader strata-inkling reads (--vision): upstream's own file (the mmproj GGUFs are llama.cpp's and it does not read
 # them).  v1, the one this engine's source (b28ca95e3) pins; on CUDA the engine encodes pictures on the CPU.
 INKLING_VISION_REPO = "strata-engine/Inkling-2-Mini-Strata"
-INKLING_VISION_FILE = "Inkling-2-Mini-Vision.strata"
-INKLING_VISION_PIN = (636_526_592, "6589eff47f9c20bc3a032faa3d449f10bf4f04a84cc6b2ee8a44d51d2b6fc677")
+INKLING_VISION_FILE = "Inkling-2-Mini-Vision-v2.strata"     # upstream 0.2.23's: the same 422 tensors as v1, laid out for 16 KiB pages
+INKLING_VISION_PIN = (636_551_168, "34a176505276729b58744fc9ee40a5005bbff9a590d8e1f7dbe82baf33ef07d5")
+INKLING_VISION_V1 = ("Inkling-2-Mini-Vision.strata", 636_526_592, "6589eff47f9c20bc3a032faa3d449f10bf4f04a84cc6b2ee8a44d51d2b6fc677")   # an earlier install's: kept and used
 INKLING_FAMILIES = {
     "inkling2": {
         "title": "Inkling-2-Mini", "by": "Thinking Machines; GGUFs by Unsloth", "arch": "inkling2_loop",
@@ -9094,10 +9095,13 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
         say("  picture is made smaller to 0.8 MP first), and a follow-up question about it reads it again.")
         images = ask("Do you want images?", ["y", "n"], "n", a.yes) == "y"     # off by default, as for every Momoe model
     ok("images: " + ("on (read on the CPU)" if images else "off"))
-    vis = folder / INKLING_VISION_FILE
+    vis, vis_pin = folder / INKLING_VISION_FILE, INKLING_VISION_PIN
+    old = folder / INKLING_VISION_V1[0]
+    if images and not vis.exists() and old.exists():
+        vis, vis_pin = old, INKLING_VISION_V1[1:]       # v1 from an earlier install: the same weights, nothing to download
     left = 0 if (f.exists() and (done(f) or a.gguf_dir)) else size / 1e9
-    if images and not (vis.exists() and (done(vis) or vis.stat().st_size == INKLING_VISION_PIN[0])):
-        left += INKLING_VISION_PIN[0] / 1e9
+    if images and not (vis.exists() and (done(vis) or vis.stat().st_size == vis_pin[0])):
+        left += vis_pin[0] / 1e9
     probe = folder if folder.exists() else (folder.parent if folder.parent.exists() else Path(a.models_dir))
     if left:
         free = free_gb(probe)
@@ -9125,9 +9129,9 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
     verify_sha256(f, size, sha, own=bool(a.gguf_dir))
     ok(f"model file: {f}")
     if images:
-        if not (vis.exists() and (done(vis) or vis.stat().st_size == INKLING_VISION_PIN[0])):
+        if not (vis.exists() and (done(vis) or vis.stat().st_size == vis_pin[0])):
             download(hf(INKLING_VISION_REPO) + vis.name, vis)
-        verify_sha256(vis, *INKLING_VISION_PIN)
+        verify_sha256(vis, *vis_pin)
         ok(f"picture reader: {vis}")
 
     step(6, "preparing the model for Momoe")
@@ -9141,7 +9145,11 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
     cfg = {"exe": str(exe), "args": args, "cwd": str(ROOT), "tokenizer": str(pack / "tokenizer"),
            "model_name": f"{fam['name']}-{model.lower()}", "arch": fam["arch"], "drafting": "off",
            "log": str(ROOT / "logs" / (cfg_path.stem + ".log")), "lib_dirs": lib_dirs, "port": port, "setup_tag": tag,
-           "gpu": [c["index"] for c in cards] if len(cards) > 1 else cards[0]["index"]}
+           "gpu": [c["index"] for c in cards] if len(cards) > 1 else cards[0]["index"],
+           # strata-inkling 0.1.70 without a drafter gives the room it held for one to the K/V in VRAM, and then reads a long
+           # prompt far slower: on an RTX 4070 Ti, a 16K-token prompt 139.6 tok/s against 551 (writing 23.7 against 18.9).
+           # STRATA_INK_DRAFTER=dspark keeps 0.1.69's plan (the room held, drafting still off: --draft off)
+           "env": {"STRATA_INK_DRAFTER": "dspark"}}
     if par and par > 1:
         # opt-in: requests decode together in the engine's slots.  On an RTX 4070 Ti four slots gave 65.1 tok/s in all
         # against 38.0 one after another, each request taking about twice as long: one at a time is the default
