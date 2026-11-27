@@ -3290,7 +3290,7 @@ int main(int argc, char** argv) {
             // stopped the engine at the first longer one ("iq_embed_rows: invalid argument").  auto stays at 32768.
             constexpr int64_t kMaxChunk = 65280;   // the largest multiple of 256 under that limit
             if (o.prefill_chunk > kMaxChunk) {
-                std::fprintf(stderr, "strata: --prefill %s: a prompt chunk is at most %lld tokens (one grid row per token, "
+                std::fprintf(stderr, "momoe generate: --prefill %s: a prompt chunk is at most %lld tokens (one grid row per token, "
                                      "#2743); using %lld\n", v.c_str(), (long long) kMaxChunk, (long long) kMaxChunk);
                 o.prefill_chunk = kMaxChunk;
             }
