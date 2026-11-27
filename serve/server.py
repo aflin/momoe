@@ -1364,6 +1364,8 @@ class StrataEngine:
         if inkling:            # strata-inkling: the sampling keys above, none of the Flash-Next engine's (upstream's rule)
             for p in sampling.get("strata_inkling_images") or []:      # its pictures: files it reads itself, in prompt order
                 keys += " image=" + inkling_kind.encode_path(p)
+            if sampling.get("strata_keep_ckpt") is True:                 # a later pass of one request: keep the slot's checkpoint
+                keys += " ckpt=0"
             return keys
         # engine settings for this request only (a request's "strata_tune"), measured without a restart
         tune = sampling.get("strata_tune")
@@ -5284,11 +5286,18 @@ class Service:
                     prompt, thought, wraps = ids, 0, 0  # thought: the reasoning tokens so far (the budget's count); wraps: wrap-ups so far
                     for ev in opening:
                         yield "event", ev
+                    passes = 0
                     while True:
                         segment_before = getattr(self.engine, "last", None)
                         segments_before = len(segments)     # (#879: a pass sent again leaves no segment)
-                        gen = self.engine.generate(prompt, max_new - n, sampling, cancel, embeddings=emb) if emb \
-                            else self.engine.generate(prompt, max_new - n, sampling, cancel)
+                        # Inkling: a later pass of this request (a thinking budget's wrap-up, a retry) keeps the prompt-end
+                        # checkpoint of the first one (ckpt=0, as upstream's server sends it): its longer prompt would replace
+                        # it, and the next turn - whose history the client sends back without the thinking - could not match
+                        pass_sampling = {**(sampling or {}), "strata_keep_ckpt": True} if (
+                            passes and inkling and str((getattr(self.engine, "info", None) or {}).get("ckpt_key")) == "1") else sampling
+                        passes += 1
+                        gen = self.engine.generate(prompt, max_new - n, pass_sampling, cancel, embeddings=emb) if emb \
+                            else self.engine.generate(prompt, max_new - n, pass_sampling, cancel)
                         recover_prompt = None
                         seg, wrap, leaving = [], False, False   # this pass's tokens; the budget is reached; closed
                         nonfinite = False               # #879: the engine ended this pass on non-finite logits
