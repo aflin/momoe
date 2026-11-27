@@ -90,6 +90,8 @@ HF_REVISIONS = {
     "unsloth/LFM2.5-24B-A2B-GGUF": "aacc77834f6aa568c93b4dbd6d295059736be98c",  # 2026-10-20 (faa77113 is gone; the same files)
     "unsloth/LFM2.5-8B-A1B-GGUF": "37563684c4a625e9958906fd924e15095cf9c896",
     "unsloth/DeepSeek-V4.1-Flash-1017-GGUF": "f924b94f19c1fea02c06a65c8475b0a45e2b88b1",             # 2026-10-20 (upstream's port reference)
+    "unsloth/Inkling-2-Mini-GGUF": "8078d149286eec7193795413b9e0643da6d11fa1",                       # 2026-11-23 (every GGUF re-uploaded)
+    "strata-engine/Inkling-2-Mini-Strata": "5623ceb47d7a01db827460ce1c23e7818a75661b",               # 2026-11-26 (upstream's picture reader file)
     "ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF": "cb02422c900df489cea5833e8a92171224059b3c",    # 2026-10-24 (the final 1.75 / 2.00 / 2.25 sets)
 }
 
@@ -2178,7 +2180,8 @@ def model_choices() -> list:
     ggml families' sizes)."""
     return list(dict.fromkeys([*(size_of(m) for m in MODELS), *MODELS,
                                *(q for f in GGML_FAMILIES.values() for q in f["models"]),
-                               *(m for f in MULTI_FILE_FAMILIES.values() for m in f["models"])]))
+                               *(m for f in MULTI_FILE_FAMILIES.values() for m in f["models"]),
+                               *(m for f in INKLING_FAMILIES.values() for m in f["models"])]))
 
 
 def config_tag(cfg_path: Path) -> str:
@@ -6413,6 +6416,7 @@ def update_install(have: list, a) -> int:
     update_installed_engine()
     update_ggml_engines()                              # Momoe: momoe-metal / momoe-cuda, when src/metal changed
     update_dsv41_engine([json.loads(p.read_text(encoding="utf-8-sig")) for p in have])   # strata-dsv41, when src/dsv41 changed
+    update_inkling_engine([json.loads(p.read_text(encoding="utf-8-sig")) for p in have])  # strata-inkling, when src/inkling2 changed
     mtp_done: set = set()
     for cfg_path in have:
         cfg = upgrade_config(cfg_path, json.loads(cfg_path.read_text(encoding="utf-8-sig")))
@@ -8924,6 +8928,240 @@ def install_dsv41(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
     return start(cfg_path, port)
 
 
+# ------------------------------------------------------------------------------------------------ Inkling-2-Mini
+# Thinking Machines' Inkling-2-Mini (Apache-2.0; Unsloth's GGUFs) on upstream Strata's own engine for it, strata-inkling
+# (src/inkling2, vendored from upstream b28ca95e3; built as its own CMake project into engine-inkling/).  NVIDIA cards for now.
+# Sizes and SHA-256 of the files at the pinned revision (2026-11-23).  Measured on firefly's RTX 4070 Ti + 62 GB of RAM
+# (UD-IQ4_XS, through the server): 45-49 tok/s writing, a 4,359-token prompt read in 9.0 s.  Drafting (DSpark) is off: on
+# that card it measured slower (37.7 / 43.9 / 35.5 tok/s against 45.0 / 49.3 / 44.7).  Pictures: opt-in (--vision yes).
+INKLING_EXE = "strata-inkling.exe" if WIN else "strata-inkling"
+INKLING_REPO = "unsloth/Inkling-2-Mini-GGUF"
+INKLING_SOURCES = ("src/inkling2", "src/quant", "src/artifact/strata_reader.cpp", "src/hy4flash/run", "include",
+                   "third_party/zstd-dec", "third_party/stb", "cmake/strata_symbols.cmake")
+INKLING_FILES = {
+    "Inkling-2-Mini-UD-Q8_K_XL.gguf": (22_867_452_896, "2da51788d43a17e1f033bec420fa83ba9cb87ac1f0130dc9135a4d2ed2678b68"),
+    "Inkling-2-Mini-UD-Q4_K_XL.gguf": (17_629_760_736, "e64276656f072e9b2197a61723667cbdb71da66a716ffd966e572c21088f3cd3"),
+    "Inkling-2-Mini-UD-IQ4_XS.gguf": (15_733_756_512, "374970bf6f151fc50da49419751c3e77b82e373a3b9445ded617bd386cd12163"),
+    "Inkling-2-Mini-UD-IQ3_XXS.gguf": (11_663_310_784, "fd9ccedae17c1bb89744612fbb46730b5275f2a342133d0419776bd1ae311657"),
+    "Inkling-2-Mini-UD-Q2_K_XL.gguf": (9_138_716_608, "b42841608ea380ddde5a3f1125081357128a3c71b80d006246de4e31292fc6c1"),
+}
+# The picture reader strata-inkling reads (--vision): upstream's own file (the mmproj GGUFs are llama.cpp's and it does not read
+# them).  v1, the one this engine's source (b28ca95e3) pins; on CUDA the engine encodes pictures on the CPU.
+INKLING_VISION_REPO = "strata-engine/Inkling-2-Mini-Strata"
+INKLING_VISION_FILE = "Inkling-2-Mini-Vision.strata"
+INKLING_VISION_PIN = (636_526_592, "6589eff47f9c20bc3a032faa3d449f10bf4f04a84cc6b2ee8a44d51d2b6fc677")
+INKLING_FAMILIES = {
+    "inkling2": {
+        "title": "Inkling-2-Mini", "by": "Thinking Machines; GGUFs by Unsloth", "arch": "inkling2_loop",
+        "about": "26B with 3.4B active a word (some layers run three times): 9-23 GB of disk; its own engine",
+        "tag": "inkling-2-mini-", "name": "inkling-2-mini", "context": 32768,
+        "license": "Apache-2.0: https://huggingface.co/thinkingmachines/Inkling-2-Mini",
+        "models": {   # ram_gb: the RAM it is recommended from (the file in pinned RAM beside the card's share, plus room)
+            "UD-Q8_K_XL": {"about": "8-bit, 22.9 GB: the closest to the original; not measured here", "ram_gb": 48},
+            "UD-Q4_K_XL": {"about": "4-bit, 17.6 GB; not measured here", "ram_gb": 32},
+            "UD-IQ4_XS": {"about": "4-bit, 15.7 GB: measured on an RTX 4070 Ti, 45-49 tok/s", "ram_gb": 24},
+            "UD-IQ3_XXS": {"about": "3-bit, 11.7 GB; not measured here", "ram_gb": 16},
+            "UD-Q2_K_XL": {"about": "2-bit, 9.1 GB: for 16 GB of RAM, weaker; not measured here", "ram_gb": 12},
+        },
+        "default": "UD-IQ4_XS",
+    },
+}
+
+
+def inkling_file(model: str) -> str:
+    return f"Inkling-2-Mini-{model}.gguf"
+
+
+def inkling_recommend(ram: float) -> str:
+    """The version recommended for this much RAM: UD-IQ4_XS (the measured one) from 24 GB, else the largest that fits."""
+    fam = INKLING_FAMILIES["inkling2"]
+    if ram >= fam["models"][fam["default"]]["ram_gb"]:
+        return fam["default"]
+    fits = [m for m, d in fam["models"].items() if d["ram_gb"] <= ram]
+    return fits[0] if fits else "UD-Q2_K_XL"
+
+
+def build_inkling_engine(gpu, yes, toolkit=13) -> tuple[Path, list]:
+    """strata-inkling compiled for this PC's cards (src/inkling2 as its own CMake project): build-inkling/, the result in
+    engine-inkling/ with its BUILD.json; compiled again when its sources changed.  (exe, the CUDA library folders)."""
+    eng = ROOT / "engine-inkling"
+    eng.mkdir(exist_ok=True)
+    stamp = eng / "BUILD.json"
+    meta = json.loads(stamp.read_text(encoding="utf-8")) if stamp.exists() else {}
+    src = source_hash(INKLING_SOURCES)
+    archs = sorted({int(x) for x in gpu.get("archs", [gpu["arch"]])} | {int(x) for x in meta.get("archs", [])})
+    if (eng / INKLING_EXE).exists() and meta.get("src") == src and set(archs) <= set(meta.get("archs", [])):
+        ok("Inkling engine already built for this PC")
+        return eng / INKLING_EXE, meta.get("cuda_dirs", [])
+    nvcc, vcvars = install_build_tools({**gpu, "archs": archs, "toolkit": toolkit}, yes)
+    bdir = ROOT / "build-inkling"
+    arch_list = ";".join(str(x) for x in archs)
+    say("  Compiling Inkling's engine for " + ", ".join(f"sm_{x}" for x in archs) + " (5-10 minutes, once) ...")
+    cmake_build(ROOT / "src" / "inkling2", bdir, "strata-inkling",
+                ["-DSTRATA_ENABLE_CUDA=ON", f"-DCMAKE_CUDA_ARCHITECTURES={arch_list}", f"-DSTRATA_INK_CUDA_ARCHS={arch_list}",
+                 f"-DCMAKE_CUDA_COMPILER={nvcc}", *toolkit_root_defs(nvcc), *host_compiler_defs(True)],
+                vcvars, "build-inkling.bat")
+    shutil.copy2(bdir / INKLING_EXE, eng / INKLING_EXE)
+    bindir = Path(nvcc).parent
+    dirs = [str(d) for d in (bindir, bindir / "x64", bindir.parent / "lib64") if d.is_dir()]
+    stamp.write_text(json.dumps({"source": "local", "archs": archs, "cuda_dirs": dirs, "src": src}, indent=1))
+    ok(f"Inkling engine compiled: {eng / INKLING_EXE}")
+    return eng / INKLING_EXE, dirs
+
+
+def update_inkling_engine(cfgs: list) -> None:
+    """--update: strata-inkling compiled again when its sources changed, for the cards it was compiled for, when an
+    installed model runs it."""
+    if not any(Path(c.get("exe", "")).name == INKLING_EXE for c in cfgs):
+        return
+    stamp = ROOT / "engine-inkling" / "BUILD.json"
+    archs = json.loads(stamp.read_text(encoding="utf-8")).get("archs", []) if stamp.exists() else []
+    if not archs:
+        warn("the Inkling engine has no record of the cards it was compiled for: run setup for Inkling-2-Mini again")
+        return
+    build_inkling_engine({"arch": str(archs[0]), "archs": archs}, True)
+
+
+def inkling_tokenizer(exe: Path, model: Path, out: Path, lib_dirs: list) -> None:
+    """The server's tokenizer files (vocab.json, merges.txt, token_type.json, tokenizer.json, chat_template.jinja) from the
+    model file: the engine writes its tokenizer and template (--export-tokenizer), tools/inkling_tokenizer.py converts them."""
+    if (out / "vocab.json").exists() and (out / "chat_template.jinja").exists():
+        ok(f"tokenizer: {out}")
+        return
+    raw = out.with_name(out.name + "-export")
+    raw.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    if lib_dirs:
+        var = "PATH" if WIN else "LD_LIBRARY_PATH"
+        env[var] = os.pathsep.join([*lib_dirs, *([env[var]] if env.get(var) else [])])
+    done_run = subprocess.run([str(exe), "--export-tokenizer", str(model), str(raw)], capture_output=True, text=True,
+                              errors="replace", timeout=300, env=env)
+    if done_run.returncode != 0 or not (raw / "tokenizer.hf.json").is_file():
+        fail(f"the engine could not read the tokenizer from {model.name}: " + (done_run.stderr or done_run.stdout)[-400:],
+             "check the file (setup verifies its SHA-256), or run setup again")
+    sys.path.insert(0, str(ROOT / "tools"))
+    import inkling_tokenizer as ink_tok
+    ink_tok.convert_files(raw / "tokenizer.hf.json", raw / "chat_template.jinja", out)
+    shutil.rmtree(raw, ignore_errors=True)
+    ok(f"tokenizer: {out}")
+
+
+def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
+    """Steps 2-7 for Inkling-2-Mini: the version (by RAM), the engine (compiled here), the pinned GGUF (or your own,
+    --gguf-dir), its tokenizer, the config.  The engine places the experts itself (as many as the card holds, the rest
+    in pinned RAM, read by the card)."""
+    fam = INKLING_FAMILIES[family]
+    if hip:
+        fail(f"{fam['title']} runs on NVIDIA cards in Momoe for now (its AMD build is not tested here)",
+             "use an NVIDIA card, or another model")
+    say()
+    say(f"  {fam['title']} - {fam['by']}: {fam['about']}")
+    say(f"  Its license: {fam['license']}")
+    names = list(fam["models"])
+    if a.model and a.model not in names:
+        fail(f"{fam['title']} has no {a.model} model file", "choose: " + ", ".join(names))
+    if a.model:
+        model = a.model
+    else:
+        rec = inkling_recommend(ram)
+        for i, m in enumerate(names, 1):
+            say(f"  {i}) {m}: {fam['models'][m]['about']}" + ("   (recommended)" if m == rec else ""))
+        model = names[int(ask("Which version?", [str(i) for i in range(1, len(names) + 1)], str(names.index(rec) + 1),
+                              a.yes)) - 1]
+    ok(f"size: {model}")
+    tag = fam["tag"] + model
+    ctx = a.context or fam["context"]
+    folder = Path(a.gguf_dir).resolve() if a.gguf_dir else Path(a.models_dir) / tag
+    f = folder / inkling_file(model)
+    size, sha = INKLING_FILES[f.name]
+    if ram < fam["models"][model]["ram_gb"]:
+        warn(f"{model} is recommended from {fam['models'][model]['ram_gb']} GB of RAM and this PC has {ram:.0f}: the engine "
+             "keeps the experts the card cannot hold in pinned RAM, so it may not load, or may page")
+    if len(cards) > 1:
+        warn(f"{fam['title']} on {len(cards)} cards: its engine splits the layers across them (--gpus, --layer-split auto); "
+             "not measured in Momoe yet")
+    par = getattr(a, "parallel", None)
+    if par is not None and not 1 <= par <= 64:
+        fail(f"--parallel {par}: {fam['title']}'s engine takes 1 to 64 slots")
+    if a.vision in ("yes", "gpu", "cpu"):
+        images = True
+    elif a.vision in ("no", "none"):
+        images = False
+    else:
+        say()
+        say("  Images: the model can also read pictures (screenshots, photos, scanned pages). This adds a 0.64 GB download;")
+        say("  its engine reads each picture on the CPU (about 6 s for 640x400 on a Ryzen 9 5950X, more for bigger ones; a")
+        say("  picture is made smaller to 0.8 MP first), and a follow-up question about it reads it again.")
+        images = ask("Do you want images?", ["y", "n"], "n", a.yes) == "y"     # off by default, as for every Momoe model
+    ok("images: " + ("on (read on the CPU)" if images else "off"))
+    vis = folder / INKLING_VISION_FILE
+    left = 0 if (f.exists() and (done(f) or a.gguf_dir)) else size / 1e9
+    if images and not (vis.exists() and (done(vis) or vis.stat().st_size == INKLING_VISION_PIN[0])):
+        left += INKLING_VISION_PIN[0] / 1e9
+    probe = folder if folder.exists() else (folder.parent if folder.parent.exists() else Path(a.models_dir))
+    if left:
+        free = free_gb(probe)
+        say(f"  Download: {left:.1f} GB (checked against the pinned size and SHA-256; it resumes if it stops).")
+        if free < left:
+            fail(f"not enough free disk space in {folder}: need ~{left:.0f} GB, {free:.0f} GB free",
+                 "use --models-dir on a bigger drive, or --gguf-dir for a file you already have")
+    if a.check:
+        say(f"\nThis PC can run {fam['title']} {model} as said above. Run it again without --check to install.")
+        return 0
+
+    step(3, "Python packages")
+    pip_install(requirement_lines() if REQUIREMENTS.exists() else PY_PACKAGES, "Python packages (cmake, the server's)")
+
+    step(4, "the Inkling engine")
+    exe, lib_dirs = build_inkling_engine(gpu, a.yes)
+
+    step(5, f"downloading {fam['title']} {model}")
+    if f.exists() and done(f):
+        ok(f"{f.name} already downloaded")
+    elif a.gguf_dir and not f.exists():
+        fail(f"{f} is missing", f"put {f.name} in {folder}, or drop --gguf-dir to download it")
+    elif not a.gguf_dir:
+        download(hf(INKLING_REPO) + f.name, f)
+    verify_sha256(f, size, sha, own=bool(a.gguf_dir))
+    ok(f"model file: {f}")
+    if images:
+        if not (vis.exists() and (done(vis) or vis.stat().st_size == INKLING_VISION_PIN[0])):
+            download(hf(INKLING_VISION_REPO) + vis.name, vis)
+        verify_sha256(vis, *INKLING_VISION_PIN)
+        ok(f"picture reader: {vis}")
+
+    step(6, "preparing the model for Momoe")
+    pack = data / "packs" / tag.lower()
+    inkling_tokenizer(exe, f, pack / "tokenizer", lib_dirs)
+
+    step(7, "the config")
+    args = ["--native", str(f), "--max-context", str(ctx), *(["--vision", str(vis)] if images else [])]
+    cfg_path = name_config(config_path_for(a.config_name, tag) if a.config_name else
+                           config_dir() / f"strata-{tag.lower()}.json", a)
+    cfg = {"exe": str(exe), "args": args, "cwd": str(ROOT), "tokenizer": str(pack / "tokenizer"),
+           "model_name": f"{fam['name']}-{model.lower()}", "arch": fam["arch"], "drafting": "off",
+           "log": str(ROOT / "logs" / (cfg_path.stem + ".log")), "lib_dirs": lib_dirs, "port": port, "setup_tag": tag,
+           "gpu": [c["index"] for c in cards] if len(cards) > 1 else cards[0]["index"]}
+    if par and par > 1:
+        # opt-in: requests decode together in the engine's slots.  On an RTX 4070 Ti four slots gave 65.1 tok/s in all
+        # against 38.0 one after another, each request taking about twice as long: one at a time is the default
+        cfg["parallel"] = par
+        ok(f"{par} requests at once (each slot takes VRAM from the expert cache)")
+    if a.host:
+        cfg["host"] = a.host
+    if a.api_key:
+        cfg["api_key"] = a.api_key
+    write_setup_config(cfg_path, cfg)
+    ok(f"config: {cfg_path.name}")
+    say()
+    say("All set.")
+    say(f"  API (OpenAI):     http://127.0.0.1:{port}/v1")
+    say(f"  API (Anthropic):  http://127.0.0.1:{port}/v1/messages")
+    if a.no_start:
+        return 0
+    return start(cfg_path, port)
+
+
 # ------------------------------------------------------------------------------------------------ bring your own GGUF
 # --gguf SPEC: a GGUF that is not in setup's list - one the person has (a file, or the first part of a split model:
 # NAME-00001-of-0000N.gguf) or one on Hugging Face (hf:owner/repo:QUANT, or the repository's address).  Its headers are
@@ -9488,7 +9726,7 @@ def main() -> int:
     # is not called - upstream_mac_setup runs it
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--family", choices=[f for f in FAMILIES if not FAMILIES[f].get("ready")] + list(GGML_FAMILIES)
-                    + list(MULTI_FILE_FAMILIES), help="qwen = Qwen3.8-Flash-Next, swift = Swift 1.5, coder = its "
+                    + list(MULTI_FILE_FAMILIES) + list(INKLING_FAMILIES), help="inkling2 = Inkling-2-Mini, qwen = Qwen3.8-Flash-Next, swift = Swift 1.5, coder = its "
                                                              "Coder, unsloth = Unsloth's 4-bit files, qwen36 = "
                                                              "Qwen3.6-35B-A3B (for 16-32 GB of RAM)")
     ap.add_argument("--model", choices=model_choices())
@@ -9856,6 +10094,8 @@ def main() -> int:
     ram = ram_gb()
     if a.family in MULTI_FILE_FAMILIES:                # DeepSeek-V4.1-Flash: its own engine and steps (the cards chosen above)
         return install_dsv41(a, data, a.family, gpu, hip, chosen, port, ram)
+    if a.family in INKLING_FAMILIES:                   # Inkling-2-Mini: its own engine and steps
+        return install_inkling(a, data, a.family, gpu, hip, chosen, port, ram)
     cpu, avx2, avx512 = cpu_info()
     # the RAM floor: the smallest size of the family asked for (Qwen3.6-35B-A3B's own, or the Flash-Next ones), or of
     # every family when none was named (Qwen3.6's UD-IQ3_S: a 16-24 GB PC is suggested that family in step 2)
@@ -9983,14 +10223,17 @@ def main() -> int:
         for i, f in enumerate(extra, len(fams) + 1):
             d = GGML_FAMILIES[f]
             say(f"  {i}) {d['title']:20s} {d['by']} - {d['about']}   [Momoe's ggml engine]")
-        big = [] if hip else list(MULTI_FILE_FAMILIES)   # DeepSeek-V4.1-Flash: its own engine, NVIDIA cards
+        big = [] if hip else list(MULTI_FILE_FAMILIES) + list(INKLING_FAMILIES)   # their own engines, NVIDIA cards
         for i, f in enumerate(big, len(fams) + len(extra) + 1):
-            d = MULTI_FILE_FAMILIES[f]
+            d = {**MULTI_FILE_FAMILIES, **INKLING_FAMILIES}[f]
             say(f"  {i}) {d['title']:20s} {d['by']} - {d['about']}   [new]")
         pick = int(ask("Which model?", [str(i) for i in range(1, len(fams) + len(extra) + len(big) + 1)],
                        str(fams.index(rec_fam) + 1), a.yes))
         if pick > len(fams) + len(extra):
-            return install_dsv41(a, data, big[pick - len(fams) - len(extra) - 1], gpu, hip, chosen, port, ram)
+            fam_big = big[pick - len(fams) - len(extra) - 1]
+            if fam_big in INKLING_FAMILIES:
+                return install_inkling(a, data, fam_big, gpu, hip, chosen, port, ram)
+            return install_dsv41(a, data, fam_big, gpu, hip, chosen, port, ram)
         if pick > len(fams):
             return momoe_setup(a, data, port, extra[pick - len(fams) - 1])
         family = fams[pick - 1]

@@ -74,6 +74,7 @@ from serve.structured import StructuredOutputError, prepare_format, validated_js
 from serve import responses as responses_api  # noqa: E402
 from serve.responses import ResponsesError, error_body as responses_error_body  # noqa: E402
 from serve import images as images_api  # noqa: E402
+from serve import inkling_dialect, inkling_kind  # noqa: E402   (Inkling-2-Mini, from upstream Strata)
 
 IM_END = "<|im_end|>"
 IMAGE_PAD = "<|image_pad|>"
@@ -156,6 +157,12 @@ VISION_START = "<|vision_start|>"
 REPEAT_STOP_TOKENS = 256
 ANSWER_ROOM_MIN_CAP = 1024    # 0.1.45: from this max_tokens on, thinking without a budget is closed early enough to leave room to answer
 DS41_DEFAULT_BUDGET = 32768   # DeepSeek-V4.1 only: the thinking budget when neither the request nor the config names one
+# Inkling-2-Mini (upstream's server_parts/base.py): its thinking budget by level when neither the request nor the config
+# names one - it thinks at every level, even "none" (upstream #6734) - and after a wrap-up the budget of a thinking turn
+# it opens again, the second wrap-up opening its answer (upstream #7084)
+INKLING_BUDGET_BY_EFFORT = {"none": 1024, "minimal": 1024, "low": 2048, "medium": 4096, "high": 8192, "xhigh": 16384, "max": 16384}
+INKLING_REWRAP_BUDGET = 512
+INKLING_ANSWER_OPENER = "<|message_model|><|content_text|>"
 DS41_SMALL_CAP_MIN = 48       # DeepSeek-V4.1 only: from this max_tokens up to ANSWER_ROOM_MIN_CAP, thinking is capped at half of it
 ANSWER_RESERVE_MIN = 512      # #984: the tokens kept for the answer when a thinking budget is cut down to fit max_tokens
 FIT_MIN_ROOM = 1024          # #5924: fit_max_tokens never shortens max_tokens below this (a 400 instead; see fit_floor)
@@ -902,6 +909,7 @@ class StrataEngine:
                  env: dict | None = None, lazy: bool = False, cpus: list[int] | None = None, _attempt: int = 0):
         self.spawn = (exe, list(args), cwd, log, env, False, cpus)   # to start it again after it died (issue #27)
         self.session_save_reclaim = '--session-save-reclaim' in args
+        self.inkling_engine = inkling_kind.is_inkling_exe(exe)   # Inkling-2-Mini's strata-inkling (serve/inkling_kind.py)
         paths = {k: v for k, v in zip(args, args[1:]) if k in ("--native", "--pack")}
         self.model_path = paths.get("--native") or paths.get("--pack", "pack/full")
         self.log_path = log
@@ -1072,11 +1080,16 @@ class StrataEngine:
         # (its flag leaked) and would keep every later request waiting for a slot that nothing will free.
         self.slot_claims: set[int] = set()
         self.slot_releasing: set[int] = set()
+        self.slot_pending: dict[int, list[int]] = {}   # a releasing slot's stream so far (what it will hold at its BDONE)
         self._orphan_seen: dict[int, float] = {}
         # what each slot's sessions hold (prompt + every token a window fed), so a conversation's next turn goes to
         # the slot that has its start (the engine checks it again); when the slot was last used
         self.slot_held: list[list[int]] = [[] for _ in range(self.batch)]
         self.slot_used = [0.0] * self.batch
+        # Inkling-2-Mini: the prompt each slot read last.  Its engine resumes a conversation at the end of that prompt (its
+        # prompt-end checkpoint), not from the whole stream: the reply it decoded (the hidden thinking) never comes back
+        # token for token in the next turn (upstream #6733)
+        self.slot_prompt: list[list[int]] = [[] for _ in range(self.batch)]
         self.slot_live: list[dict | None] = [None] * self.batch   # /metrics: the request in each slot
         # #1012: the admission state belongs to the server, not to one engine process.  restart() runs this again
         # while requests still wait on it (they hold these very objects), so it is made once and kept: new ones
@@ -1311,7 +1324,7 @@ class StrataEngine:
                 raise EngineDied("the engine did not answer the VRAM command")
 
     @staticmethod
-    def sampling_keys(sampling: dict) -> str:
+    def sampling_keys(sampling: dict, inkling: bool = False) -> str:
         keys = ""
         t = sampling.get("temperature")
         if isinstance(t, (int, float)) and float(t) > 0.0:
@@ -1348,6 +1361,10 @@ class StrataEngine:
         seed = sampling.get("seed")
         if isinstance(seed, int) and seed > 0:
             keys += f" seed={seed}"
+        if inkling:            # strata-inkling: the sampling keys above, none of the Flash-Next engine's (upstream's rule)
+            for p in sampling.get("strata_inkling_images") or []:      # its pictures: files it reads itself, in prompt order
+                keys += " image=" + inkling_kind.encode_path(p)
+            return keys
         # engine settings for this request only (a request's "strata_tune"), measured without a restart
         tune = sampling.get("strata_tune")
         if isinstance(tune, dict):
@@ -1540,11 +1557,13 @@ class StrataEngine:
         releasing, claims = self.slot_releasing, self.slot_claims
         if born is not None and self.gen != born:     # #5657: a restart came in since the check above (its number moves before its objects
             return               # do): these sets may be the NEW engine's, whose request holds this slot number now
+        pending = self.slot_pending
         with self.slot_cv:
             # Transfer the claim before the waiter can free the slot. A queued BDONE may let the next request
             # claim it immediately; the previous request must not discard that new claim afterwards.
             releasing.add(slot)
             claims.discard(slot)
+            pending[slot] = list(stream or [])
 
         def wait():
             end = time.monotonic() + 600.0
@@ -1570,6 +1589,7 @@ class StrataEngine:
             with self.slot_cv:
                 busy[slot] = False
                 releasing.discard(slot)
+                pending.pop(slot, None)
                 self.slot_cv.notify_all()
         threading.Thread(target=wait, daemon=True).start()
 
@@ -1725,7 +1745,7 @@ class StrataEngine:
             raise EngineDied("the engine is unavailable; this request was not sent")
         self.progress, self.progress_ms, self.reused = None, 0, 0
         born = self.gen                                 # the engine process this request is sent to
-        keys = self.sampling_keys(sampling or {})
+        keys = (self.sampling_keys(sampling or {}, inkling=True) if getattr(self, 'inkling_engine', False) else self.sampling_keys(sampling or {}))
         out: list[int] = []
         pending: list[int] = []
         prompt, left = list(ids), int(max_new)
@@ -1750,7 +1770,9 @@ class StrataEngine:
                     holding, born = True, self.gen                  # (the engine it now has the control lines of)
                 with self.slot_cv:
                     alone = not any(self.slot_busy) and self.waiting == 0
-                if alone and left > 1:
+                # Inkling with several slots: always a slot (its solo path is slot 0, so every lone request would overwrite
+                # the conversation slot 0 holds; with drafting off the solo path has nothing else to give)
+                if alone and left > 1 and not (getattr(self, "inkling_engine", False) and self.batch > 1):
                     head = f"GENI {left}{keys} {embeddings}" if embeddings else f"GEN {left}{keys}"
                     self._last_done = None                  # (#879: this request's DONE decides below)
                     self._send(f"{head} {','.join(str(int(t)) for t in prompt)}")
@@ -1959,6 +1981,7 @@ class StrataEngine:
                         self._apply_bdone(f)
                         # what the slot's sessions hold now: the prompt and every token fed (all but the last one)
                         self.slot_held[slot] = list(prompt) + out[gen0:-1] if len(out) > gen0 else []
+                        self.slot_prompt[slot] = list(prompt)
                         if f[3:4] == ["nonfinite"]:              # #879: the engine dropped the slot's state
                             self.slot_held[slot] = []
                             raise EngineNonFinite("the engine's logits became non-finite (#879)")
@@ -2024,6 +2047,7 @@ class StrataEngine:
                 if phase == "slot" and bdone_in:
                     stream = list(prompt) + out[gen0:] if gen0 is not None and len(out) > gen0 else None
                     self.slot_held[slot] = stream[:-1] if stream else []     # as the BDONE wait leaves it
+                    self.slot_prompt[slot] = list(prompt)
                     with self.slot_cv:
                         self.slot_busy[slot] = False
                         self.slot_claims.discard(slot)
@@ -2050,6 +2074,14 @@ class StrataEngine:
         free = [b for b in self.slot_order if not self.slot_busy[b]]
         if not free:
             return None
+        if getattr(self, "inkling_engine", False):
+            # Inkling: a pass that continues the stream of a slot still ending (its thinking budget's wrap-up: the prompt,
+            # the thinking, the wrap-up) waits the moment until that slot is free, rather than reading it all again in
+            # another slot and overwriting the conversation that one held
+            for b, st in list(getattr(self, "slot_pending", {}).items()):
+                k = len(st) - 1
+                if b in self.slot_releasing and k >= 1 and len(prompt) > k and prompt[:k] == st[:k]:
+                    return None
         gs = getattr(self, "slot_gs", 0)
         if gs > 1:
             # pipelined groups of several slots: the engine keeps no idle slot below a busy one as a conversation cache
@@ -2087,6 +2119,11 @@ class StrataEngine:
                 return 0
             if len(h) < len(prompt) and prompt[:len(h)] == h:
                 return len(h)
+            if getattr(self, "inkling_engine", False):
+                # Inkling: its prompt-end checkpoint, the slot's last prompt but its last token (upstream's _slot_prefix)
+                ck = self.slot_prompt[b] if b < len(self.slot_prompt) else []
+                n = len(ck) - 1
+                return n if n >= 1 and len(prompt) > n and prompt[:n] == ck[:n] else 0
             if self.TURN_ID not in h:
                 return 0
             lo = agree(b)
@@ -2149,8 +2186,8 @@ class StrataEngine:
         self.progress, self.progress_ms, self.reused = None, 0, 0
         self.prefill_tok_s_mean = None
         # an image request takes the same sampling keys as text (#75: it used to decode greedily whatever was asked)
-        head = f"GENI {int(max_new)}{self.sampling_keys(sampling or {})} {embeddings}" if embeddings else \
-            f"GEN {int(max_new)}{self.sampling_keys(sampling or {})}"
+        head = f"GENI {int(max_new)}{(self.sampling_keys(sampling or {}, inkling=True) if getattr(self, 'inkling_engine', False) else self.sampling_keys(sampling or {}))} {embeddings}" if embeddings else \
+            f"GEN {int(max_new)}{(self.sampling_keys(sampling or {}, inkling=True) if getattr(self, 'inkling_engine', False) else self.sampling_keys(sampling or {}))}"
         try:
             self.proc.stdin.write(f"{head} {','.join(str(int(t)) for t in ids)}\n")
             self.proc.stdin.flush()
@@ -3089,6 +3126,8 @@ def engine_args(cfg: dict) -> list[str]:
     config: "auto" by default, or the first layer of each later GPU's share, e.g. "18" or "16,32"; see
     layer_split_value).  Momoe's ggml engine (momoe-cuda, momoe-metal) gets none of the options for Strata's engine:
     it ends at an option it does not know, and its --batch is the prompt's chunk size."""
+    if inkling_kind.is_inkling(cfg):            # Inkling-2-Mini's engine takes its own flags (serve/inkling_kind.py)
+        return inkling_kind.engine_args(cfg, cfg.get("exe"))
     args = list(cfg["args"])
     ggml = runconfig.ggml_engine(cfg)
     if ggml:
@@ -3918,10 +3957,27 @@ class Service:
             self.stop_ids = {int(eos)}
             self.parser_cls = dsml.DsmlOutputParser
             self._force_text = dsml.to_dsml_force
+        elif family == inkling_kind.ARCH:
+            # Inkling-2-Mini (upstream Strata's serve/inkling_dialect.py): its end tokens, its channel tokens read by
+            # InklingOutputParser, a forced call opened in its own form.  The channel tags' ids, so a tag the model
+            # writes as plain text (quoting one) is not read as a channel.
+            from serve.frontend import InklingOutputParser
+            self.stop_ids = set(inkling_kind.end_ids(self.tok)) or self.stop_ids
+            self.parser_cls = InklingOutputParser
+            self._force_text = inkling_dialect.force_text
+            ids = set()
+            for tag in inkling_dialect.ALL_CHANNEL_TAGS:
+                with contextlib.suppress(Exception):
+                    one = self.tok.encode(tag, parse_special=True)
+                    if len(one) == 1:
+                        ids.add(int(one[0]))
+            self.inkling_special_ids = ids or None
         import serve.frontend as _frontend
         _frontend.use_family(family)
 
     _force_text = None
+    inkling_special_ids = None              # Inkling-2-Mini: its channel tokens' ids (set_family)
+    inkling_image_max_px = 0                # Inkling-2-Mini: the most pixels a picture is handed to its engine with (0: no cap)
 
     def force_text(self, force):
         """A forced call's opening text in the family's own form (DSML for DeepSeek-V4.1)."""
@@ -3942,6 +3998,8 @@ class Service:
             value = self.reasoning_budget_tokens
             if not value and self.family == "deepseek41" and not self.reasoning_budget_configured:
                 value = DS41_DEFAULT_BUDGET          # DeepSeek-V4.1 only, as Maya ships it: no budget anywhere = this one
+            if not value and self.family == inkling_kind.ARCH and not self.reasoning_budget_configured:
+                value = INKLING_BUDGET_BY_EFFORT.get(req.get("strata_effort"), INKLING_BUDGET_BY_EFFORT["low"])
         if isinstance(value, float) and value.is_integer():
             value = int(value)
         if isinstance(value, bool) or not isinstance(value, int):
@@ -4620,6 +4678,12 @@ class Service:
         thinking) is rendered as a default one up to the answer - the same prompt start, so the conversation cache
         keeps it - and its effort follows in a short system turn right before the answer (thinking off: the template's
         empty thinking block).  The engine (--tail-role-token) checkpoints in front of that turn."""
+        if self.family == inkling_kind.ARCH:          # Inkling-2-Mini: its thinking level reaches the template (upstream #6612 #6620 #6627)
+            tk = inkling_dialect.template_kwargs(kwargs)
+            on = tk.get("enable_thinking") is True
+            rendered = self.template.render(inkling_dialect.prepare_messages(messages, has_tools=bool(tools), thinking=on),
+                                            tools=tools, **tk)
+            return inkling_dialect.finish_prompt(rendered, has_tools=bool(tools), thinking=on)
         if self.glm and kwargs.get("reasoning_effort"):     # GLM-5's levels: low, high and max (its default)
             kwargs = dict(kwargs)
             g = {"low": "low", "medium": "high"}.get(kwargs["reasoning_effort"])
@@ -4753,6 +4817,32 @@ class Service:
         self.embeddings.path = None
         self.embeddings.keys = None
         images = images_of(messages)
+        self.drop_inkling_images()                       # an earlier pass of this request left its files: gone first
+        if images and self.family == inkling_kind.ARCH:
+            # Inkling-2-Mini (upstream's): its engine reads the pictures itself (--vision, INFO images=1) from files named
+            # by image= keys on the GEN line; the template writes one placeholder each, the engine expands it
+            if str((getattr(self.engine, "info", None) or {}).get("images")) != "1":
+                raise ValueError(inkling_kind.NO_IMAGES_REPLY)
+
+            def load(src):
+                if cancel is not None and cancel.is_set():
+                    raise ClientGone()
+                if src in fetched:
+                    return fetched[src]
+                return Vision.download(src) if src.startswith(("http://", "https://")) else Vision.load(src)
+            cap = self.inkling_image_max_px
+
+            def picture(data):
+                # the engine reads pictures on the CPU on CUDA (upstream #7043: 0.75 MP took 55 s there): a bigger one is
+                # made smaller, same proportions ("inkling_image_max_mp" in the config, 0 = no cap)
+                data = Vision.normalize(data)
+                if cap:
+                    data, note = inkling_kind.cap_picture(data, cap)
+                    if note:
+                        print(f"[momoe] {note}", flush=True)
+                return data
+            self.embeddings.inkling = inkling_kind.write_images(images, load, picture, cancel)
+            images = []
         if images:
             if self.vision is None:
                 raise ValueError(vision_off_reason())
@@ -4854,6 +4944,10 @@ class Service:
                 req["strata_prefix"] = {"messages": lead}
         if req is not None and req.get("strata_prefix") is not None:
             req["strata_prefix"] = self.resolve_prefix(req["strata_prefix"], messages, tools, kwargs, ids, bool(images))
+        if self.family == inkling_kind.ARCH and req is not None:      # Inkling: its level, for its default thinking budget
+            word = inkling_dialect.effort_of(kwargs)[0]
+            req["strata_effort"] = word if isinstance(word, str) else next(
+                (k for k, v in inkling_dialect.EFFORT_LEVEL.items() if v >= word), "max")
         # (Gemma 4's template thinks only when asked: enable_thinking defaults to false there)
         return ids, kwargs.get("enable_thinking", not self.gemma or bool(kwargs.get("reasoning_effort"))) is not False, max_new
 
@@ -4947,6 +5041,12 @@ class Service:
             return {}
         return {"tokens": n}
 
+    def drop_inkling_images(self) -> None:
+        """Delete the picture files prepare() wrote for Inkling-2-Mini that no run() took over."""
+        for p in getattr(self.embeddings, "inkling", None) or []:
+            Path(p).unlink(missing_ok=True)
+        self.embeddings.inkling = None
+
     def drop_embeddings(self) -> None:
         """Delete the combined image file prepare() wrote when no run() took it over (a run deletes its own as it
         ends): a request can end before its answer starts - its client gone, anything raised after prepare() - and
@@ -4954,6 +5054,7 @@ class Service:
         path, self.embeddings.path = getattr(self.embeddings, "path", None), None
         if path is not None:
             Path(path).unlink(missing_ok=True)
+        self.drop_inkling_images()
 
     def _note(self, n, evs, st=None, rate=None):
         with self.status_lock:
@@ -5027,7 +5128,8 @@ class Service:
             req_values = {k: v for k, v in (sampling or {}).items() if v is not None}
             sampling = {**defaults, **req_values}
         # #123: read after the merge, so a budget shared through POST /settings is seen like the other keys
-        budget = self.reasoning_budget(sampling) if thinking else None
+        inkling = self.family == inkling_kind.ARCH       # Inkling thinks at every level (its budget applies whatever is asked)
+        budget = self.reasoning_budget(sampling) if (thinking or inkling) else None
         if thinking and not budget and self.answer_room and max_new and max_new >= ANSWER_ROOM_MIN_CAP:
             # 0.1.45: max_tokens counts the thinking too.  A client that caps the reply at 8192 (the desktop agent's
             # harness sends max_completion_tokens: 8192 on every request) and a task the model thinks long about got
@@ -5097,6 +5199,9 @@ class Service:
         img_keys, self.embeddings.keys = getattr(self.embeddings, "keys", None), None
         if emb and img_keys:
             sampling = {**(sampling or {}), "strata_img_keys": img_keys}   # #2228: sent beside the embeddings file
+        ink_images, self.embeddings.inkling = getattr(self.embeddings, "inkling", None), None   # Inkling's picture files: this run's
+        if ink_images:
+            sampling = {**(sampling or {}), "strata_inkling_images": list(ink_images)}
         # Only a DONE line replaces engine.last, so a request that died, errored or was disconnected must not have
         # the PREVIOUS request's decode figures recorded as its own: each pass keeps its own DONE (a segment) if
         # one arrived.  A reasoning-budget continuation is another native generation, not another API request,
@@ -5175,7 +5280,7 @@ class Service:
                         rate.clear()                    # the previous request's samples must not leak into this one
                     before = getattr(self.engine, "last", None)
                     last_print = time.time()
-                    prompt, thought = ids, 0            # thought: the reasoning tokens so far (the budget's count)
+                    prompt, thought, wraps = ids, 0, 0  # thought: the reasoning tokens so far (the budget's count); wraps: wrap-ups so far
                     for ev in opening:
                         yield "event", ev
                     while True:
@@ -5212,7 +5317,7 @@ class Service:
                                     break
                                 raw_ids.append(t)
                                 seg.append(t)
-                                thinking_n += parser.state in ("reasoning", "rcall")
+                                thinking_n += parser.state in ("reasoning", "rcall") or getattr(parser, "reasoning_now", False)
                                 run_len = run_len + 1 if t == run_tok else 1
                                 run_tok = t
                                 if self.repeat_stop_tokens and run_len >= self.repeat_stop_tokens:
@@ -5220,7 +5325,10 @@ class Service:
                                     break
                                 piece = detok.push(t)
                                 tail = (tail + piece)[-2:]
-                                evs = cut(parser.feed(piece))
+                                if self.inkling_special_ids is not None and hasattr(parser, "feed_token"):
+                                    evs = cut(parser.feed_token(piece, is_special=t in self.inkling_special_ids))
+                                else:
+                                    evs = cut(parser.feed(piece))
                                 self._note(n, evs, st, rate)
                                 last_print = self._progress(last_print, st=st)
                                 for ev in evs:
@@ -5250,7 +5358,7 @@ class Service:
                                             recover_prompt = focused_recovery_prompt(self.tok, ids, raw_ids)
                                             if recover_prompt is not None:
                                                 break
-                                if budget and parser.state == "reasoning":
+                                if budget and (parser.state == "reasoning" or getattr(parser, "reasoning_now", False)):
                                     thought += 1
                                     # at a clean point: no tag held back, no character split across tokens
                                     if thought >= budget and parser.clean and not detok.pending():
@@ -5344,7 +5452,7 @@ class Service:
                                 for t in extra:
                                     n += 1
                                     raw_ids.append(t)
-                                    thinking_n += parser.state in ("reasoning", "rcall")
+                                    thinking_n += parser.state in ("reasoning", "rcall") or getattr(parser, "reasoning_now", False)
                                     evs = cut(parser.feed(detok.push(t)))
                                     self._note(n, evs, st, rate)
                                     for ev in evs:
@@ -5360,21 +5468,34 @@ class Service:
                         # A forced call (tool_choice) is opened the same way: after the wrap-up, or where the
                         # thinking ended, after the blank line the template puts before a call.
                         if wrap:
-                            budget = st["thinking_budget"] = None
-                            text = REASONING_WRAP_UP + (force or "")
+                            wraps, reached, opener = wraps + 1, thought, ""
+                            if inkling and INKLING_REWRAP_BUDGET > 0:
+                                # Inkling may open a second thinking turn after the wrap-up: the budget stays armed for it,
+                                # shorter, and its wrap-up also opens the answer (upstream #7084)
+                                budget = st["thinking_budget"] = min(budget, INKLING_REWRAP_BUDGET)
+                                thought = 0
+                                if wraps >= 2 and not force:
+                                    opener = INKLING_ANSWER_OPENER
+                            else:
+                                budget = st["thinking_budget"] = None
+                            text = (getattr(parser, "wrap_up", None) or REASONING_WRAP_UP) + opener + (force or "")
                         else:
                             text = "\n" * (2 - (len(tail) - len(tail.rstrip("\n")))) + force
                         force = None
                         extra = self.tok.encode(text, parse_special=True)
+                        short = getattr(parser, "wrap_up_short", None)
+                        if wrap and short and max_new - n - len(extra) < max(8, (max_new - n) // 2):
+                            extra = self.tok.encode(short + opener, parse_special=True)   # (Inkling: little room left: just the block's end)
                         if max_new - n - len(extra) < 1:
                             break                       # no room left to answer: "length", as without a budget
                         if wrap:
-                            print(f"[momoe] thinking budget reached ({thought} tokens): wrapping up the thinking",
+                            print(f"[momoe] thinking budget reached ({reached} tokens): wrapping up the thinking"
+                                  + (" (a thinking turn the model opened again: its answer is opened too)" if opener else ""),
                                   flush=True)
                         for t in extra:
                             n += 1
                             raw_ids.append(t)
-                            thinking_n += parser.state in ("reasoning", "rcall")
+                            thinking_n += parser.state in ("reasoning", "rcall") or getattr(parser, "reasoning_now", False)
                             evs = cut(parser.feed(detok.push(t)))
                             self._note(n, evs, st, rate)
                             for ev in evs:
@@ -5486,6 +5607,8 @@ class Service:
         finally:
             if emb:
                 Path(emb).unlink(missing_ok=True)
+            for p in ink_images or []:
+                Path(p).unlink(missing_ok=True)
         for ev in cut(parser.finish(finish)):
             yield "event", ev
         if parser.rescued or parser.refused:
@@ -5526,6 +5649,12 @@ class Service:
         done = {"finish": finish, "completion_tokens": n, "reused": (timings or {}).get("cache_n", 0),
                 "timings": timings, "reasoning_tokens": thinking_n,
                 "reasoning_recoveries": recovery_count}
+        if ink_images and finish != "cancel":
+            # Inkling: a picture is ONE placeholder id in `ids`; the engine expands it and its DONE line counts the prompt it
+            # really read (upstream's rule): that is the prompt_tokens the client is told
+            read = int((getattr(self.engine, "last", None) or {}).get("prompt_tokens") or 0)
+            if read > len(ids):
+                done["image_prompt_tokens"] = read
         if stops is not None and stops.hit is not None:
             done["stop_sequence"] = stops.hit
             if finish == "length":
@@ -5849,7 +5978,7 @@ def openai_chunks(svc: Service, req: dict, ids, thinking, tools, max_new, cancel
             whole = calls and streamed.keys() <= finished
             finish = "tool_calls" if whole and x["finish"] == "stop" else {"cancel": "stop"}.get(x["finish"], x["finish"])
             last = chunk({}, finish)
-            pt = x.get("prompt_tokens", len(ids))     # after MCP rounds: the last round's prompt
+            pt = x.get("image_prompt_tokens") or x.get("prompt_tokens", len(ids))     # after MCP rounds: the last round's prompt (Inkling's pictures: the engine's count)
             last["usage"] = {"prompt_tokens": pt, "completion_tokens": x["completion_tokens"],
                              "total_tokens": pt + x["completion_tokens"],
                              # the part of the prompt the conversation cache already held (OpenAI's field)
@@ -6007,8 +6136,9 @@ def anthropic_events(svc: Service, req: dict, ids, thinking, tools, max_new, can
                 {"stop": "end_turn", "length": "max_tokens", "cancel": "end_turn"}[x["finish"]]
             # the final counts (message_start could only say the whole prompt): what was read now stays for the next
             # request, a cache write; input_tokens keeps the last token, as 0 makes Claude Code count the prompt twice (#1013)
-            reused = max(0, min(x.get("reused") or 0, len(ids) - 1))
-            read_now = len(ids) - reused
+            whole = x.get("image_prompt_tokens") or len(ids)     # (Inkling's pictures: the prompt the engine read)
+            reused = max(0, min(x.get("reused") or 0, whole - 1))
+            read_now = whole - reused
             delta_event = {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": x.get("stop_sequence")},
                            "usage": {"input_tokens": 1, "cache_creation_input_tokens": read_now - 1,
                                      "cache_read_input_tokens": reused, "output_tokens": x["completion_tokens"]}}
@@ -8179,7 +8309,12 @@ def main() -> int:
                   fit_max_tokens=a.fit_max_tokens or (not a.no_fit_max_tokens and cfg.get("fit_max_tokens") is not False))
     if a.engine == "strata":                            # the model card's sampling when nothing else is said (see MODEL_CARD_SAMPLING)
         svc.model_arch = cfg.get("arch") or "qwen4exp"
-        svc.set_family(svc.model_arch if svc.model_arch == "deepseek41" else None)
+        svc.set_family(svc.model_arch if svc.model_arch in ("deepseek41", inkling_kind.ARCH) else None)
+        if svc.model_arch == inkling_kind.ARCH:
+            try:
+                svc.inkling_image_max_px = inkling_kind.image_cap_pixels(cfg)
+            except ValueError as e:
+                ap.error(str(e))
     svc.answer_room = cfg.get("answer_room") is not False
     svc.reasoning_close_retry = cfg.get("reasoning_close_retry") is True    # #1053: opt-in, off by default
     if cfg.get("images"):                               # image generation (serve/images.py), set up by setup --images

@@ -109,6 +109,15 @@ class ChatTemplate:
             elif LFM_CALL_START in self.source:         # LFM2's
                 rw = LfmCallRewriter()
                 prompt = rw.feed(prompt) + rw.flush()
+            if INKLING_CALL in self.source:             # Inkling-2-Mini's: NAME<|content_invoke_tool_json|>{"name":..,"args":..}
+                got = []
+                for name, body in re.findall(r"<\|message_model\|>(strata_caps_call_\d+)" + re.escape(INKLING_CALL)
+                                             + r"(\{.*?\})<\|end_message\|>", prompt, re.S):
+                    try:
+                        got.append({"name": name, "arguments": json.loads(body).get("args")})
+                    except (ValueError, AttributeError):
+                        return False
+                return got == calls and all(reply in prompt for reply in replies)
             # Instructions include example XML and literal tag names, which are not model output. Parse only
             # complete calls to our probe functions, using the same body parser as OutputParser.
             bodies = re.findall(r"<tool_call>\s*(<function=strata_caps_call_\d+>.*?</function>)\s*</tool_call>",
@@ -123,8 +132,9 @@ class ChatTemplate:
         history = [user, {"role": "assistant", "content": "strata_caps_answer",
                           "reasoning_content": "strata_caps_reasoning"}, user]
         call_tag = "<arg_key>" if "<arg_key>" in self.source else "<function="     # (GLM-5's format, or this one)
-        return {"supports_tools": all(s in tool_prompt for s in
-                                      ("strata_caps_call_0", "strata_caps_description", "<tool_call>", call_tag)),
+        tool_marks = (("strata_caps_call_0", "strata_caps_description", "tool_declare") if INKLING_CALL in self.source
+                      else ("strata_caps_call_0", "strata_caps_description", "<tool_call>", call_tag))   # (Inkling: its declare block)
+        return {"supports_tools": all(s in tool_prompt for s in tool_marks),
                 "supports_tool_calls": calls_supported(1),
                 "supports_system_role": "strata_caps_system" in render(
                     [{"role": "system", "content": "strata_caps_system"}, user]),
@@ -156,6 +166,9 @@ EFFORT = {"none": None, "off": None, "minimal": None, "disabled": None, "false":
 # Effort: N" line of its prompt).  use_family("deepseek41") switches the table; the other families keep the one above.
 EFFORT_DEEPSEEK = {"none": None, "off": None, "minimal": None, "disabled": None, "false": None,
                    "low": "low", "medium": "medium", "high": "high", "xhigh": "max", "max": "max", "maximum": "max"}
+# Inkling-2-Mini's template takes the words themselves (serve/inkling_dialect.py: none, minimal, low, medium, high, xhigh, max)
+EFFORT_INKLING = {"none": None, "off": None, "disabled": None, "false": None, "minimal": "minimal", "low": "low",
+                  "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "max", "maximum": "max"}
 _EFFORT_QWEN = dict(EFFORT)
 _NUMERIC_EFFORT = False
 
@@ -164,7 +177,7 @@ def use_family(family: str | None) -> None:
     """The reasoning-effort words of the model family this server runs (module state, like ENV_TO_USER)."""
     global _NUMERIC_EFFORT
     EFFORT.clear()
-    EFFORT.update(EFFORT_DEEPSEEK if family == "deepseek41" else _EFFORT_QWEN)
+    EFFORT.update(EFFORT_DEEPSEEK if family == "deepseek41" else EFFORT_INKLING if family == "inkling2_loop" else _EFFORT_QWEN)
     _NUMERIC_EFFORT = family == "deepseek41"
 
 
@@ -810,6 +823,7 @@ class Event:
 
 
 THINK_START, THINK_END = "<think>", "</think>"
+INKLING_CALL = "<|content_invoke_tool_json|>"     # Inkling-2-Mini's call channel (serve/inkling_dialect.py)
 CALL_START = "<tool_call>"
 CALL_END = "</tool_call>"
 
@@ -2920,3 +2934,93 @@ class UnaskedThought:
             stopped = reason in (None, "stop") and not self.answered
             out.append(Event("content" if stopped else "reasoning", text.strip() if stopped else text))
         return out
+
+
+class InklingOutputParser(OutputParser):
+    """Inkling-2-Mini (serve/inkling_dialect.py, from upstream Strata): the model writes its thinking, text and calls in
+    channels (`<|content_thinking|>`, `<|content_text|>`, `<|content_invoke_tool_json|>` ...).  The dialect turns them into
+    reasoning, plain text and `<tool_call>{"name": ..., "arguments": {...}}</tool_call>`; each such call is read here from its
+    JSON and sent as a whole tool_call event (this parser reads the XML call form, which cannot hold every value the JSON can).
+    The text between calls goes to OutputParser in content mode: Inkling opens and closes its thinking itself."""
+
+    def __init__(self, thinking: bool = True, tools: list[dict] | None = None, stream_tools: bool = False,
+                 recover: bool = False, declared_only: bool = False, **_ignored):
+        super().__init__(thinking=False, tools=tools, stream_tools=stream_tools, recover=recover,
+                         declared_only=declared_only)
+        from serve import inkling_dialect
+        self._dialect = inkling_dialect.InklingDialect()
+        self._declared = {str((t.get("function") or t).get("name")) for t in (tools or []) if isinstance(t, dict)}
+        self._only_declared = declared_only
+        self._pend = ""                    # dialect text held while a <tool_call> is not yet closed
+        self.wrap_up = inkling_dialect.REASONING_WRAP_UP   # what closes the thinking when its budget is spent
+        self.wrap_up_short = inkling_dialect.END_MSG        # ... and when little room is left: the block's end only
+
+    @property
+    def reasoning_now(self) -> bool:
+        """The model is inside a `<|content_thinking|>` block (the base parser stays in content mode)."""
+        return self._dialect.state in ("think", "think_end")
+
+    @property
+    def clean(self) -> bool:
+        """A clean point to close the thinking at: nothing held here or in the base parser, no half tag in the dialect,
+        and the block's end not waiting to be confirmed (`think_end`: the next token says whether it was quoted)."""
+        return super().clean and not self._pend and not self._dialect.buf and self._dialect.state != "think_end"
+
+    def _call(self, body: str) -> list[Event]:
+        try:
+            obj = json.loads(body)
+            name, args = obj["name"], obj.get("arguments")
+            args = {} if args is None else args
+            if not isinstance(name, str) or not name or not isinstance(args, dict):
+                raise ValueError(body[:80])
+        except (ValueError, KeyError, TypeError):
+            return super().feed(CALL_START + body + CALL_END)          # not a call it can read: the text as written
+        if self._only_declared and self._declared and name not in self._declared:
+            return super().feed(CALL_START + body + CALL_END)
+        return [Event("tool_call", call=ToolCall(name=name, arguments=args))]
+
+    def _content(self, chunk: str, final: bool = False) -> list[Event]:
+        text, self._pend, out = self._pend + chunk, "", []
+        while text:
+            i = text.find(CALL_START)
+            if i < 0:
+                keep = 0 if final else next((k for k in range(min(len(CALL_START) - 1, len(text)), 0, -1)
+                                             if CALL_START.startswith(text[-k:])), 0)
+                if len(text) > keep:
+                    out += super().feed(text[:len(text) - keep])
+                self._pend = text[len(text) - keep:]
+                break
+            if i:
+                out += super().feed(text[:i])
+            j = text.find(CALL_END, i)
+            if j < 0:
+                if final:                                       # a call the reply ended inside: its text
+                    out += super().feed(text[i:])
+                else:
+                    self._pend = text[i:]
+                break
+            out += self._call(text[i + len(CALL_START):j])
+            text = text[j + len(CALL_END):]
+        return out
+
+    def _dispatch(self, chunks, final: bool = False) -> list[Event]:
+        out: list[Event] = []
+        for kind, chunk in chunks:
+            if kind == "reasoning":
+                if chunk:
+                    out.append(Event("reasoning", chunk))
+            elif chunk:
+                out += self._content(chunk)
+        if final:
+            out += self._content("", final=True)
+        return out
+
+    def feed(self, delta: str) -> list[Event]:
+        return self._dispatch(self._dialect.feed_channels(delta))
+
+    def feed_token(self, piece: str, *, is_special: bool) -> list[Event]:
+        return self._dispatch(self._dialect.feed_token(piece, is_special=is_special))
+
+    def finish(self, reason: str | None = None) -> list[Event]:
+        out = self._dispatch(self._dialect.feed_channels("", final=True, reason=reason), final=True)
+        return out + super().finish(reason)
