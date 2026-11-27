@@ -42,5 +42,15 @@ class Slots(unittest.TestCase):
         self.assertIsNotNone(e.pick_slot([1, 2, 3]))           # anything else takes a free slot as before
 
 
+    def test_strata_engine_continuations_wait_too(self):
+        e = engine()
+        e.inkling_engine = False
+        stream = list(range(100, 300))
+        e.slot_busy[3] = True
+        e.slot_releasing.add(3)
+        e.slot_pending[3] = stream
+        self.assertIsNone(e.pick_slot(stream + [7]))
+
+
 if __name__ == "__main__":
     unittest.main()
