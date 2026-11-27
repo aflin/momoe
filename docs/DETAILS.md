@@ -1806,6 +1806,12 @@ such a missed expert is neither copied nor computed, its contribution is zero, a
 tokens identical to 0.1.42 without the change, on the RTX 3060, the RTX A4000 alone and as a 2-GPU split, and the Tesla P100). Another rank
 (`STRATA_ROUTE_TAIL_SKIP=8`, `=9`; 1-9 are accepted) is taken as given. The start-up line
 `STRATA_ROUTE_TAIL_SKIP=7 is ON (default)` names the opt-out.
+
+Setup asks about it for the Flash-Next models (`--tail-skip on|off` answers without the question). The recommended
+answer is on, an earlier config's choice on a setup run again, or off for Unsloth's files with every expert in RAM
+(as before). Off writes `"STRATA_ROUTE_TAIL_SKIP": "0"` into the config's `env`; on leaves the config as it was.
+Measured on an RTX 4070 Ti (firefly, Flash-Next IQ3_XXS, greedy, 400 tokens, two rounds): 71.8 / 72.4 tok/s on,
+58.2 / 54.0 tok/s off, the tool call the same.
 Since 0.1.43 the same default holds on HIP for gfx1200 / gfx1201 (RDNA4), under the same rules and with the same `STRATA_ROUTE_TAIL_SKIP=0` opt-out; other AMD parts are unchanged.
 
 Where it applies: serve on a CUDA build with one GPU or a layer split (every stage skips by itself). Not applied, and no line printed: when every expert is
