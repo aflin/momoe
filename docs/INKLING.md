@@ -97,18 +97,30 @@ next turns read only their new tokens.
 
 ## Two cards
 
-Setup writes every chosen card into the config; the engine splits the layers across them, the faster card first.
-Measured with the RTX 4070 Ti and an RTX 3060 (12 GB, driving the display):
+Setup writes every chosen card into the config, and the server runs them as a main card and a helper: each layer's
+experts are shared between the two (expert parallel, the engine's `--layer-split ep2`), the faster card first. The
+engine's own choice for two different cards is a layer split (each card a share of the layers); `"layer_split": "auto"`
+in the config asks for that. Measured with the RTX 4070 Ti and an RTX 3060 (12 GB, driving the display).
 
-| | Experts on the cards | Writing (code answer) | 4,359-token prompt |
+The engine's `--bench`, prompt reading and writing in tok/s at a 512 / 4,096 / 16,384-token prompt:
+
+| | Experts on the cards | Prompt | Writing |
 | --- | ---: | ---: | ---: |
-| UD-IQ4_XS, one card | 1,399 | 46.0 tok/s | 9.4 s |
-| UD-IQ4_XS, two cards | all 3,072 | 45.1 tok/s | 7.5 s |
-| UD-Q8_K_XL, one card | 1,282 | 30.4 tok/s | about 12 s (`--bench`: 360 tok/s) |
-| UD-Q8_K_XL, two cards | 2,319 | 41.3 tok/s | 32.0 s |
+| UD-IQ4_XS, one card | 1,399 | 590 / 579 / 551 | 47.6 / 40.9 / 18.9 |
+| UD-IQ4_XS, layer split | all 3,072 | 652 / 615 / 585 | 44.7 / 43.2 / 40.4 |
+| UD-IQ4_XS, main + helper | all 3,072 | 988 / 923 / 856 | 50.8 / 49.3 / 37.8 |
+| UD-Q8_K_XL, one card | 1,282 | 367 / 361 / 89 | 31.4 / 28.1 / 17.4 |
+| UD-Q8_K_XL, layer split | 2,319 | 277 / 145 / 55 | 40.2 / 29.5 / 15.6 |
+| UD-Q8_K_XL, main + helper | 2,819 | 599 / 561 / 109 | 38.7 / 37.2 / 19.4 |
 
-UD-Q8_K_XL on two cards keeps its K/V cache and 753 experts in RAM, computed on the CPU: it writes faster and reads
-prompts slower. On two cards the same prompt sent again is read again (one card reuses it); a next turn reuses it.
+Through the server, main + helper: UD-IQ4_XS writes a code answer at 50.1 tok/s (one card 46.0) and reads a
+4,359-token prompt in 5.2 s (one card 9.4); UD-Q8_K_XL 38.1 tok/s and 8.4 s (one card 30.4 and about 12). Answers,
+tool calls, pictures and the reused follow-up as on one card. With UD-IQ4_XS on two cards the same prompt sent again
+is read again; a next turn reuses it.
+
+A prompt of 16K tokens is read slowly with UD-Q8_K_XL in every placement, as with UD-IQ4_XS on one card without
+`STRATA_INK_DRAFTER=dspark`: the engine reads a long prompt slowly when its K/V in VRAM is mid-sized (5,632 tokens for
+UD-Q8_K_XL on one card, in 0.1.69 as in 0.1.70: 88.9 / 88.5 tok/s). Reported upstream.
 
 ## Not yet
 

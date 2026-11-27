@@ -190,7 +190,7 @@ class TestInklingDialect(unittest.TestCase):
         self.assertIn("--gpus", built)
         self.assertEqual(built[built.index("--gpus") + 1], "1,0")
         self.assertIn("--layer-split", built)
-        self.assertEqual(built[built.index("--layer-split") + 1], "auto")
+        self.assertEqual(built[built.index("--layer-split") + 1], "ep2")     # MoMoE: two cards = main + helper
 
     def test_multigpu_main_first_ordinals_and_stale_vram_strip_6631(self):
         base = ["--native", "Inkling-2-Mini-SQ-15.strata", "--max-context", "32768"]
@@ -204,7 +204,9 @@ class TestInklingDialect(unittest.TestCase):
         }
         got = inkling_kind.engine_args(cfg_roles, announce=False)
         self.assertEqual(got[got.index("--gpus") + 1], "1,0")
-        self.assertEqual(got[got.index("--layer-split") + 1], "auto")
+        self.assertEqual(got[got.index("--layer-split") + 1], "ep2")     # MoMoE: two cards = a main card and a helper
+        own = inkling_kind.engine_args({**cfg_roles, "layer_split": "auto"}, announce=False)
+        self.assertEqual(own[own.index("--layer-split") + 1], "auto")    # the config's choice wins
         self.assertNotIn("--vram-experts-gb", got)
         self.assertNotIn("--ram-experts-gb", got)
 
