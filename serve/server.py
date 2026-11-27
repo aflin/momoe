@@ -157,6 +157,12 @@ VISION_START = "<|vision_start|>"
 REPEAT_STOP_TOKENS = 256
 ANSWER_ROOM_MIN_CAP = 1024    # 0.1.45: from this max_tokens on, thinking without a budget is closed early enough to leave room to answer
 DS41_DEFAULT_BUDGET = 32768   # DeepSeek-V4.1 only: the thinking budget when neither the request nor the config names one
+# Inkling-2-Mini (upstream's server_parts/base.py): its thinking budget by level when neither the request nor the config
+# names one - it thinks at every level, even "none" (upstream #6734) - and after a wrap-up the budget of a thinking turn
+# it opens again, the second wrap-up opening its answer (upstream #7084)
+INKLING_BUDGET_BY_EFFORT = {"none": 1024, "minimal": 1024, "low": 2048, "medium": 4096, "high": 8192, "xhigh": 16384, "max": 16384}
+INKLING_REWRAP_BUDGET = 512
+INKLING_ANSWER_OPENER = "<|message_model|><|content_text|>"
 DS41_SMALL_CAP_MIN = 48       # DeepSeek-V4.1 only: from this max_tokens up to ANSWER_ROOM_MIN_CAP, thinking is capped at half of it
 ANSWER_RESERVE_MIN = 512      # #984: the tokens kept for the answer when a thinking budget is cut down to fit max_tokens
 FIT_MIN_ROOM = 1024          # #5924: fit_max_tokens never shortens max_tokens below this (a 400 instead; see fit_floor)
@@ -3964,6 +3970,8 @@ class Service:
             value = self.reasoning_budget_tokens
             if not value and self.family == "deepseek41" and not self.reasoning_budget_configured:
                 value = DS41_DEFAULT_BUDGET          # DeepSeek-V4.1 only, as Maya ships it: no budget anywhere = this one
+            if not value and self.family == inkling_kind.ARCH and not self.reasoning_budget_configured:
+                value = INKLING_BUDGET_BY_EFFORT.get(req.get("strata_effort"), INKLING_BUDGET_BY_EFFORT["low"])
         if isinstance(value, float) and value.is_integer():
             value = int(value)
         if isinstance(value, bool) or not isinstance(value, int):
@@ -4882,6 +4890,10 @@ class Service:
                 req["strata_prefix"] = {"messages": lead}
         if req is not None and req.get("strata_prefix") is not None:
             req["strata_prefix"] = self.resolve_prefix(req["strata_prefix"], messages, tools, kwargs, ids, bool(images))
+        if self.family == inkling_kind.ARCH and req is not None:      # Inkling: its level, for its default thinking budget
+            word = inkling_dialect.effort_of(kwargs)[0]
+            req["strata_effort"] = word if isinstance(word, str) else next(
+                (k for k, v in inkling_dialect.EFFORT_LEVEL.items() if v >= word), "max")
         # (Gemma 4's template thinks only when asked: enable_thinking defaults to false there)
         return ids, kwargs.get("enable_thinking", not self.gemma or bool(kwargs.get("reasoning_effort"))) is not False, max_new
 
@@ -5055,7 +5067,8 @@ class Service:
             req_values = {k: v for k, v in (sampling or {}).items() if v is not None}
             sampling = {**defaults, **req_values}
         # #123: read after the merge, so a budget shared through POST /settings is seen like the other keys
-        budget = self.reasoning_budget(sampling) if thinking else None
+        inkling = self.family == inkling_kind.ARCH       # Inkling thinks at every level (its budget applies whatever is asked)
+        budget = self.reasoning_budget(sampling) if (thinking or inkling) else None
         if thinking and not budget and self.answer_room and max_new and max_new >= ANSWER_ROOM_MIN_CAP:
             # 0.1.45: max_tokens counts the thinking too.  A client that caps the reply at 8192 (the desktop agent's
             # harness sends max_completion_tokens: 8192 on every request) and a task the model thinks long about got
@@ -5203,7 +5216,7 @@ class Service:
                         rate.clear()                    # the previous request's samples must not leak into this one
                     before = getattr(self.engine, "last", None)
                     last_print = time.time()
-                    prompt, thought = ids, 0            # thought: the reasoning tokens so far (the budget's count)
+                    prompt, thought, wraps = ids, 0, 0  # thought: the reasoning tokens so far (the budget's count); wraps: wrap-ups so far
                     for ev in opening:
                         yield "event", ev
                     while True:
@@ -5240,7 +5253,7 @@ class Service:
                                     break
                                 raw_ids.append(t)
                                 seg.append(t)
-                                thinking_n += parser.state in ("reasoning", "rcall")
+                                thinking_n += parser.state in ("reasoning", "rcall") or getattr(parser, "reasoning_now", False)
                                 run_len = run_len + 1 if t == run_tok else 1
                                 run_tok = t
                                 if self.repeat_stop_tokens and run_len >= self.repeat_stop_tokens:
@@ -5281,7 +5294,7 @@ class Service:
                                             recover_prompt = focused_recovery_prompt(self.tok, ids, raw_ids)
                                             if recover_prompt is not None:
                                                 break
-                                if budget and parser.state == "reasoning":
+                                if budget and (parser.state == "reasoning" or getattr(parser, "reasoning_now", False)):
                                     thought += 1
                                     # at a clean point: no tag held back, no character split across tokens
                                     if thought >= budget and parser.clean and not detok.pending():
@@ -5375,7 +5388,7 @@ class Service:
                                 for t in extra:
                                     n += 1
                                     raw_ids.append(t)
-                                    thinking_n += parser.state in ("reasoning", "rcall")
+                                    thinking_n += parser.state in ("reasoning", "rcall") or getattr(parser, "reasoning_now", False)
                                     evs = cut(parser.feed(detok.push(t)))
                                     self._note(n, evs, st, rate)
                                     for ev in evs:
@@ -5391,21 +5404,34 @@ class Service:
                         # A forced call (tool_choice) is opened the same way: after the wrap-up, or where the
                         # thinking ended, after the blank line the template puts before a call.
                         if wrap:
-                            budget = st["thinking_budget"] = None
-                            text = REASONING_WRAP_UP + (force or "")
+                            wraps, reached, opener = wraps + 1, thought, ""
+                            if inkling and INKLING_REWRAP_BUDGET > 0:
+                                # Inkling may open a second thinking turn after the wrap-up: the budget stays armed for it,
+                                # shorter, and its wrap-up also opens the answer (upstream #7084)
+                                budget = st["thinking_budget"] = min(budget, INKLING_REWRAP_BUDGET)
+                                thought = 0
+                                if wraps >= 2 and not force:
+                                    opener = INKLING_ANSWER_OPENER
+                            else:
+                                budget = st["thinking_budget"] = None
+                            text = (getattr(parser, "wrap_up", None) or REASONING_WRAP_UP) + opener + (force or "")
                         else:
                             text = "\n" * (2 - (len(tail) - len(tail.rstrip("\n")))) + force
                         force = None
                         extra = self.tok.encode(text, parse_special=True)
+                        short = getattr(parser, "wrap_up_short", None)
+                        if wrap and short and max_new - n - len(extra) < max(8, (max_new - n) // 2):
+                            extra = self.tok.encode(short + opener, parse_special=True)   # (Inkling: little room left: just the block's end)
                         if max_new - n - len(extra) < 1:
                             break                       # no room left to answer: "length", as without a budget
                         if wrap:
-                            print(f"[momoe] thinking budget reached ({thought} tokens): wrapping up the thinking",
+                            print(f"[momoe] thinking budget reached ({reached} tokens): wrapping up the thinking"
+                                  + (" (a thinking turn the model opened again: its answer is opened too)" if opener else ""),
                                   flush=True)
                         for t in extra:
                             n += 1
                             raw_ids.append(t)
-                            thinking_n += parser.state in ("reasoning", "rcall")
+                            thinking_n += parser.state in ("reasoning", "rcall") or getattr(parser, "reasoning_now", False)
                             evs = cut(parser.feed(detok.push(t)))
                             self._note(n, evs, st, rate)
                             for ev in evs:

@@ -2952,11 +2952,19 @@ class InklingOutputParser(OutputParser):
         self._declared = {str((t.get("function") or t).get("name")) for t in (tools or []) if isinstance(t, dict)}
         self._only_declared = declared_only
         self._pend = ""                    # dialect text held while a <tool_call> is not yet closed
+        self.wrap_up = inkling_dialect.REASONING_WRAP_UP   # what closes the thinking when its budget is spent
+        self.wrap_up_short = inkling_dialect.END_MSG        # ... and when little room is left: the block's end only
 
     @property
     def reasoning_now(self) -> bool:
         """The model is inside a `<|content_thinking|>` block (the base parser stays in content mode)."""
         return self._dialect.state in ("think", "think_end")
+
+    @property
+    def clean(self) -> bool:
+        """A clean point to close the thinking at: nothing held here or in the base parser, no half tag in the dialect,
+        and the block's end not waiting to be confirmed (`think_end`: the next token says whether it was quoted)."""
+        return super().clean and not self._pend and not self._dialect.buf and self._dialect.state != "think_end"
 
     def _call(self, body: str) -> list[Event]:
         try:
