@@ -28,6 +28,7 @@
 #include "ink_batch.h"
 #include "ink_manifest.h"
 #include "ink_vision.h"
+#include "ink_picture_reuse.h"   // MoMoE
 #include "ink_vision_policy.h"
 
 namespace ink2 {
@@ -483,6 +484,9 @@ struct ActiveReq {
     std::vector<int32_t> gen_ids;
     std::vector<int32_t> cached_prefix;       // tokens currently resident in slot KV
     std::vector<int32_t> prompt_ckpt_prefix;  // prompt-end checkpoint prefix saved before generation (#6627)
+    std::vector<ImgSpan> prompt_spans;        // MoMoE: this request's pictures in prompt_ids
+    std::vector<ImgSpan> cached_spans;        // ... the pictures inside cached_prefix
+    std::vector<ImgSpan> ckpt_spans;          // ... and inside prompt_ckpt_prefix
     int reused_tokens = 0;                    // prefix tokens reused for this request
     std::vector<int32_t> shared_prefix;
     int pin = 0;
@@ -677,13 +681,13 @@ inline int run_serve_loop(const ServeConfig& cfg, InkModelFile& mf, InkBackend& 
         rq.img_embeds.clear();
         rq.prompt_img_idx.clear();
 
+        std::vector<ImageRec> recs;             // the request's pictures, read after the reuse check (MoMoE)
         if (!pg.images.empty()) {
             if (!images_ok) {
                 err = "image: engine started without --vision Inkling-2-Mini-Vision.strata";
                 rq.active = false;
                 return false;
             }
-            std::vector<ImageRec> recs;
             for (const auto& f : pg.images) {
                 ImageRec rc;
                 if (!prepare_picture(f, vprobe.c, rc, err)) { rq.active = false; return false; }
@@ -693,24 +697,11 @@ inline int run_serve_loop(const ServeConfig& cfg, InkModelFile& mf, InkBackend& 
                 rq.active = false;
                 return false;
             }
-            // Encode images (try GPU backend first, fallback to CPU ViT)
-            for (size_t k = 0; k < recs.size(); ++k) {
-                std::vector<float> emb;
-                std::string verr;
-                if (!(vision_gpu && backend.encode_image(recs[k], emb, verr))) {
-                    if (vision_gpu && !verr.empty() && !vision_gpu_failed_noted) {
-                        vision_gpu_failed_noted = true;
-                        fprintf(stderr, "[inkling2-vision] the GPU reader could not read this picture (%s): reading it on the CPU\n", verr.c_str());
-                    }
-                    if (!cpu_vit.loaded && !cpu_vit.load(cfg.vision_path, err)) { rq.active = false; return false; }
-                    if (!cpu_vit.encode(recs[k], emb, err)) { rq.active = false; return false; }
-                }
-                rq.img_embeds.insert(rq.img_embeds.end(), emb.begin(), emb.end());
-                proto("IMG %zu %d %d %d", k, recs[k].grid_h, recs[k].grid_w, recs[k].num_lm_tokens());
-            }
+            rq.prompt_spans = picture_spans(rq.prompt_img_idx, recs);   // MoMoE: the pictures are read below, after the reuse check
         } else {
             rq.prompt_ids = pg.ids;
             rq.prompt_img_idx.assign(rq.prompt_ids.size(), -1);
+            rq.prompt_spans.clear();
         }
 
         rq.prompt_len = static_cast<int>(rq.prompt_ids.size());
@@ -727,24 +718,25 @@ inline int run_serve_loop(const ServeConfig& cfg, InkModelFile& mf, InkBackend& 
         // Prefix reuse check (#6627): prefer full cached_prefix match, else restore prompt-end checkpoint!
         // Because prompt_ckpt_prefix is saved at prompt_len - 1 before generation, BOTH multi-turn follow-ups
         // (even if hidden thinking or stop tokens differed) AND exact repeats reuse the full prior prompt!
+        // MoMoE: a prompt with pictures is reused too, where the pictures inside the reused part are the same ones
         int reuse = 0;
-        if (pg.images.empty()) {
+        {
             int full_match = 0;
             if (!rq.cached_prefix.empty() && static_cast<int>(rq.cached_prefix.size()) < rq.prompt_len) {
                 const int clen = static_cast<int>(rq.cached_prefix.size());
                 int m = 0;
                 while (m < clen && rq.cached_prefix[m] == rq.prompt_ids[m]) ++m;
-                if (m == clen) full_match = clen;
+                if (m == clen && picture_spans_agree(rq.cached_spans, rq.prompt_spans, clen)) full_match = clen;
             }
             int ckpt_match = 0;
             if (!rq.prompt_ckpt_prefix.empty() && static_cast<int>(rq.prompt_ckpt_prefix.size()) < rq.prompt_len) {
                 const int plen = static_cast<int>(rq.prompt_ckpt_prefix.size());
                 int m = 0;
                 while (m < plen && rq.prompt_ckpt_prefix[m] == rq.prompt_ids[m]) ++m;
-                if (m == plen) ckpt_match = plen;
+                if (m == plen && picture_spans_agree(rq.ckpt_spans, rq.prompt_spans, plen)) ckpt_match = plen;
             }
             int shared_match = 0;
-            if (pg.pin > 0 && static_cast<int>(rq.shared_prefix.size()) == pg.pin &&
+            if (pg.images.empty() && pg.pin > 0 && static_cast<int>(rq.shared_prefix.size()) == pg.pin &&
                 std::equal(rq.shared_prefix.begin(), rq.shared_prefix.end(), rq.prompt_ids.begin())) {
                 shared_match = pg.pin;
             }
@@ -759,6 +751,7 @@ inline int run_serve_loop(const ServeConfig& cfg, InkModelFile& mf, InkBackend& 
             } else if (ckpt_match > 0 && backend.restore_prompt_checkpoint(rq.slot, ckpt_match)) {
                 reuse = ckpt_match;
                 rq.cached_prefix = rq.prompt_ckpt_prefix;
+                rq.cached_spans = rq.ckpt_spans;
             } else if (shared_match > 0 && shared_match > full_match &&
                        backend.restore_shared_checkpoint(rq.slot, shared_match)) {
                 reuse = shared_match;
@@ -772,9 +765,34 @@ inline int run_serve_loop(const ServeConfig& cfg, InkModelFile& mf, InkBackend& 
             backend.reset_slot(rq.slot);
             rq.cached_prefix.clear();
             rq.prompt_ckpt_prefix.clear();
+            rq.ckpt_spans.clear();
             rq.shared_prefix.clear();
         } else {
             proto("RESUME %d", reuse);
+        }
+        rq.cached_spans = rq.prompt_spans;      // what the slot will hold from here: this prompt's tokens and pictures
+        if (!recs.empty()) {
+            // Read the pictures (the GPU reader first, else the CPU's); one wholly inside the reused part is not read again:
+            // its rows stay zero, as the prompt is read from `reuse` on
+            for (size_t k = 0; k < recs.size(); ++k) {
+                std::vector<float> emb;
+                const ImgSpan& sp = rq.prompt_spans[k];
+                if (sp.start + sp.len <= reuse) {
+                    emb.assign(static_cast<size_t>(recs[k].num_lm_tokens()) * static_cast<size_t>(c.hidden), 0.0f);
+                } else {
+                    std::string verr;
+                    if (!(vision_gpu && backend.encode_image(recs[k], emb, verr))) {
+                        if (vision_gpu && !verr.empty() && !vision_gpu_failed_noted) {
+                            vision_gpu_failed_noted = true;
+                            fprintf(stderr, "[inkling2-vision] the GPU reader could not read this picture (%s): reading it on the CPU\n", verr.c_str());
+                        }
+                        if (!cpu_vit.loaded && !cpu_vit.load(cfg.vision_path, err)) { rq.active = false; return false; }
+                        if (!cpu_vit.encode(recs[k], emb, err)) { rq.active = false; return false; }
+                    }
+                }
+                rq.img_embeds.insert(rq.img_embeds.end(), emb.begin(), emb.end());
+                proto("IMG %zu %d %d %d", k, recs[k].grid_h, recs[k].grid_w, recs[k].num_lm_tokens());
+            }
         }
         if (reuse < static_cast<int>(rq.shared_prefix.size())) rq.shared_prefix.clear();
         rq.pin = pg.images.empty() ? pg.pin : 0;
@@ -783,7 +801,7 @@ inline int run_serve_loop(const ServeConfig& cfg, InkModelFile& mf, InkBackend& 
         // ckpt=0 (a later pass of one request: the thinking budget's wrap-up, a reply written again): the checkpoint of the
         // request's first pass, at the end of the prompt the client sends back, stays; this pass's longer prompt would replace it.
         rq.ckpt_at = pg.images.empty() ? prompt_ckpt_position(rq.prompt_ids, cfg.tail_role_token) : rq.prompt_len - 1;
-        rq.ckpt_pending = (pg.images.empty() && !pg.no_ckpt && rq.prompt_len >= 16 && reuse < rq.ckpt_at);
+        rq.ckpt_pending = (!pg.no_ckpt && rq.prompt_len >= 16 && reuse < rq.ckpt_at);   // MoMoE: pictures too
         rq.prefill_pos = reuse;
         rq.cur_pos = reuse;
         backend.hint_prompt_len(rq.slot, rq.prompt_len);
@@ -1358,6 +1376,7 @@ inline int run_serve_loop(const ServeConfig& cfg, InkModelFile& mf, InkBackend& 
                     const int ckpt_pos = rq.ckpt_at;   // the prompt end - 1, or the tail-role checkpoint (#7241)
                     if (backend.save_prompt_checkpoint(rq.slot, ckpt_pos)) {
                         rq.prompt_ckpt_prefix.assign(rq.prompt_ids.begin(), rq.prompt_ids.begin() + ckpt_pos);
+                        rq.ckpt_spans = rq.prompt_spans;
                     }
                 }
                 if (rq.is_solo || !rq.admitted) {
