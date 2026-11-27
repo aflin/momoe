@@ -8957,12 +8957,16 @@ INKLING_FAMILIES = {
         "about": "26B with 3.4B active a word (some layers run three times): 9-23 GB of disk; its own engine",
         "tag": "inkling-2-mini-", "name": "inkling-2-mini", "context": 32768,
         "license": "Apache-2.0: https://huggingface.co/thinkingmachines/Inkling-2-Mini",
-        "models": {   # ram_gb: the RAM it is recommended from (the file in pinned RAM beside the card's share, plus room)
-            "UD-Q8_K_XL": {"about": "8-bit, 22.9 GB: the closest to the original; not measured here", "ram_gb": 48},
-            "UD-Q4_K_XL": {"about": "4-bit, 17.6 GB; not measured here", "ram_gb": 32},
-            "UD-IQ4_XS": {"about": "4-bit, 15.7 GB: measured on an RTX 4070 Ti, 45-49 tok/s", "ram_gb": 24},
-            "UD-IQ3_XXS": {"about": "3-bit, 11.7 GB; not measured here", "ram_gb": 16},
-            "UD-Q2_K_XL": {"about": "2-bit, 9.1 GB: for 16 GB of RAM, weaker; not measured here", "ram_gb": 12},
+        # ram_gb: the RAM it is recommended from (the file in pinned RAM beside the card's share, plus room).  Measured on an
+        # RTX 4070 Ti (12 GB): writing at a 512-token prompt (--bench), and the KL against UD-Q8_K_XL on 1,000 tokens of
+        # mixed text and code (--kld-eval): 0.0060 Q4_K_XL, 0.0066 IQ4_XS, 0.040 IQ3_XXS, 0.094 Q2_K_XL
+        "models": {
+            "UD-Q8_K_XL": {"about": "8-bit, 22.9 GB: the closest to the original; 35 tok/s on a 12 GB card", "ram_gb": 48},
+            "UD-Q4_K_XL": {"about": "4-bit, 17.6 GB: as close as UD-IQ4_XS, a little slower (49 tok/s)", "ram_gb": 32},
+            "UD-IQ4_XS": {"about": "4-bit, 15.7 GB: nearly the 8-bit file's answers (96% the same next word), 52 tok/s",
+                          "ram_gb": 24},
+            "UD-IQ3_XXS": {"about": "3-bit, 11.7 GB: faster on a 12 GB card (74 tok/s), noticeably less exact (91%)", "ram_gb": 16},
+            "UD-Q2_K_XL": {"about": "2-bit, 9.1 GB: the fastest (81 tok/s), the least exact (87%)", "ram_gb": 12},
         },
         "default": "UD-IQ4_XS",
     },
