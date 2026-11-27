@@ -9078,7 +9078,11 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
         warn(f"{model} is recommended from {fam['models'][model]['ram_gb']} GB of RAM and this PC has {ram:.0f}: the engine "
              "keeps the experts the card cannot hold in pinned RAM, so it may not load, or may page")
     if len(cards) > 1:
-        warn(f"{fam['title']} on several cards is not tested in Momoe yet: it runs on the first one ({cards[0]['name']})")
+        warn(f"{fam['title']} on {len(cards)} cards: its engine splits the layers across them (--gpus, --layer-split auto); "
+             "not measured in Momoe yet")
+    par = getattr(a, "parallel", None)
+    if par is not None and not 1 <= par <= 64:
+        fail(f"--parallel {par}: {fam['title']}'s engine takes 1 to 64 slots")
     if a.vision in ("yes", "gpu", "cpu"):
         images = True
     elif a.vision in ("no", "none"):
@@ -9137,7 +9141,12 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
     cfg = {"exe": str(exe), "args": args, "cwd": str(ROOT), "tokenizer": str(pack / "tokenizer"),
            "model_name": f"{fam['name']}-{model.lower()}", "arch": fam["arch"], "drafting": "off",
            "log": str(ROOT / "logs" / (cfg_path.stem + ".log")), "lib_dirs": lib_dirs, "port": port, "setup_tag": tag,
-           "gpu": cards[0]["index"]}
+           "gpu": [c["index"] for c in cards] if len(cards) > 1 else cards[0]["index"]}
+    if par and par > 1:
+        # opt-in: requests decode together in the engine's slots.  On an RTX 4070 Ti four slots gave 65.1 tok/s in all
+        # against 38.0 one after another, each request taking about twice as long: one at a time is the default
+        cfg["parallel"] = par
+        ok(f"{par} requests at once (each slot takes VRAM from the expert cache)")
     if a.host:
         cfg["host"] = a.host
     if a.api_key:

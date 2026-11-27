@@ -1080,11 +1080,16 @@ class StrataEngine:
         # (its flag leaked) and would keep every later request waiting for a slot that nothing will free.
         self.slot_claims: set[int] = set()
         self.slot_releasing: set[int] = set()
+        self.slot_pending: dict[int, list[int]] = {}   # a releasing slot's stream so far (what it will hold at its BDONE)
         self._orphan_seen: dict[int, float] = {}
         # what each slot's sessions hold (prompt + every token a window fed), so a conversation's next turn goes to
         # the slot that has its start (the engine checks it again); when the slot was last used
         self.slot_held: list[list[int]] = [[] for _ in range(self.batch)]
         self.slot_used = [0.0] * self.batch
+        # Inkling-2-Mini: the prompt each slot read last.  Its engine resumes a conversation at the end of that prompt (its
+        # prompt-end checkpoint), not from the whole stream: the reply it decoded (the hidden thinking) never comes back
+        # token for token in the next turn (upstream #6733)
+        self.slot_prompt: list[list[int]] = [[] for _ in range(self.batch)]
         self.slot_live: list[dict | None] = [None] * self.batch   # /metrics: the request in each slot
         # #1012: the admission state belongs to the server, not to one engine process.  restart() runs this again
         # while requests still wait on it (they hold these very objects), so it is made once and kept: new ones
@@ -1552,11 +1557,13 @@ class StrataEngine:
         releasing, claims = self.slot_releasing, self.slot_claims
         if born is not None and self.gen != born:     # #5657: a restart came in since the check above (its number moves before its objects
             return               # do): these sets may be the NEW engine's, whose request holds this slot number now
+        pending = self.slot_pending
         with self.slot_cv:
             # Transfer the claim before the waiter can free the slot. A queued BDONE may let the next request
             # claim it immediately; the previous request must not discard that new claim afterwards.
             releasing.add(slot)
             claims.discard(slot)
+            pending[slot] = list(stream or [])
 
         def wait():
             end = time.monotonic() + 600.0
@@ -1582,6 +1589,7 @@ class StrataEngine:
             with self.slot_cv:
                 busy[slot] = False
                 releasing.discard(slot)
+                pending.pop(slot, None)
                 self.slot_cv.notify_all()
         threading.Thread(target=wait, daemon=True).start()
 
@@ -1762,7 +1770,9 @@ class StrataEngine:
                     holding, born = True, self.gen                  # (the engine it now has the control lines of)
                 with self.slot_cv:
                     alone = not any(self.slot_busy) and self.waiting == 0
-                if alone and left > 1:
+                # Inkling with several slots: always a slot (its solo path is slot 0, so every lone request would overwrite
+                # the conversation slot 0 holds; with drafting off the solo path has nothing else to give)
+                if alone and left > 1 and not (getattr(self, "inkling_engine", False) and self.batch > 1):
                     head = f"GENI {left}{keys} {embeddings}" if embeddings else f"GEN {left}{keys}"
                     self._last_done = None                  # (#879: this request's DONE decides below)
                     self._send(f"{head} {','.join(str(int(t)) for t in prompt)}")
@@ -1971,6 +1981,7 @@ class StrataEngine:
                         self._apply_bdone(f)
                         # what the slot's sessions hold now: the prompt and every token fed (all but the last one)
                         self.slot_held[slot] = list(prompt) + out[gen0:-1] if len(out) > gen0 else []
+                        self.slot_prompt[slot] = list(prompt)
                         if f[3:4] == ["nonfinite"]:              # #879: the engine dropped the slot's state
                             self.slot_held[slot] = []
                             raise EngineNonFinite("the engine's logits became non-finite (#879)")
@@ -2036,6 +2047,7 @@ class StrataEngine:
                 if phase == "slot" and bdone_in:
                     stream = list(prompt) + out[gen0:] if gen0 is not None and len(out) > gen0 else None
                     self.slot_held[slot] = stream[:-1] if stream else []     # as the BDONE wait leaves it
+                    self.slot_prompt[slot] = list(prompt)
                     with self.slot_cv:
                         self.slot_busy[slot] = False
                         self.slot_claims.discard(slot)
@@ -2062,6 +2074,14 @@ class StrataEngine:
         free = [b for b in self.slot_order if not self.slot_busy[b]]
         if not free:
             return None
+        if getattr(self, "inkling_engine", False):
+            # Inkling: a pass that continues the stream of a slot still ending (its thinking budget's wrap-up: the prompt,
+            # the thinking, the wrap-up) waits the moment until that slot is free, rather than reading it all again in
+            # another slot and overwriting the conversation that one held
+            for b, st in list(getattr(self, "slot_pending", {}).items()):
+                k = len(st) - 1
+                if b in self.slot_releasing and k >= 1 and len(prompt) > k and prompt[:k] == st[:k]:
+                    return None
         gs = getattr(self, "slot_gs", 0)
         if gs > 1:
             # pipelined groups of several slots: the engine keeps no idle slot below a busy one as a conversation cache
@@ -2099,6 +2119,11 @@ class StrataEngine:
                 return 0
             if len(h) < len(prompt) and prompt[:len(h)] == h:
                 return len(h)
+            if getattr(self, "inkling_engine", False):
+                # Inkling: its prompt-end checkpoint, the slot's last prompt but its last token (upstream's _slot_prefix)
+                ck = self.slot_prompt[b] if b < len(self.slot_prompt) else []
+                n = len(ck) - 1
+                return n if n >= 1 and len(prompt) > n and prompt[:n] == ck[:n] else 0
             if self.TURN_ID not in h:
                 return 0
             lo = agree(b)
