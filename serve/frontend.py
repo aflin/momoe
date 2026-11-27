@@ -244,19 +244,28 @@ def _check_parts(content, path: str, kinds):
     search_result, server_tool_use / web_search_tool_result blocks, ...) is left out of the prompt exactly as it always
     was, with a debug line: real clients (Claude Code, Codex, opencode, Cline, Continue, Open WebUI) send such parts
     next to text the model can answer from, so refusing them would break requests that work.  A "refusal" part is read
-    as its text, as /v1/responses does.  Content that is not a list, and a part that is not an object, passes through
-    unchanged."""
-    if not isinstance(content, list):
+    as its text, as /v1/responses does.  A part that is not an object inside the array passes through unchanged.
+    Content itself must be a string or an array of parts, and a text part's "text" a string: another shape (a number,
+    a boolean, an object, a non-string text) is a 400 naming the field, as messages (#460) and tools (#592) are,
+    instead of a TypeError later in _text_of / the messages join, caught by the generic malformed-request handler."""
+    if content is None or isinstance(content, str):
         return content
+    if not isinstance(content, list):
+        raise ValueError(f"{path} must be a string or an array of content parts")
     out = content
     for j, part in enumerate(content):
         if not isinstance(part, dict):
             continue
         kind = part.get("type")
+        if kind in TEXT_PARTS and "text" in part and not isinstance(part["text"], str):
+            raise ValueError(f"{path}[{j}].text must be a string")
         if kind == "refusal":
             if out is content:
                 out = list(content)
-            out[j] = {"type": "text", "text": part.get("refusal") or ""}
+            refusal = part.get("refusal") or ""
+            if not isinstance(refusal, str):
+                raise ValueError(f"{path}[{j}].refusal must be a string")
+            out[j] = {"type": "text", "text": refusal}
         elif kind not in kinds:
             LOGGER.debug("%s[%d].type: content part of type %r is not read by this server; left out of the prompt",
                          path, j, kind)
@@ -655,7 +664,12 @@ def openai_to_messages(req: dict) -> tuple[list[dict], list[dict] | None, dict]:
     # `false` is a level (thinking off, effort_kwargs): an `or` between the two fields dropped it
     kwargs.update(effort_kwargs(given if given is not None and given != "" else reasoning.get("effort")))
     # the vLLM / llama.cpp convention: {"chat_template_kwargs": {"enable_thinking": false, "reasoning_effort": "low"}}
-    for k, v in (req.get("chat_template_kwargs") or {}).items():
+    # A truthy non-object ("x", 5, [1]) has no .items(): name the field as a 400, as messages (#460) and tools (#592)
+    # do, instead of an AttributeError caught by the generic malformed-request handler. Falsy values stay ignored.
+    ctk = req.get("chat_template_kwargs") or {}
+    if not isinstance(ctk, dict):
+        raise ValueError("chat_template_kwargs must be an object")
+    for k, v in ctk.items():
         if k == "enable_thinking" and not v:
             kwargs = {"enable_thinking": False}
         elif k == "enable_thinking":                 # (asked for: Gemma 4's template thinks only then)
@@ -716,6 +730,8 @@ def anthropic_to_messages(req: dict, think_unasked: bool = True) -> tuple[list[d
             continue
         text, reasoning, calls, parts = [], [], [], []
         for j, block in enumerate(content or []):
+            if not isinstance(block, dict):       # a non-object block is skipped leniently, as _text_of / _check_parts
+                continue                          # do on OpenAI; it used to raise AttributeError here (a generic 400)
             kind = block.get("type")
             if kind == "text":
                 text.append(block.get("text", ""))
@@ -804,6 +820,10 @@ FUNC_END = "</function>"
 # #3441: the opener a model writes when it drifts by a token inside the envelope the template documents:
 # `<=NAME>` (the word `function` dropped), `<function:NAME>`, `<function =NAME>`, or the bare `<NAME>`
 _LOOSE_OPEN = re.compile(r"<\s*(?:function\s*[=:]\s*|=\s*)?([A-Za-z0-9_.\-]+)\s*>")
+# A live Pi turn omitted only the opening angle bracket: `function=write>`.
+# Recovery accepts it only immediately inside an explicit wrapper and only for
+# a declared tool; the ordinary content path never scans for this spelling.
+_MISSING_FUNC_OPEN = re.compile(r"function\s*=\s*([A-Za-z0-9_.\-]+)\s*>")
 _PREFIX_LOOKBACK = 256     # how far before a new delta a prefixed name or a misspelt opener can start (see OutputParser._prefixed)
 # #5409: `<function=tools actio>` / `<function=tools>`; the prefixes are the ones of #4751
 _PREFIX_SPACED = re.compile(r"(<function=\s*(?:tools|functions|default_api)[ \t]+)([^<>\s]+)\s*>")
@@ -835,7 +855,17 @@ def _close_verdict(after: str, final: bool) -> str:
         tail = after[len(FUNC_END):].lstrip() if after.startswith(FUNC_END) else after
         if not final and CALL_END.startswith(tail):
             return "hold"                                  # #5040: `</tool_call>` is still arriving: a streamed view must not end the value yet
-        return "end"                                       # the call is cut, or it has no wrapper: as before
+        if not after.startswith(FUNC_END) or tail.startswith((CALL_START, FUNC_START)):
+            return "end"                                   # the call is cut, or the next call follows without this one's `</tool_call>`
+        if not final and (CALL_START.startswith(tail) or FUNC_START.startswith(tail)):
+            return "hold"                                  # that next opener is still arriving
+        # A file in a value (an XML file, a test of a parser) can have `</parameter>` and then `</function>` on the next line, and then
+        # its own next element: the wrapped call goes on, so the sequence is part of the value when closing tags follow later (#4701's rule)
+        if PARAM_END in tail or FUNC_END in tail or CALL_END in tail:
+            return "continue"
+        if final or len(tail) > CLOSE_LOOKAHEAD_CHARS:
+            return "end"                                   # the call is cut, or its `</tool_call>` was left out before prose: as before
+        return "hold"
     rest = after[m.end():].lstrip()
     if not rest:
         return "end" if final else "hold"                  # the usual call: the turn ends right after it
@@ -1971,6 +2001,16 @@ class OutputParser:
         (a declared tool's name written as `<parameter=NAME>`), "json" (`{`), "wait" (not decided yet) or "text"."""
         if after.startswith(FUNC_START):
             return "call"
+        missing = _MISSING_FUNC_OPEN.match(after)
+        if missing:
+            return "missing" if self._callable(missing.group(1)) else "text"
+        if "\n" not in after:
+            partial = after.strip()
+            if partial and "function=".startswith(partial):
+                return "wait"
+            m = re.fullmatch(r"function\s*=\s*([A-Za-z0-9_.\-]*)", partial)
+            if m and any(name.startswith(m.group(1)) for name in self.schemas if isinstance(name, str)):
+                return "wait"
         if after.startswith(PARAM_START):
             gt = after.find(">")
             if gt < 0:
@@ -2103,10 +2143,23 @@ class OutputParser:
         thinking: written right after a quote or backtick and followed by anything but a line break, as in `</think>`
         or "</think>...".  The end of the thinking is followed by a line break.  None while the character after the
         tag has not arrived."""
+        head = self.line + self.buf[:i]
         before = self.buf[i - 1] if i else self.line[-1:]
-        if before not in ('"', "'", "`"):
-            return False
         after = self.buf[i + len(THINK_END):]
+        if before not in ('"', "'", "`"):
+            # #6218: a backtick span the model opened (an odd count in the paragraph so far) that the tag sits inside, written on its own line:
+            # "the marker `" + line break + tag + line break + "`" - the backtick after the tag closes the span the tag is quoted in
+            if (head.rstrip().endswith("`") or not head.strip()) and (self.ticks + head.count("`")) % 2 == 1:
+                if not after.strip():
+                    return None
+                return after.lstrip().startswith("`")
+            return False
+        # #5605: a quote that CLOSES a sentence ("... said "Reply with the number only."" + tag + answer) is not the opening of a quotation the tag
+        # is in: a quote right after a non-space character (a full stop, a letter) closes one.  A quote after a space, a bracket, an `=` or at the
+        # start of a line opens one, as in `returns "</think>`.
+        prev = head[-2:-1]
+        if prev and not prev.isspace() and prev not in "([{<=:,;":
+            return False
         if not after:
             return None
         return after[0] not in "\r\n"
@@ -2552,7 +2605,7 @@ class OutputParser:
                     # recover: <function=NAME> alone at the start of a line - the call without its <tool_call>.
                     # Until the name has arrived it is held.
                     j = b
-                    while j > 0 and self.buf[j - 1] == "\n":
+                    while j > 0 and self.buf[j - 1] in "\n \t":     # the line break and an indent before the opener
                         j -= 1
                     if j > 0 and self.buf[:j].strip():
                         out.append(Event("content", self._track(self.buf[:j])))
@@ -2569,7 +2622,8 @@ class OutputParser:
                     if self.recover and self.schemas:            # a line that may be becoming a bare <function=
                         k = self.buf.rfind("\n") + 1
                         tail = self.buf[k:]
-                        if tail and FUNC_START.startswith(tail) and self._ok_at(k):
+                        opener = tail.lstrip(" \t")         # indented like _opener_ok allows: whole parsing takes it
+                        if tail and FUNC_START.startswith(opener) and self._ok_at(k + len(tail) - len(opener)):
                             j = min(j, k)
                     while j > 0 and self.buf[j - 1] == "\n":
                         j -= 1
@@ -2609,15 +2663,19 @@ class OutputParser:
                 if (after.startswith("<") and kind is None and not FUNC_START.startswith(after)
                         and not after.startswith(FUNC_START)):
                     self.unread += 1
-                if kind in ("param", "json"):
+                if kind in ("param", "json", "missing"):
                     if i and self.buf[:i].strip():
                         out.append(Event("content", self._track(self.buf[:i].rstrip("\n"))))
                     rest = self.buf[i + len(CALL_START):]
                     if kind == "param":                  # <parameter=NAME> as the opener: the call's <function=NAME>
                         at = len(rest) - len(after)
                         rest = rest[:at] + FUNC_START + after[len(PARAM_START):]
+                    elif kind == "missing":              # `function=NAME>`: the opening angle bracket was dropped
+                        match = _MISSING_FUNC_OPEN.match(after)
+                        at = len(rest) - len(after)
+                        rest = rest[:at] + FUNC_START + match.group(1) + ">" + after[match.end():]
                     self.buf = rest
-                    self.state = "call" if kind == "param" else "json"
+                    self.state = "json" if kind == "json" else "call"
                     continue
                 if kind == "wait":
                     after = ""

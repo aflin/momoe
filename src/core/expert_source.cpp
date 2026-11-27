@@ -453,6 +453,11 @@ bool host_available_memory(HostMemory& m, const std::string& meminfo, const std:
                 if (c == "memory") v1_path = line.substr(c2 + 1);
             continue;
         }
+        // A hybrid host (cgroup v1 controllers plus a "0::/..." line for the unified hierarchy; Docker on a v1 host, e.g.
+        // Vast's containers): the root is the v1 tree, it has no cgroup.controllers, and the "0::" path is not in it.
+        // That line is no v2 limit then; the v1 branch below reads the memory controller.  (Before, this returned false
+        // and --resident-budget-gib was ignored: "cannot determine available memory".)
+        if (!std::filesystem::exists(root / "cgroup.controllers")) continue;
         auto path = (root / line.substr(4)).lexically_normal();
         if (path.string().rfind(root.string(), 0) != 0 || !std::filesystem::is_directory(path)) return false;
         v2 = true;
@@ -2060,7 +2065,9 @@ void FileExpertSource::gate_capacity() {
     gate_prev_used_ = used;
     if (dpf >= (64ull << 20)) gate_useful_ = (double) dused / (double) dpf;
     const bool open = gate_open_.load(std::memory_order_relaxed);
-    const bool room_ok = open ? gate_ratio_ >= gate_lo_ : gate_ratio_ > gate_hi_;
+    // A benefit-only closure must still get its periodic probe in the hysteresis band.
+    // Only a real capacity closure needs the high watermark before reopening.
+    const bool room_ok = (open || gate_useless_) ? gate_ratio_ >= gate_lo_ : gate_ratio_ > gate_hi_;
     bool want = room_ok;
     // too little to read ahead (< 128 MB in 16 windows: the RAM and VRAM tiers hold what is predicted) costs the look-ahead's
     // second layer and the I/O threads for nothing (an 18 GiB RAM tier: 2.5 GB read ahead in a run, -9..-16% decode)

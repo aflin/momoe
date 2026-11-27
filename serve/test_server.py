@@ -1192,6 +1192,16 @@ class ToolCallRecovery(unittest.TestCase):
             self.check(f"<function={name}>\n{self.PARAMS}\n</tool_call>", [("write", self.CALL)], "")   # stray closer
             self.check(f"<function={name}>\n{self.PARAMS}\nDone.", [("write", self.CALL)], "Done.")
 
+    def test_indented_bare_function_streams_as_it_parses_whole(self):
+        # an opener indented by a space or two is a call when parsed whole; streamed it leaked into the content
+        for indent in (" ", "  ", "\t"):
+            with self.subTest(indent=indent):
+                self.check(f"Ok.\n{indent}<function=write>\n{self.PARAMS}", [("write", self.CALL)], "Ok.")
+                self.check(f"<function=write>\n{self.PARAMS}\n{indent}<function=write>\n{self.PARAMS}",
+                           [("write", self.CALL), ("write", self.CALL)], "")
+        block = f"Example:\n\n    <function=write>\n{self.PARAMS}"      # an indented code block is a quote (#4703)
+        self.check(block, [], block)
+
     def test_two_calls_in_one_wrapper(self):
         # corpus 0912870b / 51b155c9: a batch inside one <tool_call> - the second call's parameters were merged into
         # the first (wrong arguments, one call); also with the second opened as <parameter=NAME> (03a8a851)
@@ -3548,6 +3558,7 @@ class WebApp(unittest.TestCase):
                     self.assertEqual(model["id"], svc.model)
                     self.assertEqual(model["status"]["value"], "loaded")
                     self.assertEqual(model["meta"]["n_ctx"], 262144)
+                    self.assertEqual((model["max_model_len"], model["context_length"], model["max_context_length"]), (262144, 262144, 262144))
                     self.assertEqual(model["architecture"]["input_modalities"],
                                      ["text", "image"] if vision else ["text"])
                 code, _, body = self.get("/props?model=" + svc.model + "&autoload=false")
@@ -4312,6 +4323,41 @@ class ThinkingBudget(unittest.TestCase):
         code, b = self.openai(reasoning_budget_tokens=10, thinking_budget_tokens=20)
         self.assertEqual(code, 200, b)
         self.assertEqual(b["choices"][0]["message"]["reasoning_content"], ThinkingEngine.THOUGHT[:10] + wrap)
+
+    def test_the_budget_alias_field_names(self):
+        """pi's thinkingTokenBudgetField can be thinking_token_budget (vLLM), thinking_budget (Qwen)
+        or thinking_budget_tokens (llama.cpp): all three are honoured like reasoning_budget_tokens."""
+        from serve.server import REASONING_WRAP_UP
+        wrap = REASONING_WRAP_UP.split("</think>")[0]
+        for field in ("thinking_token_budget", "thinking_budget", "thinking_budget_tokens"):
+            code, b = self.openai(**{field: 20})
+            self.assertEqual(code, 200, (field, b))
+            msg = b["choices"][0]["message"]
+            self.assertEqual(msg["reasoning_content"], ThinkingEngine.THOUGHT[:20] + wrap, field)
+            self.assertEqual(msg["content"], ThinkingEngine.ANSWER, field)
+            self.assertEqual(b["choices"][0]["finish_reason"], "stop", field)
+        self.assertEqual(len(self.engine.prompts), 6)   # the wrap-up continuation, once per alias
+
+    def test_the_request_s_own_budget_wins_over_the_aliases(self):
+        code, b = self.openai(reasoning_budget_tokens=10_000, thinking_token_budget=20,
+                              thinking_budget=20, thinking_budget_tokens=20)
+        self.assertEqual(code, 200, b)
+        self.assertEqual(b["choices"][0]["message"]["reasoning_content"], ThinkingEngine.THOUGHT)
+        self.assertEqual(len(self.engine.prompts), 1)
+
+    def test_the_alias_field_order_wins(self):
+        """Several aliases at once: the first of thinking_token_budget / thinking_budget /
+        thinking_budget_tokens does, so a client that sends a mix gets a deterministic budget."""
+        code, b = self.openai(thinking_budget=10_000, thinking_budget_tokens=20)
+        self.assertEqual(code, 200, b)
+        self.assertEqual(b["choices"][0]["message"]["reasoning_content"], ThinkingEngine.THOUGHT)
+        self.assertEqual(len(self.engine.prompts), 1)
+
+    def test_a_bad_alias_is_a_400(self):
+        for field in ("thinking_token_budget", "thinking_budget", "thinking_budget_tokens"):
+            for bad in (1.5, "20", True):
+                code, b = self.openai(**{field: bad})
+                self.assertEqual(code, 400, (field, bad, b))
 
     def test_a_stop_string_is_found_in_the_answer_after_the_wrap_up(self):
         """#454: the continuation after the thinking budget is cut at a stop string too."""
@@ -5092,6 +5138,32 @@ class ModelAliases(unittest.TestCase):
         self.assertEqual(data[1]["alias_of"], "qwen3.8-flash-next-iq3_xxs")
         self.assertEqual(self.get("/props?model=local-model")["model_alias"], "qwen3.8-flash-next-iq3_xxs")
 
+    def test_model_retrieve_single_and_alias(self):
+        # #5460: GET /v1/models/{model_id} and GET /models/{model_id}
+        for prefix in ("/v1/models/", "/models/"):
+            m = self.get(prefix + "qwen3.8-flash-next-iq3_xxs")
+            self.assertEqual(m["id"], "qwen3.8-flash-next-iq3_xxs")
+            self.assertEqual(m["object"], "model")
+            self.assertEqual(m["status"]["value"], "loaded")
+
+            alias = self.get(prefix + "qwen")
+            self.assertEqual(alias["id"], "qwen")
+            self.assertEqual(alias["alias_of"], "qwen3.8-flash-next-iq3_xxs")
+
+    def test_model_retrieve_unknown_returns_404(self):
+        # #5460: unknown model returns OpenAI-style 404 with code model_not_found
+        for path in ("/v1/models/does-not-exist", "/models/does-not-exist"):
+            req = urllib.request.Request(self.base + path)
+            try:
+                urllib.request.urlopen(req)
+                self.fail(f"expected 404 on {path}")
+            except urllib.error.HTTPError as e:
+                self.assertEqual(e.code, 404)
+                err = json.loads(e.read().decode())["error"]
+                self.assertEqual(err["code"], "model_not_found")
+                self.assertEqual(err["param"], "model")
+                self.assertIn("does-not-exist", err["message"])
+
     def test_requests_are_answered_under_the_alias(self):
         msgs = [{"role": "user", "content": "hi"}]
         for asked, want in (("qwen", "qwen"), ("local-model", "local-model"),
@@ -5774,6 +5846,34 @@ class StopStrings(unittest.TestCase):
                         self.assertFalse(any("E" in p for p in pieces), pieces)    # no part of it was sent
                     # the engine stopped at the stop string, it did not run to the end of the answer
                     self.assertLess(self.engine.yielded, len("</think>\n\n" + self.ANSWER))
+
+    def test_a_stop_string_that_ends_on_the_token_cap_is_a_stop(self):
+        """#4035: the stop string is the answer's last token and also the token that hits max_tokens: the answer ended at the stop string, so
+        finish_reason is "stop" (it said "length"); the Anthropic route says stop_sequence."""
+        for stop, upto, kept in (("END", "alpha END", "alpha "), ("\n", "alpha END beta STOP gamma\n", "alpha END beta STOP gamma")):
+            tok = ByteTokenizer()
+            engine = CountingEngine(tok, "</think>\n\n" + self.ANSWER + ("\nmore" if stop == "\n" else ""), max_context=CTX)
+            svc = Service(engine, tok, ChatTemplate(ROOT / "serve/chat_template.jinja"))
+            httpd = serve(svc, port=0)
+            base = f"http://127.0.0.1:{httpd.server_address[1]}"
+            n = len("</think>\n\n" + upto)          # one token per byte: the cap falls on the last byte of the stop string
+            try:
+                for api in ("openai", "anthropic"):
+                    for stream in (False, True):
+                        with self.subTest(stop=stop, api=api, stream=stream):
+                            old, self.base = self.base, base
+                            try:
+                                code, text, finish, seq, _ = self.post(api, stream, max_tokens=n, **self.stop_field(api, [stop]))
+                            finally:
+                                self.base = old
+                            self.assertEqual((code, text), (200, kept))
+                            if api == "openai":
+                                self.assertEqual(finish, "stop")
+                            else:
+                                self.assertEqual((finish, seq), ("stop_sequence", stop))
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
 
     def test_the_first_of_several(self):
         for api in ("openai", "anthropic"):

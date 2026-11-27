@@ -70,7 +70,7 @@ WIN = os.name == "nt"
 HF_REVISIONS = {
     "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF": "ed59f92082b1e93c0e96d60a8b11aab089b52f09",        # 2026-09-29
     "ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF": "b22d729eae29b5796f76fb70f91aef549b9fc52c",   # 2026-09-24
-    "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF": "5348543e0147355ac9cbcb031184a3546350988e",  # 2026-09-29
+    "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF": "bba88856f8c3c0c9e40e45f82d05e228b814ac43",  # 2026-10-19 (the new expert-pruned shard 1, #3445)
     "unsloth/Qwen3.8-Flash-Next-GGUF": "38bb39ee97821de2c9009abb7e93950eec396e66",                   # 2026-09-30
     "unsloth/Qwen3.6-35B-A3B-MTP-GGUF": "5bc3e238d916f48a861bac2f8a1990a0e9b7e98d",
     "bartowski/Ornith-1.5-35B-A3B-GGUF": "64b0493d34a5ca4c1b4ad67bb99b41d74b4f07d6",
@@ -4120,6 +4120,38 @@ def unsloth_default_env(family: str, model: str, hip: bool, in_budget: bool) -> 
         env["STRATA_ROUTE_TAIL_SKIP"] = "0"
     return env
 
+
+
+TAIL_SKIP_LINES = (
+    "  Route tail skip: while a reply is written, an expert the model weighs least (rank 7 or lower of its 10) that is",
+    "  not on the GPU is skipped instead of read from RAM. Writing is faster where experts are missed (measured on an",
+    "  RTX 4070 Ti, Flash-Next IQ3_XXS: 72 vs 54-58 tok/s); answers change slightly (on 2-3-bit packs KL 0.003-0.006,",
+    "  far below what the quantization changes; more on 4-bit files: Unsloth UD-Q4_K_XL 0.056 -> 0.086 against Q8_0).",
+)
+
+
+def saved_tail_skip(cfg_path: Path) -> str | None:
+    """The route tail skip an earlier config of this model chose: "on" ("STRATA_ROUTE_TAIL_SKIP" not 0), "off" (0), or
+    None (not set: the default).  A setup run again offers it as the answer."""
+    try:
+        v = (json.loads(cfg_path.read_text(encoding="utf-8-sig")).get("env") or {}).get("STRATA_ROUTE_TAIL_SKIP")
+    except (OSError, ValueError, AttributeError):
+        return None
+    if v is None:
+        return None
+    return "off" if str(v).strip() in ("", "0") else "on"
+
+
+def tail_skip_env(choice: str, env: dict) -> dict:
+    """The config's "env" for the route tail skip chosen at setup ("on" / "off"): off writes STRATA_ROUTE_TAIL_SKIP=0;
+    on writes nothing (the engine's default, so the config is as before) unless something setup wrote turns it off
+    (Unsloth's files with every expert in RAM), then 7."""
+    env = dict(env or {})
+    if choice == "off":
+        env["STRATA_ROUTE_TAIL_SKIP"] = "0"
+    elif str(env.get("STRATA_ROUTE_TAIL_SKIP", "7")).strip() in ("", "0"):
+        env["STRATA_ROUTE_TAIL_SKIP"] = "7"
+    return env
 
 def menu_families(hip: bool) -> list:
     """The families the model menu lists, in menu order.  The NVFP4 packs run on NVIDIA cards only (the AMD and Intel
@@ -9579,6 +9611,10 @@ def main() -> int:
                     help="several GPUs: run N independent engines, each on its own equal group of the chosen cards (2 "
                          "replicas on 4 cards = two 2-card engines), requests spread over them (opt-in; more total "
                          "throughput for a model that fits fewer cards; each replica holds its own copy of the model)")
+    ap.add_argument("--tail-skip", choices=["ask", "on", "off"], default="ask",
+                    help="Flash-Next models: skip a rarely weighted expert that is not on the GPU while writing (faster "
+                         "where experts are missed; answers change slightly). ask (default): setup asks, recommending "
+                         "an earlier config's choice, else on (off for Unsloth's files with every expert in RAM)")
     ap.add_argument("--kv-streaming", choices=["auto", "on", "off"], default="auto",
                     help="from a 64K context: keep the KV cache in RAM and only the attention's window in VRAM (more "
                          "experts fit on the GPU); auto: when the RAM has room for it (Qwen3.6-35B-A3B and its "
@@ -10712,6 +10748,24 @@ def main() -> int:
             ok(f"rocBLAS tuning tables for {gpu['arch']}: {', '.join(rocblas_tables)} (the engine takes the one of its rocBLAS build)")
         if resident:   # ROCm: large page-locked host allocations can fail or be slow for the CPU; keep the copy pageable
             cfg.setdefault("env", {})["STRATA_RESIDENT_PIN"] = "0"
+    if not small_family(family):
+        # the route tail skip (the engine's default on Flash-Next): asked, with what it trades (--tail-skip on|off: no
+        # question).  The recommended answer: an earlier config's choice, else on - except Unsloth's files with every
+        # expert in RAM, where setup has turned it off since 0.1.44 (unsloth_default_env)
+        tail_default = saved_tail_skip(own_cfg) or (
+            "off" if (cfg.get("env") or {}).get("STRATA_ROUTE_TAIL_SKIP") == "0" else "on")
+        tail = a.tail_skip
+        if tail == "ask":
+            say()
+            for line in TAIL_SKIP_LINES:
+                say(line)
+            say(f"  To change it later: run setup again with --tail-skip on|off. Recommended: {'yes' if tail_default == 'on' else 'no'}.")
+            tail = "on" if ask("Use the route tail skip?", ["y", "n"], "y" if tail_default == "on" else "n",
+                               a.yes) == "y" else "off"
+        env_now = tail_skip_env(tail, cfg.get("env"))
+        if env_now:
+            cfg["env"] = env_now
+        ok(f"route tail skip {tail}" + ("" if a.tail_skip == "ask" else f" (--tail-skip {tail})"))
     if gpu["count"] > 1 or a.gpu is not None:
         cfg["gpu"] = gpu["index"]                      # the engine is told this card (issue #51)
         cfg["gpus_asked"] = True                       # chosen at setup: not asked again at start
