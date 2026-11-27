@@ -17,6 +17,8 @@ class Inkling(unittest.TestCase):
             self.assertEqual(len(sha), 64)
         self.assertIn(fam["default"], fam["models"])
         self.assertIn(setup.INKLING_REPO, setup.HF_REVISIONS)
+        self.assertIn(setup.INKLING_VISION_REPO, setup.HF_REVISIONS)          # the picture reader, pinned too
+        self.assertEqual(len(setup.INKLING_VISION_PIN[1]), 64)
 
     def test_recommended_version_by_ram(self):
         self.assertEqual(setup.inkling_recommend(64), "UD-IQ4_XS")

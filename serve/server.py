@@ -1357,6 +1357,8 @@ class StrataEngine:
         if isinstance(seed, int) and seed > 0:
             keys += f" seed={seed}"
         if inkling:            # strata-inkling: the sampling keys above, none of the Flash-Next engine's (upstream's rule)
+            for p in sampling.get("strata_inkling_images") or []:      # its pictures: files it reads itself, in prompt order
+                keys += " image=" + inkling_kind.encode_path(p)
             return keys
         # engine settings for this request only (a request's "strata_tune"), measured without a restart
         tune = sampling.get("strata_tune")
@@ -3950,6 +3952,7 @@ class Service:
 
     _force_text = None
     inkling_special_ids = None              # Inkling-2-Mini: its channel tokens' ids (set_family)
+    inkling_image_max_px = 0                # Inkling-2-Mini: the most pixels a picture is handed to its engine with (0: no cap)
 
     def force_text(self, force):
         """A forced call's opening text in the family's own form (DSML for DeepSeek-V4.1)."""
@@ -4789,6 +4792,32 @@ class Service:
         self.embeddings.path = None
         self.embeddings.keys = None
         images = images_of(messages)
+        self.drop_inkling_images()                       # an earlier pass of this request left its files: gone first
+        if images and self.family == inkling_kind.ARCH:
+            # Inkling-2-Mini (upstream's): its engine reads the pictures itself (--vision, INFO images=1) from files named
+            # by image= keys on the GEN line; the template writes one placeholder each, the engine expands it
+            if str((getattr(self.engine, "info", None) or {}).get("images")) != "1":
+                raise ValueError(inkling_kind.NO_IMAGES_REPLY)
+
+            def load(src):
+                if cancel is not None and cancel.is_set():
+                    raise ClientGone()
+                if src in fetched:
+                    return fetched[src]
+                return Vision.download(src) if src.startswith(("http://", "https://")) else Vision.load(src)
+            cap = self.inkling_image_max_px
+
+            def picture(data):
+                # the engine reads pictures on the CPU on CUDA (upstream #7043: 0.75 MP took 55 s there): a bigger one is
+                # made smaller, same proportions ("inkling_image_max_mp" in the config, 0 = no cap)
+                data = Vision.normalize(data)
+                if cap:
+                    data, note = inkling_kind.cap_picture(data, cap)
+                    if note:
+                        print(f"[momoe] {note}", flush=True)
+                return data
+            self.embeddings.inkling = inkling_kind.write_images(images, load, picture, cancel)
+            images = []
         if images:
             if self.vision is None:
                 raise ValueError(vision_off_reason())
@@ -4987,6 +5016,12 @@ class Service:
             return {}
         return {"tokens": n}
 
+    def drop_inkling_images(self) -> None:
+        """Delete the picture files prepare() wrote for Inkling-2-Mini that no run() took over."""
+        for p in getattr(self.embeddings, "inkling", None) or []:
+            Path(p).unlink(missing_ok=True)
+        self.embeddings.inkling = None
+
     def drop_embeddings(self) -> None:
         """Delete the combined image file prepare() wrote when no run() took it over (a run deletes its own as it
         ends): a request can end before its answer starts - its client gone, anything raised after prepare() - and
@@ -4994,6 +5029,7 @@ class Service:
         path, self.embeddings.path = getattr(self.embeddings, "path", None), None
         if path is not None:
             Path(path).unlink(missing_ok=True)
+        self.drop_inkling_images()
 
     def _note(self, n, evs, st=None, rate=None):
         with self.status_lock:
@@ -5138,6 +5174,9 @@ class Service:
         img_keys, self.embeddings.keys = getattr(self.embeddings, "keys", None), None
         if emb and img_keys:
             sampling = {**(sampling or {}), "strata_img_keys": img_keys}   # #2228: sent beside the embeddings file
+        ink_images, self.embeddings.inkling = getattr(self.embeddings, "inkling", None), None   # Inkling's picture files: this run's
+        if ink_images:
+            sampling = {**(sampling or {}), "strata_inkling_images": list(ink_images)}
         # Only a DONE line replaces engine.last, so a request that died, errored or was disconnected must not have
         # the PREVIOUS request's decode figures recorded as its own: each pass keeps its own DONE (a segment) if
         # one arrived.  A reasoning-budget continuation is another native generation, not another API request,
@@ -5543,6 +5582,8 @@ class Service:
         finally:
             if emb:
                 Path(emb).unlink(missing_ok=True)
+            for p in ink_images or []:
+                Path(p).unlink(missing_ok=True)
         for ev in cut(parser.finish(finish)):
             yield "event", ev
         if parser.rescued or parser.refused:
@@ -5583,6 +5624,12 @@ class Service:
         done = {"finish": finish, "completion_tokens": n, "reused": (timings or {}).get("cache_n", 0),
                 "timings": timings, "reasoning_tokens": thinking_n,
                 "reasoning_recoveries": recovery_count}
+        if ink_images and finish != "cancel":
+            # Inkling: a picture is ONE placeholder id in `ids`; the engine expands it and its DONE line counts the prompt it
+            # really read (upstream's rule): that is the prompt_tokens the client is told
+            read = int((getattr(self.engine, "last", None) or {}).get("prompt_tokens") or 0)
+            if read > len(ids):
+                done["image_prompt_tokens"] = read
         if stops is not None and stops.hit is not None:
             done["stop_sequence"] = stops.hit
             if finish == "length":
@@ -5906,7 +5953,7 @@ def openai_chunks(svc: Service, req: dict, ids, thinking, tools, max_new, cancel
             whole = calls and streamed.keys() <= finished
             finish = "tool_calls" if whole and x["finish"] == "stop" else {"cancel": "stop"}.get(x["finish"], x["finish"])
             last = chunk({}, finish)
-            pt = x.get("prompt_tokens", len(ids))     # after MCP rounds: the last round's prompt
+            pt = x.get("image_prompt_tokens") or x.get("prompt_tokens", len(ids))     # after MCP rounds: the last round's prompt (Inkling's pictures: the engine's count)
             last["usage"] = {"prompt_tokens": pt, "completion_tokens": x["completion_tokens"],
                              "total_tokens": pt + x["completion_tokens"],
                              # the part of the prompt the conversation cache already held (OpenAI's field)
@@ -6064,8 +6111,9 @@ def anthropic_events(svc: Service, req: dict, ids, thinking, tools, max_new, can
                 {"stop": "end_turn", "length": "max_tokens", "cancel": "end_turn"}[x["finish"]]
             # the final counts (message_start could only say the whole prompt): what was read now stays for the next
             # request, a cache write; input_tokens keeps the last token, as 0 makes Claude Code count the prompt twice (#1013)
-            reused = max(0, min(x.get("reused") or 0, len(ids) - 1))
-            read_now = len(ids) - reused
+            whole = x.get("image_prompt_tokens") or len(ids)     # (Inkling's pictures: the prompt the engine read)
+            reused = max(0, min(x.get("reused") or 0, whole - 1))
+            read_now = whole - reused
             delta_event = {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": x.get("stop_sequence")},
                            "usage": {"input_tokens": 1, "cache_creation_input_tokens": read_now - 1,
                                      "cache_read_input_tokens": reused, "output_tokens": x["completion_tokens"]}}
@@ -8237,6 +8285,11 @@ def main() -> int:
     if a.engine == "strata":                            # the model card's sampling when nothing else is said (see MODEL_CARD_SAMPLING)
         svc.model_arch = cfg.get("arch") or "qwen4exp"
         svc.set_family(svc.model_arch if svc.model_arch in ("deepseek41", inkling_kind.ARCH) else None)
+        if svc.model_arch == inkling_kind.ARCH:
+            try:
+                svc.inkling_image_max_px = inkling_kind.image_cap_pixels(cfg)
+            except ValueError as e:
+                ap.error(str(e))
     svc.answer_room = cfg.get("answer_room") is not False
     svc.reasoning_close_retry = cfg.get("reasoning_close_retry") is True    # #1053: opt-in, off by default
     if cfg.get("images"):                               # image generation (serve/images.py), set up by setup --images

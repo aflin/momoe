@@ -837,7 +837,7 @@ class Assembler:
             else:
                 out += self._release(validate(text, done.get("finish")))
         n = done.get("completion_tokens", 0)
-        prompt = done.get("prompt_tokens", self.prompt_tokens)
+        prompt = done.get("image_prompt_tokens") or done.get("prompt_tokens", self.prompt_tokens)   # (Inkling's pictures: the engine's count)
         self.response["usage"] = {
             "input_tokens": prompt, "input_tokens_details": {"cached_tokens": min(done.get("reused") or 0, prompt)},
             "output_tokens": n, "output_tokens_details": {"reasoning_tokens": done.get("reasoning_tokens", 0)},

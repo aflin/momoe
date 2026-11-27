@@ -91,6 +91,7 @@ HF_REVISIONS = {
     "unsloth/LFM2.5-8B-A1B-GGUF": "37563684c4a625e9958906fd924e15095cf9c896",
     "unsloth/DeepSeek-V4.1-Flash-1017-GGUF": "f924b94f19c1fea02c06a65c8475b0a45e2b88b1",             # 2026-10-20 (upstream's port reference)
     "unsloth/Inkling-2-Mini-GGUF": "8078d149286eec7193795413b9e0643da6d11fa1",                       # 2026-11-23 (every GGUF re-uploaded)
+    "strata-engine/Inkling-2-Mini-Strata": "5623ceb47d7a01db827460ce1c23e7818a75661b",               # 2026-11-26 (upstream's picture reader file)
     "ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF": "cb02422c900df489cea5833e8a92171224059b3c",    # 2026-10-24 (the final 1.75 / 2.00 / 2.25 sets)
 }
 
@@ -8932,7 +8933,7 @@ def install_dsv41(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
 # (src/inkling2, vendored from upstream b28ca95e3; built as its own CMake project into engine-inkling/).  NVIDIA cards for now.
 # Sizes and SHA-256 of the files at the pinned revision (2026-11-23).  Measured on firefly's RTX 4070 Ti + 62 GB of RAM
 # (UD-IQ4_XS, through the server): 45-49 tok/s writing, a 4,359-token prompt read in 9.0 s.  Drafting (DSpark) is off: on
-# that card it measured slower (37.7 / 43.9 / 35.5 tok/s against 45.0 / 49.3 / 44.7).  Pictures: not yet.
+# that card it measured slower (37.7 / 43.9 / 35.5 tok/s against 45.0 / 49.3 / 44.7).  Pictures: opt-in (--vision yes).
 INKLING_EXE = "strata-inkling.exe" if WIN else "strata-inkling"
 INKLING_REPO = "unsloth/Inkling-2-Mini-GGUF"
 INKLING_SOURCES = ("src/inkling2", "src/quant", "src/artifact/strata_reader.cpp", "src/hy4flash/run", "include",
@@ -8944,6 +8945,11 @@ INKLING_FILES = {
     "Inkling-2-Mini-UD-IQ3_XXS.gguf": (11_663_310_784, "fd9ccedae17c1bb89744612fbb46730b5275f2a342133d0419776bd1ae311657"),
     "Inkling-2-Mini-UD-Q2_K_XL.gguf": (9_138_716_608, "b42841608ea380ddde5a3f1125081357128a3c71b80d006246de4e31292fc6c1"),
 }
+# The picture reader strata-inkling reads (--vision): upstream's own file (the mmproj GGUFs are llama.cpp's and it does not read
+# them).  v1, the one this engine's source (b28ca95e3) pins; on CUDA the engine encodes pictures on the CPU.
+INKLING_VISION_REPO = "strata-engine/Inkling-2-Mini-Strata"
+INKLING_VISION_FILE = "Inkling-2-Mini-Vision.strata"
+INKLING_VISION_PIN = (636_526_592, "6589eff47f9c20bc3a032faa3d449f10bf4f04a84cc6b2ee8a44d51d2b6fc677")
 INKLING_FAMILIES = {
     "inkling2": {
         "title": "Inkling-2-Mini", "by": "Thinking Machines; GGUFs by Unsloth", "arch": "inkling2_loop",
@@ -9074,8 +9080,20 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
     if len(cards) > 1:
         warn(f"{fam['title']} on several cards is not tested in Momoe yet: it runs on the first one ({cards[0]['name']})")
     if a.vision in ("yes", "gpu", "cpu"):
-        warn(f"{fam['title']} cannot read pictures in Momoe yet: images off")
+        images = True
+    elif a.vision in ("no", "none"):
+        images = False
+    else:
+        say()
+        say("  Images: the model can also read pictures (screenshots, photos, scanned pages). This adds a 0.64 GB download;")
+        say("  its engine reads each picture on the CPU (about 6 s for 640x400 on a Ryzen 9 5950X, more for bigger ones; a")
+        say("  picture is made smaller to 0.8 MP first), and a follow-up question about it reads it again.")
+        images = ask("Do you want images?", ["y", "n"], "n", a.yes) == "y"     # off by default, as for every Momoe model
+    ok("images: " + ("on (read on the CPU)" if images else "off"))
+    vis = folder / INKLING_VISION_FILE
     left = 0 if (f.exists() and (done(f) or a.gguf_dir)) else size / 1e9
+    if images and not (vis.exists() and (done(vis) or vis.stat().st_size == INKLING_VISION_PIN[0])):
+        left += INKLING_VISION_PIN[0] / 1e9
     probe = folder if folder.exists() else (folder.parent if folder.parent.exists() else Path(a.models_dir))
     if left:
         free = free_gb(probe)
@@ -9102,13 +9120,18 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
         download(hf(INKLING_REPO) + f.name, f)
     verify_sha256(f, size, sha, own=bool(a.gguf_dir))
     ok(f"model file: {f}")
+    if images:
+        if not (vis.exists() and (done(vis) or vis.stat().st_size == INKLING_VISION_PIN[0])):
+            download(hf(INKLING_VISION_REPO) + vis.name, vis)
+        verify_sha256(vis, *INKLING_VISION_PIN)
+        ok(f"picture reader: {vis}")
 
     step(6, "preparing the model for Momoe")
     pack = data / "packs" / tag.lower()
     inkling_tokenizer(exe, f, pack / "tokenizer", lib_dirs)
 
     step(7, "the config")
-    args = ["--native", str(f), "--max-context", str(ctx)]
+    args = ["--native", str(f), "--max-context", str(ctx), *(["--vision", str(vis)] if images else [])]
     cfg_path = name_config(config_path_for(a.config_name, tag) if a.config_name else
                            config_dir() / f"strata-{tag.lower()}.json", a)
     cfg = {"exe": str(exe), "args": args, "cwd": str(ROOT), "tokenizer": str(pack / "tokenizer"),
