@@ -85,6 +85,7 @@ HF_REVISIONS = {
     "unsloth/MiniMax-M3.1-Flash-GGUF": "b17b7f5459c0b8f127ea12ee774409b282521d6a",                     # 2026-11-03
     "ai-sage/GigaChat4-37B-A4B-GGUF": "67a25353c47fd2900865916af388a0cc6ff94699",                      # 2026-11-20
     "peasantsmith/Hy4-Flash-Maya-GGUF": "61b46da72d98a5227bfb5fd41505d4ca337af1d3",                    # Project Maya's
+    "AngelSlim/Hy4-flash-GGUF": "c50d4dd30be42f2b91138e5731de0e2f32ad56b2",   # (its Q4_K_M_MTP_Q8_0: Hy4's MTP block)
     "bartowski/Qwen_Qwen3.6-35B-A3B-GGUF": "5c2410d71524f4f72b023ce8daf7a80528226d5f",   # its mmproj (images)
     "Myric/KAT-Coder-V2.5-Dev-MTP-APEX-GGUF": "e4ae9970325413d582ba2c294122fc5567ec1dd7",
     "unsloth/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-GGUF": "34841e360524d421c564cc3ed247aa04a865473b",   # 2026-10-16
@@ -699,6 +700,11 @@ HY4_FILES = {
         ("Maya-M", "IQ3_XXS", 68391812128, "9ef12ab340a06b631069f99b9faccc9e99b686cf9d98b74bb872c4923e4732af"),
         ("Maya-L", "IQ4_XS", 89512229920, "5f47ce10c0cb6186ec34036cd5eae47b662b780933abca9f1db0db2770799c17"))
 }
+# Hy4's MTP block: Maya's files have none; AngelSlim's Q4_K_M_MTP_Q8_0 first file carries it as blk.42 (3.7 GiB, its
+# experts Q8_0), read from that file as it is (--mtp-gguf; the rest of the file is not used)
+HY4_MTP_FILE = "Hy4-flash-Q4_K_M_MTP_Q8_0-00001-of-00002.gguf"
+EXTRA_FILES = {HY4_MTP_FILE: ("AngelSlim/Hy4-flash-GGUF", 101480367104,
+                              "7885e381b4b226e2bd7e709e3fd49685d24202f0836df83f5d0c43fd879cf4b0")}
 # Flint (Recursive, 40B-A2.5B, for coding agents; Unsloth's GGUFs): GQA attention with sinks (35 sliding-window blocks,
 # 14 full), 256 experts + a shared one.  Momoe's ggml engine runs it as an lfm2moe variant (src/metal: flint)
 FLINT_FILES = {
@@ -883,6 +889,12 @@ GGML_FAMILIES = {
                  "default": "Maya-XS",
                  "context": 32768, "min_vram_gb": 11,               # measured on a 12 GB card (6 GiB of dense weights)
                  "chunk": 4096,
+                 # drafting with AngelSlim's MTP block (--draft on: a 101.5 GB download for its 3.7 GiB; only where the
+                 # GPU shares the memory, as measured).  The Spark, Maya-XS, every expert in memory, the server's
+                 # benchmark: chat 20.6 -> 27.0 (thinking off) / 28.2 (on), agent session 18.7 -> 22.4 / 18.5 -> 20.0;
+                 # the engine alone 21.9 -> 28.7 / 28.9 / 27.1 tok/s with 1 / 2 / 3 drafts (86% / 74% / 70% kept)
+                 "drafter": (HY4_MTP_FILE, "hy4flash-mtp", "--mtp-gguf", 3.7), "draft_args": ["--mtp", "1"],
+                 "draft_opt_in": True, "drafter_unified_only": True,
                  "license": "Tencent Hy License 1.0: https://huggingface.co/tencent/Hy4-flash/blob/main/LICENSE"},
     "minimax31": {"title": "MiniMax M3.1 Flash 428B-A23B", "by": "MiniMax; Unsloth's GGUFs",
                   "about": "sparse attention over 128-token blocks, 128 experts + a shared one, 23B active, a model that "
@@ -7710,6 +7722,9 @@ def drafter_of(fam: dict, family: str, mac: bool, own_mtp: bool):
         return "its own MTP layer (in the model file)", 0.0
     if mac and family in FAMILIES:
         return "a draft layer made from the original Qwen checkpoint's MTP tensors (a ~5 GB download, 0.9 GB)", 0.9
+    if fam.get("drafter") and fam["drafter"][0] in EXTRA_FILES:
+        return (f"its MTP block, in {EXTRA_FILES[fam['drafter'][0]][0]}'s file (a "
+                f"{EXTRA_FILES[fam['drafter'][0]][1] / 1e9:.0f} GB download)"), fam["drafter"][3]
     if fam.get("drafter"):
         return f"the DSpark drafter (an {DSV41_ALL_FILES[fam['drafter'][0]][0] / 1e9:.0f} GB download)", fam["drafter"][3]
     if fam.get("draft_args") or "--mtp" in list(fam.get("engine_args", [])) + list(fam.get("mac_args", []) if mac else []):
@@ -7723,6 +7738,8 @@ def draft_choice(a, fam: dict, family: str, mac: bool, unified: bool, gpu, ram: 
     what this machine's memory holds of the model with and without the drafter, else an earlier config's choice; None:
     setup's measured rules decide (as before the option)."""
     has = drafter_of(fam, family, mac, own_mtp)
+    if has and fam.get("drafter_unified_only") and not (unified and not mac):
+        has = None                                     # (Hy4's MTP block: measured only where the GPU shares the memory)
     asked = getattr(a, "draft", None)
     if asked in ("on", "off"):
         if not has:
@@ -7766,7 +7783,7 @@ def draft_choice(a, fam: dict, family: str, mac: bool, unified: bool, gpu, ram: 
     if own_mtp:
         suggest = True
     elif fam.get("drafter"):
-        suggest = unified and not mac
+        suggest = unified and not mac and not fam.get("draft_opt_in")
     elif mac and family in FAMILIES:
         suggest = h0 < experts
     elif fam.get("draft_args"):
@@ -7956,7 +7973,8 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
     check_shards(paths)
     ok("model file present" if len(paths) == 1 else f"model files present ({len(paths)})")
     def fetch_extra(name, sub):                        # a file beside the model's (DeepSeek's Engram table, its drafter):
-        size, sha = DSV41_ALL_FILES[name]              # in its own folder, shared by the family's sizes; --gguf-dir:
+        size, sha = EXTRA_FILES[name][1:] if name in EXTRA_FILES else DSV41_ALL_FILES[name]   # (Hy4's MTP file)
+                                                       # in its own folder, shared by the family's sizes; --gguf-dir:
         f = Path(a.models_dir) / sub / name            # yours, beside the shards or one folder up
         if own:
             mine = [d / name for d in (folder, folder.parent, folder.parent / sub) if (d / name).exists()]
@@ -7964,7 +7982,8 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
                 fail(f"{name} is missing", f"put it beside the model's files ({folder}), or drop --gguf-dir to download it")
             f = mine[0] if mine else f
         elif not (f.exists() and done(f)):
-            download((dsv41_hf(name) if name in DSV41_ALL_FILES else fam["hf"]) + name, f, pin=(size, sha))
+            download((hf(EXTRA_FILES[name][0]) if name in EXTRA_FILES else dsv41_hf(name) if name in DSV41_ALL_FILES
+                      else fam["hf"]) + name, f, pin=(size, sha))
         verify_sha256(f, size, sha, own=bool(own) and f.parent != Path(a.models_dir) / sub)
         ok(f"{name}: {f.parent}")
         return f
@@ -7989,7 +8008,7 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
 
     use_draft = draft_choice(a, fam, family, mac, unified, gpu, ram, paths, own_mtp, tag)   # None: the rules below
     drafter_gib = 0.0                                  # (DeepSeek: its DSpark drafter, held beside the model)
-    if fam.get("drafter") and (use_draft if use_draft is not None else unified and not mac):
+    if fam.get("drafter") and (use_draft if use_draft is not None else unified and not mac and not fam.get("draft_opt_in")):
         name, sub, flag, drafter_gib = fam["drafter"]
         extras.append((fetch_extra(name, sub), flag))
     draft = None

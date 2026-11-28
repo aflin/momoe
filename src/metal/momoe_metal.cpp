@@ -1162,6 +1162,79 @@ static void load_mtp_qwen4(Engine & e) {
     fprintf(stderr, "momoe-metal: MTP layer from %s: %.2f GiB\n", path, bytes / 1073741824.0);
 }
 
+// hy_v4_flash's MTP block from another GGUF of the model (--mtp-gguf: AngelSlim's Q4_K_M_MTP_Q8_0 first file carries it
+// as blk.N, N its trunk's block count; Project Maya's files have none): its tensors by the trunk's names, whole (its
+// experts too), on the last card.  The block is a sparse one (its own MLA rows, indexer and pools) without
+// hyper-connections; the token embedding and the head are the trunk's
+static void load_mtp_hy4(Engine & e) {
+    Model & m = e.m;
+    const char * path = e.mtp_gguf.c_str();
+    ggml_context * meta = nullptr;
+    gguf_init_params gp = {/*no_alloc*/ true, &meta};
+    gguf_context * g = gguf_init_from_file(path, gp);
+    if (!g) die("cannot read %s as GGUF", path);
+    if (gguf_get_val_str(g, gguf_find_key(g, "general.architecture")) != std::string("hy_v4_flash"))
+        die("--mtp-gguf: %s is not a hy_v4_flash file", path);
+    const int64_t ki = gguf_find_key(g, "hy_v4_flash.nextn_predict_layers");
+    const int nx = ki >= 0 ? gguf_int(g, "hy_v4_flash.nextn_predict_layers") : 0;
+    const int nl = gguf_int(g, "hy_v4_flash.block_count") - nx;
+    if (nx < 1) die("--mtp-gguf: %s carries no MTP block", path);
+    if (nl != m.n_layer || gguf_int(g, "hy_v4_flash.embedding_length") != m.n_embd) die("--mtp-gguf: %s is another model", path);
+    const int fd = open(path, O_RDONLY);
+    if (fd < 0) die("cannot open %s", path);
+    const size_t data_off = gguf_get_data_offset(g);
+    Layer & L = m.mtp;
+    L.nh = 0;
+    L.swa = false;
+    const std::map<std::string, ggml_tensor **> slot = {
+        {"nextn.eh_proj.weight", &L.eh_proj}, {"nextn.enorm.weight", &L.enorm}, {"nextn.hnorm.weight", &L.hnorm},
+        {"nextn.shared_head_norm.weight", &L.head_norm}, {"attn_norm.weight", &L.attn_norm},
+        {"attn_q_a.weight", &L.wq_a}, {"attn_q_a_norm.weight", &L.q_a_norm}, {"attn_q_b.weight", &L.wq_b},
+        {"attn_kv_a_mqa.weight", &L.wkv_a}, {"attn_kv_a_norm.weight", &L.kv_a_norm}, {"attn_k_b.weight", &L.wk_b},
+        {"attn_v_b.weight", &L.wv_b}, {"attn_output.weight", &L.wo}, {"attn_gate.weight", &L.wgate},
+        {"attn_sinks.weight", &L.sinks}, {"post_attention_norm.weight", &L.post_norm}, {"ffn_norm.weight", &L.ffn_norm},
+        {"post_ffw_norm.weight", &L.post_ffw}, {"indexer.attn_q_b.weight", &L.idx_q}, {"indexer.attn_k.weight", &L.idx_k},
+        {"indexer.k_norm.weight", &L.idx_k_norm}, {"indexer.proj.weight", &L.idx_proj},
+        {"indexer_compressor_value.weight", &L.idx_val}, {"indexer_compressor_gate.weight", &L.idx_gate},
+        {"indexer_compressor_ape.weight", &L.idx_ape}, {"indexer_compressor_norm.weight", &L.idx_comp_norm},
+        {"ffn_gate_inp.weight", &L.gate_inp}, {"exp_probs_b.bias", &L.exp_probs_b},
+        {"ffn_gate_exps.weight", &L.exps[0]}, {"ffn_up_exps.weight", &L.exps[1]}, {"ffn_down_exps.weight", &L.exps[2]},
+        {"ffn_routed_down.weight", &L.latent_down}, {"ffn_routed_up.weight", &L.latent_up},
+        {"ffn_gate_shexp.weight", &L.gate_sh}, {"ffn_up_shexp.weight", &L.up_sh}, {"ffn_down_shexp.weight", &L.down_sh}};
+    const std::string pre = "blk." + std::to_string(nl) + ".";
+    ggml_init_params ip = {ggml_tensor_overhead() * 64, nullptr, true};
+    ggml_context * cm = ggml_init(ip);
+    std::vector<std::pair<ggml_tensor *, size_t>> src;
+    for (int64_t i = 0; i < gguf_get_n_tensors(g); ++i) {
+        const char * name = gguf_get_tensor_name(g, i);
+        if (strncmp(name, pre.c_str(), pre.size())) continue;
+        auto it = slot.find(name + pre.size());
+        if (it == slot.end()) { fprintf(stderr, "momoe-metal: MTP tensor %s not used\n", name); continue; }
+        ggml_tensor * sct = ggml_get_tensor(meta, name);
+        ggml_tensor * t = ggml_dup_tensor(cm, sct);
+        ggml_set_name(t, name);
+        *it->second = t;
+        src.push_back({t, data_off + gguf_get_tensor_offset(g, i)});
+    }
+    for (const auto & kv : slot)
+        if (!*kv.second) die("--mtp-gguf: the MTP block has no %s", kv.first.c_str());
+    L.nh = (int) (L.wq_b->ne[1] / m.mla_k);
+    e.bufs.push_back(ggml_backend_alloc_ctx_tensors(cm, card(e, n_cards(e) - 1)));
+    size_t bytes = 0;
+    std::vector<char> raw;
+    for (auto & [t, off] : src) {
+        raw.resize(ggml_nbytes(t));
+        read_at(fd, raw.data(), raw.size(), off);
+        tset(t, raw.data(), 0, raw.size());
+        bytes += raw.size();
+    }
+    close(fd);
+    gguf_free(g);
+    ggml_free(meta);
+    m.has_mtp = true;
+    fprintf(stderr, "momoe-metal: MTP block from %s (%s): %.2f GiB, %d heads\n", path, pre.c_str(), bytes / 1073741824.0, L.nh);
+}
+
 // deepseek41's DSpark drafter (see Engine::Dspark), from its own GGUF (llama.cpp's dflash arch): its blocks' tensors by
 // the model's names (the experts whole), the encoder (fc, enc.output_norm), its output norm and its two heads; the
 // token embedding and the output head are the model's.  BF16 tensors (the Markov head) as F32
@@ -1771,7 +1844,9 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         }
         m.full_attn_interval = 0;
         for (int j = 0; j < 4; ++j) m.sections[j] = 0;
-        if (e.load_mtp) die("hy_v4_flash: its MTP block is not done yet (no drafting)");
+        if (e.load_mtp && e.mtp_gguf.empty() && !nextn)
+            die("hy_v4_flash: --mtp needs --mtp-gguf FILE (a GGUF that carries the MTP block: AngelSlim's ..._MTP_Q8_0 "
+                "first file); this file has none");
     } else if (m.giga) {                                     // llama.cpp's gigachat4.cpp load_arch_hparams (its PR)
         const std::vector<bool> recr = gguf_barr(g, k("attention.recurrent_layers"));
         if ((int) recr.size() < m.n_layer) die("the per-block arrays are shorter than the model");
@@ -2512,6 +2587,7 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     fprintf(stderr, "momoe-metal: dense weights %.2f GiB loaded\n", dense / 1073741824.0);
     if (n_bf16 && bf16_f32) fprintf(stderr, "momoe-metal: %zu BF16 weights loaded as F32 (this GPU has no bfloat kernels: macOS before 14)\n", n_bf16);
     if (m.qwen4 && e.load_mtp) load_mtp_qwen4(e);
+    if (m.hy4 && e.load_mtp && !e.mtp_gguf.empty()) load_mtp_hy4(e);
     if (m.has_mtp && !e.draft_vocab.empty()) {               // the draft head: the output head's rows for the subset
         FILE * f = fopen(e.draft_vocab.c_str(), "rb");
         if (!f) die("cannot open %s", e.draft_vocab.c_str());
@@ -2698,6 +2774,10 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     }
     if (m.has_mtp && m.ling) {                               // its MLA block's latents
         m.mtp.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora + m.n_rot, e.n_ctx);
+    } else if (m.has_mtp && m.hy4) {                         // its sparse block's MLA rows, indexer rows, pooled keys
+        m.mtp.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora + m.n_rot, e.n_ctx);
+        m.mtp.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, 2 * m.idx_dim, e.n_ctx);
+        m.mtp.idx_pool = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx / m.hy_kp + 64);
     } else if (m.has_mtp && m.giga) {                        // its MLA block's rows (latent | key's RoPE part), indexer keys
         m.mtp.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora + m.n_rot, e.n_ctx);
         m.mtp.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx);
@@ -5629,7 +5709,7 @@ static void hy4_shape(const Engine & e, Inputs & in, int p0, int T) {
     in.sel = total > m.idx_top_k && !no_sel;                 // (before: a token keeps every position it may see)
 }
 
-static void hy4_new(Engine & e, ggml_context * c, Inputs & in, int p0, int T) {
+static void hy4_new(Engine & e, ggml_context * c, Inputs & in, int p0, int T, bool engram = true) {
     Model & m = e.m;
     const int kp = m.hy_kp;
     hy4_shape(e, in, p0, T);
@@ -5653,7 +5733,7 @@ static void hy4_new(Engine & e, ggml_context * c, Inputs & in, int p0, int T) {
     }
     in.ds_eg.clear();
     in.hy_valid = nullptr;
-    if (!m.eg_fd.empty()) {
+    if (!m.eg_fd.empty() && engram) {
         for (size_t j = 0; j < m.eg_fd.size(); ++j) {
             ggml_tensor * t = ggml_new_tensor_2d(c, GGML_TYPE_F32, (int64_t) m.eg_heads * m.eg_dim, T);
             ggml_set_input(t);
@@ -6625,7 +6705,8 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
             res = ggml_dsv4_hc_post(c, f, res, post, nullptr);
             ggml_format_name(res, "l_out-%d", il);
         }
-        const int64_t To = out && out->all ? T : 1;          // the head's mix over the wanted positions
+        const int64_t To = out && (out->all || m.has_mtp) ? T : 1;   // the head's mix over the wanted positions (and
+                                                             // every one's when it drafts: the MTP block's input)
         res = ggml_view_3d(c, res, m.n_embd, m.hc, To, res->nb[1], res->nb[2], (size_t) (T - To) * res->nb[2]);
         ggml_tensor * flat = ggml_rms_norm(c, ggml_reshape_2d(c, ggml_cont(c, res), m.hc * m.n_embd, To), m.rms_eps);
         ggml_tensor * pre = ggml_sigmoid(c, ggml_add(c, ggml_mul(c, ggml_mul_mat(c, m.hc_head_fn, flat), m.hc_head_scale),
@@ -6766,7 +6847,13 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
         }
         x = norm(c, ggml_scale(c, acc, 1.0f / m.hc), m.out_norm, m.rms_eps);
     } else if (m.ds41 || m.hy4) {                            // (the streams collapsed above: the wanted positions)
-        x = norm(c, x, m.out_norm, m.rms_eps);
+        if (m.hy4 && hid && out->all) {
+            x = hid;
+        } else {
+            x = norm(c, x, m.out_norm, m.rms_eps);
+            if (m.hy4 && x->ne[1] > 1 && !(out && out->all))   // (hy_v4_flash drafting: every position collapsed)
+                x = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (x->ne[1] - 1) * x->nb[1]);
+        }
     } else if (m.giga) {                                     // (the gated output norm)
         if (hid && out->all) {
             x = hid;
@@ -7878,6 +7965,41 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         hl = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);
         hl = norm(c, hl, L.head_norm ? L.head_norm : m.out_norm, m.rms_eps);  // the next draft's input
         head_in = hl;
+    } else if (m.hy4) {
+        // hy_v4_flash's MTP block (upstream Strata's hy4flash_gguf mtp.cpp, PR #7120: the trunk's sparse block node for
+        // node, its hyper-connections a plain residual): [enorm(e) ; hnorm(h)] -> eh_proj; the attention (its own
+        // indexer, sinks, the gate, the post-norm); the latent MoE (the experts whole) with the shared expert,
+        // post-normed; shared_head_norm: the next draft's input and the trunk's head's
+        const int il = m.n_layer;
+        hy4_new(e, c, in, p0, T, false);
+        ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, en, norm(c, hin, L.hnorm, m.rms_eps), 0));
+        e.cur_layer = il;
+        x = ggml_add(c, x, hy4_attn_layer(e, c, gf, L, norm(c, x, L.attn_norm, m.rms_eps), in, p0, T, n_kv));
+        ggml_tensor * f = norm(c, x, L.ffn_norm, m.rms_eps);
+        const int k = m.n_used;
+        const float lim = il < (int) m.clamp_exp.size() ? m.clamp_exp[il] : m.clamp_exp.back();
+        ggml_tensor * probs = ggml_sigmoid(c, ggml_mul_mat(c, L.gate_inp, f));
+        ggml_tensor * ids = ggml_cont(c, ggml_argsort_top_k(c, L.exp_probs_b ? ggml_add(c, probs, L.exp_probs_b) : probs, k));
+        ggml_set_name(ids, "mtp-ids");                       // not a pause point ("topk-" only)
+        ggml_tensor * w = ggml_reshape_2d(c, ggml_get_rows(c, ggml_reshape_3d(c, probs, 1, m.n_expert, T), ids), k, T);
+        w = ggml_div(c, w, ggml_clamp(c, ggml_sum_rows(c, w), 6.103515625e-5f, INFINITY));
+        w = ggml_reshape_3d(c, ggml_scale(c, w, m.exp_scale), 1, k, T);
+        ggml_tensor * xl = ggml_mul_mat(c, L.latent_down, f);                             // [latent, T]
+        const int64_t ne = xl->ne[0];
+        ggml_tensor * x3 = ggml_reshape_3d(c, xl, ne, 1, T);
+        ggml_tensor * hh = glm_swiglu(c, ggml_mul_mat_id(c, L.exps[0], x3, ids), ggml_mul_mat_id(c, L.exps[1], x3, ids), lim);
+        ggml_tensor * dn = ggml_mul(c, ggml_mul_mat_id(c, L.exps[2], hh, ids), w);
+        ggml_tensor * moe = nullptr;
+        for (int i = 0; i < k; ++i) {
+            ggml_tensor * v = ggml_view_2d(c, dn, ne, T, dn->nb[2], i * dn->nb[1]);
+            moe = moe ? ggml_add(c, moe, v) : v;
+        }
+        moe = ggml_mul_mat(c, L.latent_up, moe);
+        ggml_tensor * sh = ggml_mul_mat(c, L.down_sh, ggml_swiglu_split(c, ggml_mul_mat(c, L.gate_sh, f), ggml_mul_mat(c, L.up_sh, f)));
+        x = ggml_add(c, x, norm(c, ggml_add(c, moe, sh), L.post_ffw, m.rms_eps));
+        hl = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);
+        hl = norm(c, hl, L.head_norm, m.rms_eps);         // the next draft's input
+        head_in = hl;
     } else if (m.giga) {
         // llama.cpp's gigachat4 graph_mtp (its PR): its own embedding, e and h through gated norms, eh_proj of [e ; h],
         // one MLA block with its own indexer and a dense FFN, every sublayer pre- and post-normed (gated); its own head
@@ -7970,6 +8092,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         ggml_backend_tensor_set(in.kv_idx, rows.data(), 0, rows.size() * sizeof(int64_t));
     }
     if (m.glm5) kpool_set(e, in, p0, T, n_kv);
+    if (m.hy4) hy4_set(e, in, toks, p0, T, n_kv);
     if (ggml_backend_sched_graph_compute(sched, gf) != GGML_STATUS_SUCCESS) die("the MTP graph failed");
     int32_t r = 0;
     ggml_backend_tensor_get(best, &r, 0, sizeof(r));
@@ -8104,7 +8227,7 @@ static std::vector<PosTensor> position_tensors(Engine & e) {
     add(e.m.mtp.v_cache, 2, 1);
     add(e.m.mtp.lat_cache, 1, 1);
     add(e.m.mtp.idx_raw, 1, 1);
-    add(e.m.mtp.idx_pool, 1, e.m.kpool);
+    add(e.m.mtp.idx_pool, 1, e.m.kpool ? e.m.kpool : e.m.hy_kp);
     return r;
 }
 

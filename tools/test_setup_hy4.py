@@ -35,12 +35,25 @@ class Hy4Family(unittest.TestCase):
         self.assertEqual(setup.recommended_sampling("hy4-flash-maya-xs"), {"temperature": 0.9, "top_p": 1.0})
         self.assertIn("hy4flash", setup.MOMOE_MENU)
 
-    def run_setup(self):
+    def test_drafting(self):
+        self.assertEqual(FAM["draft_args"], ["--mtp", "1"])
+        self.assertTrue(FAM["draft_opt_in"] and FAM["drafter_unified_only"])
+        name, sub, flag, gib = FAM["drafter"]
+        self.assertEqual((name, flag), (setup.HY4_MTP_FILE, "--mtp-gguf"))
+        self.assertEqual(setup.EXTRA_FILES[name][0], "AngelSlim/Hy4-flash-GGUF")
+        self.assertIn("AngelSlim/Hy4-flash-GGUF", setup.HF_REVISIONS)
+        a = self.run_setup(draft="on")["args"]         # a separate card: not offered (measured on the Spark only)
+        self.assertNotIn("--mtp", a)
+        self.assertNotIn("--mtp-gguf", a)
+
+    def run_setup(self, **extra):
         written = {}
         a = mock.Mock(gpu=None, gpus=None, family="hy4flash", model=None, context=None, host=None, api_key=None,
                       check=False, vision_tokens=None, gguf_dir=None, config_name=None, no_start=True, yes=True,
                       draft_vocab=None, models_dir="/m", helper_tier=False, layer_split=None, backend=None, vision=None,
-                      kv=None)
+                      kv=None, draft=None)
+        for k, v in extra.items():
+            setattr(a, k, v)
         card = [{"index": 0, "name": "RTX 4070 Ti", "vram_gb": 12.0, "arch": "89", "driver": "580", "unified": False}]
         with mock.patch.object(setup, "gpus", return_value=card), mock.patch.object(setup, "gpu_problem", return_value=None), \
                 mock.patch.object(setup, "WIN", False), mock.patch.object(setup.sys, "platform", "linux"), \
