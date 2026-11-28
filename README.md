@@ -136,7 +136,7 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
 
 - **Engines:** on the PC, Strata's engine runs the Flash-Next and Qwen3.6 families, and `momoe-cuda` runs the rest
   (Ornith-35B on `momoe-cuda` would be 63.9). Elsewhere it's `momoe-cuda` on the Spark and the Jetson, and
-  `momoe-metal` on the Macs.
+  `momoe-metal` on the Macs. Inkling-2-Mini runs on Strata's Inkling engine everywhere (CUDA, or Metal on a Mac).
 - **Checked:** every model's output against llama.cpp's, and the server's chat and tool calls (whole, streamed, after
   the result). For the newer ports (Ling-3.0-flash, MiMo, MiniMax) the check is the KL of the next-token probabilities on
   llama.cpp's own answer, in their [bench/results](bench/results) folders.
@@ -169,9 +169,17 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
   Spark and a Mac MoMoE's; checked against each other, the measurements and the memory it needs:
   [docs/DEEPSEEK41.md](docs/DEEPSEEK41.md).
 - **Inkling-2-Mini** (Thinking Machines, 26B-A3.4B, 9-23 GB files): upstream Strata's Inkling engine (CUDA on a PC and the
-  Spark, Metal on a Mac). On the 12 GB card UD-IQ4_XS writes 47 tok/s and UD-Q2_K_XL 80 (less exact: every version's speed and KL
-  against the 8-bit file are measured); pictures (opt-in) are read on the CPU, about 6-8 s for 640x400, and not again for
-  a follow-up: [docs/INKLING.md](docs/INKLING.md).
+  Spark, Metal on a Mac), with two fixes of MoMoE's (long prompts on a 12 GB card, picture follow-ups). Its engine bench,
+  UD-IQ4_XS, prompt reading at 512 / 16K tokens and writing at 512 / 16K: the PC 590 / 555 and 47.0 / 20.7 tok/s (the
+  4070 Ti alone), 984 / 859 and 50.9 / 47.0 with the 3060 as a helper card; the Spark 1,118 / 1,412 and 51.0 / 37.0; the
+  M1 Ultra 631 / 431 and 39.4 / 35.4; the M4 Air 82 / 76 and 14.4 / 12.2. UD-Q8_K_XL, the closest to the original, writes
+  44.0 on the Spark and 38.0 on the M1 Ultra; on the 12 GB card UD-Q2_K_XL writes 79.5 but is the least exact (KL 0.094
+  against the 8-bit file, UD-IQ4_XS 0.0066). A 4,359-token prompt reads in 9.4 s on the PC, 3.3 on the Spark, 8.0 on the
+  M1 Ultra, 46 on the M4 Air, and the next turn only its new tokens. Pictures (opt-in) are read on the GPU on a Mac and
+  from 24 GB elsewhere (3.8 s for a 640x400 picture's answer on the Spark and the M1 Ultra), on the CPU on a smaller card
+  (8.9 s on the PC), and not again
+  for a follow-up: [docs/INKLING.md](docs/INKLING.md), raw numbers in
+  [bench/results/2026-11-27-inkling](bench/results/2026-11-27-inkling).
 - **Details:** how each column was measured, drafting per model, and the engines' speed-ups:
   [design/benchmark-notes.md](design/benchmark-notes.md). The raw numbers are in [bench/results](bench/results).
 
