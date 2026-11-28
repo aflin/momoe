@@ -3973,6 +3973,23 @@ class Service:
             self.stop_ids = ids or self.stop_ids
             self.parser_cls = dsml.DsmlOutputParser
             self._force_text = dsml.to_gcml_force
+        elif family == "hy_v4_flash":
+            # Hy4-flash: a turn ends with <｜hy_end:opensource｜> (its eos); its tags are GLM-5's with a suffix, read by
+            # serve/hy4_dialect.py; its template opens the thinking
+            from serve import hy4_dialect
+            sp = getattr(self.tok, "special_ids", None) or {}
+            eos = sp.get("eos", sp.get("tokenizer.ggml.eos_token_id"))
+            ids = set()
+            with contextlib.suppress(Exception):
+                one = self.tok.encode("<｜hy_end:opensource｜>", parse_special=True)
+                if len(one) == 1:
+                    ids.add(int(one[0]))
+            if eos is not None:
+                ids.add(int(eos))
+            self.stop_ids = ids or self.stop_ids
+            self.parser_cls = hy4_dialect.HyOutputParser
+            self._force_text = hy4_dialect.to_hy_force
+            self.think_opened = True
         elif family == inkling_kind.ARCH:
             # Inkling-2-Mini (upstream Strata's serve/inkling_dialect.py): its end tokens, its channel tokens read by
             # InklingOutputParser, a forced call opened in its own form.  The channel tags' ids, so a tag the model
@@ -4700,6 +4717,9 @@ class Service:
             rendered = self.template.render(inkling_dialect.prepare_messages(messages, has_tools=bool(tools), thinking=on),
                                             tools=tools, **tk)
             return inkling_dialect.finish_prompt(rendered, has_tools=bool(tools), thinking=on)
+        if self.family == "hy_v4_flash":               # its template's levels: high, max, no_think (serve/hy4_dialect.py)
+            from serve import hy4_dialect
+            kwargs = hy4_dialect.template_kwargs(kwargs)
         if self.family == "gigachat4":                 # its template's switch is `reasoning` (on unless false); no levels
             off = kwargs.get("enable_thinking") is False
             kwargs = {k: v for k, v in kwargs.items() if k not in ("reasoning_effort", "enable_thinking")}
@@ -8337,7 +8357,7 @@ def main() -> int:
                   fit_max_tokens=a.fit_max_tokens or (not a.no_fit_max_tokens and cfg.get("fit_max_tokens") is not False))
     if a.engine == "strata":                            # the model card's sampling when nothing else is said (see MODEL_CARD_SAMPLING)
         svc.model_arch = cfg.get("arch") or "qwen4exp"
-        svc.set_family(svc.model_arch if svc.model_arch in ("deepseek41", inkling_kind.ARCH, "gigachat4") else None)
+        svc.set_family(svc.model_arch if svc.model_arch in ("deepseek41", inkling_kind.ARCH, "gigachat4", "hy_v4_flash") else None)
         if svc.model_arch == inkling_kind.ARCH:
             try:
                 svc.inkling_image_max_px = inkling_kind.image_cap_pixels(cfg)

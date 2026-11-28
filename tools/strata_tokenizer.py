@@ -167,7 +167,8 @@ SPACE = "\u2581"
 PRE_SEQUENCES = {"flint": FLINT_PATTERNS, "deepseek3": DEEPSEEK3_PATTERNS}
 # the names a GGUF gives these (the IST-DAS DeepSeek-V4.1 files say joyai-llm: llama.cpp splits it as DeepSeek-3's)
 PRE_ALIASES = {"joyai-llm": "deepseek3", "deepseek-v3": "deepseek3", "deepseek-v3.2": "deepseek3",
-               "o200k_base": "o200k", "gpt-4o": "o200k", "inkling": "o200k", "inkling2": "o200k"}     # pre-tokenizers of several patterns in a row (the last one is PRE_PATTERNS')
+               "o200k_base": "o200k", "gpt-4o": "o200k", "inkling": "o200k", "inkling2": "o200k",
+               "hy_v4": "deepseek3"}   # (Hy4-flash: llama-vocab.cpp's LLAMA_VOCAB_PRE_TYPE_HY_V4 is DeepSeek-3's patterns)     # pre-tokenizers of several patterns in a row (the last one is PRE_PATTERNS')
 IGNORE_MERGES = {"glm4", "glm5", "lfm2", "pixtral", "o200k"}
 # llama.cpp adds a bos token to these (add_bos); their chat templates write it as {{ bos_token }}: the pack names it
 # (`bos_token` in tokenizer.json) for the server's ChatTemplate

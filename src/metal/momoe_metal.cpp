@@ -176,6 +176,13 @@ struct Layer {
     // gigachat4: each RMS norm gated by a rank-16 LoRA (gn_up, gn_down: norm * 2 sigmoid(down silu(up norm))) - the
     // block's pre-attention, post-attention, pre-FFN and post-FFN norms (GN_ATTN..GN_POST_FFN) and its MLA's q_a and kv_a
     ggml_tensor *gn_up[6] = {}, *gn_down[6] = {};
+    // hy_v4_flash: the block's query heads (sliding-window blocks have more); its indexer's compressor value and norm;
+    // its Engram (engram_kv fused key|value with a bias, the gate, the looked-up rows' norm, the value's gamma, the
+    // per-stream scale)
+    int nh = 0;
+    ggml_tensor *idx_val = nullptr, *idx_comp_norm = nullptr;
+    ggml_tensor *eg_kv = nullptr, *eg_kv_b = nullptr, *eg_gate = nullptr, *eg_lnorm = nullptr, *eg_gamma = nullptr,
+                *eg_hcs = nullptr;
 };
 enum { GN_ATTN, GN_POST_ATTN, GN_FFN, GN_POST_FFN, GN_Q_A, GN_KV_A };
 
@@ -261,6 +268,17 @@ struct Model {
     int yarn_ctx_orig = 0;
     float yarn_freq_scale = 1, yarn_ext = 0, yarn_attn_factor = 1, yarn_beta_fast = 32, yarn_beta_slow = 1, kq_scale = 0;
     ggml_tensor *out_gn_up = nullptr, *out_gn_down = nullptr;
+    // hy_v4_flash (Hy4-flash, llama.cpp's hy-v4-flash.cpp): iHC (DeepSeek's hyper-connections without the Sinkhorn
+    // mix: 2 hc weights a sublayer, the post ones times hc_mag), gated MLA with sinks on every block - sliding-window
+    // blocks (n_swa, rope_base_swa, a ring) and sparse ones whose pooled indexer (pools of hy_kp tokens: a softmax of
+    // gate + ape over the members' values, normed, rotated) keeps idx_top_k positions - sandwich norms, experts at the
+    // latent width (latent_down / latent_up), the Engram (ple.*: n-gram hashes into one table read on the CPU), the
+    // head's own mix (hc_head_*)
+    bool hy4 = false;
+    int hy_kp = 0;
+    bool hy_tail = true;
+    float hc_mag = 1;
+    ggml_tensor *hc_head_fn = nullptr, *hc_head_base = nullptr, *hc_head_scale = nullptr;
     int n_groups = 0, n_group_used = 0;
     float rope_base_swa = 0, softcap = 0;
     ggml_tensor *rope_freqs = nullptr;
@@ -748,7 +766,7 @@ static void cpu_parts(const Model & m, const Layer & L, CpuExperts & C) {
     C.gate_row = C.gate ? ggml_row_size(C.gate_type, L.exp_ne[0][0]) : 0;
     C.gelu = m.gemma4;
     C.oai = m.mm3;
-    C.limit = m.ling || m.glm5 || m.giga ? m.clamp_exp[&L - m.layers.data()] : 0.0f;   // (glm5-next: as glm_swiglu)
+    C.limit = m.ling || m.glm5 || m.giga || m.hy4 ? m.clamp_exp[&L - m.layers.data()] : 0.0f;   // (glm5-next: as glm_swiglu)
     C.up_row0 = 0;
     if (m.gemma4) {                                          // gate | up in one tensor: GEGLU
         C.n_ff /= 2;
@@ -764,6 +782,9 @@ static void cpu_parts(const Model & m, const Layer & L, CpuExperts & C) {
 // decode tokens and keeps the faster of, measuring again while it runs (forward): on the RTX 4070 Ti + Ryzen 9 5950X it
 // won with Ornith-1.5-122B UD-IQ3_XXS (13% of the experts in the pool: 16.4 tok/s, the copies 10.6) and with
 // Ornith-1.5-35B IQ4_XS (52%: 14.1 ms per token, the copies 15.6)
+// the experts' input and output width: Nemotron's and hy_v4_flash's latent, else the hidden state
+static int exp_width(const Model & m) { return (m.nemo || m.hy4) && m.latent ? m.latent : m.n_embd; }
+
 static bool hybrid_model(const Model & m) {
     static const char * q = getenv("MOMOE_QWEN_HYBRID");
     return m.nemo || (!(q && q[0] == '0') && !m.qwen4 && !m.ds41 && (!m.lfm || m.flint));   // (flint: SwiGLU experts as qwen35moe's)
@@ -922,6 +943,7 @@ struct Engine {
     bool ns_graph = false;                                   // this graph
     uint64_t ns_tokens = 0, ns_wanted = 0, ns_missing = 0;
     double t_build = 0, t_compute = 0, t_wait = 0;
+    double t_engram = 0;                                     // hy_v4_flash: the Engram rows' reads (hy4_set)
     // pictures (--serve's GENI): each a run of n image cells from s on, its rows the encoder's embeddings (a grid of nx
     // by ny, row i at x = i % nx, y = i / nx) in img_data from off; they stay until the next request (decode's positions)
     struct Image { int s, n, nx, ny; size_t off; };
@@ -1463,10 +1485,11 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     std::string arch = gguf_get_val_str(g, gguf_find_key(g, "general.architecture"));
     if (arch != "qwen35moe" && arch != "qwen4exp" && arch != "nemotron_h_moe" && arch != "glm5-next" && arch != "lfm2moe"
         && arch != "flint" && arch != "gemma4" && arch != "bailingmoe3" && arch != "deepseek41" && arch != "mimo2" && arch != "minimax-m3"
-        && arch != "gigachat4")
+        && arch != "gigachat4" && arch != "hy_v4_flash")
         die("%s: only qwen35moe, qwen4exp, nemotron_h_moe, glm5-next, lfm2moe, flint, gemma4, bailingmoe3, deepseek41, mimo2, "
-            "minimax-m3 and gigachat4 models", arch.c_str());
+            "minimax-m3, gigachat4 and hy_v4_flash models", arch.c_str());
     m.giga = arch == "gigachat4";
+    m.hy4 = arch == "hy_v4_flash";
     m.qwen4 = arch == "qwen4exp";
     m.nemo = arch == "nemotron_h_moe";
     m.glm5 = arch == "glm5-next";
@@ -1520,7 +1543,7 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     m.n_embd = gguf_int(g, k("embedding_length"));
     int nextn = has("nextn_predict_layers") ? gguf_int(g, k("nextn_predict_layers")) : 0;
     m.n_layer = gguf_int(g, k("block_count")) - nextn;     // the MTP layer is not run yet
-    m.n_head = gguf_int(g, k("attention.head_count"));
+    m.n_head = m.hy4 ? 0 : gguf_int(g, k("attention.head_count"));   // (hy_v4_flash: per block, below)
     if (m.ds41) {                                            // llama.cpp's deepseek4.cpp / deepseek41.cpp load_arch_hparams,
         m.layers.resize(m.n_layer);                          // with the IST-DAS sets' key names (llama.cpp's beside them)
         m.n_head_kv = 1;
@@ -1670,6 +1693,84 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         m.full_attn_interval = 0;
         m.rope_base = 0;
         for (int j = 0; j < 4; ++j) m.sections[j] = 0;
+    } else if (m.hy4) {                                      // llama.cpp's hy-v4-flash.cpp load_arch_hparams
+        m.layers.resize(m.n_layer);
+        const std::vector<uint64_t> heads = gguf_per_block(g, k("attention.head_count"), m.n_layer);
+        const std::vector<bool> swa = gguf_barr(g, k("attention.sliding_window_pattern"));
+        const std::vector<bool> own = gguf_barr(g, k("attention.indexer.types"));
+        if ((int) heads.size() < m.n_layer || (int) swa.size() < m.n_layer || (int) own.size() < m.n_layer)
+            die("the per-block arrays are shorter than the model");
+        for (int il = 0; il < m.n_layer; ++il) {
+            Layer & L = m.layers[il];
+            L.kind = 'a';
+            L.swa = swa[il];
+            L.nh = (int) heads[il];
+            m.n_head = std::max(m.n_head, L.nh);
+            if (!L.swa && !own[il]) die("hy_v4_flash: a sparse block sharing another's indexer is not done yet");
+            if (L.swa && own[il]) die("hy_v4_flash: a sliding-window block with an indexer");
+        }
+        if (gguf_int(g, k("attention.head_count_kv")) != 1) die("hy_v4_flash: MLA with one KV head only");
+        m.n_head_kv = 1;
+        m.head_dim = 0;
+        m.n_dense = has("leading_dense_block_count") ? gguf_int(g, k("leading_dense_block_count")) : 0;
+        m.n_expert = gguf_int(g, k("expert_count"));
+        m.n_used = gguf_int(g, k("expert_used_count"));
+        m.n_ff_exp = gguf_int(g, k("expert_feed_forward_length"));
+        m.exp_scale = has("expert_weights_scale") ? gguf_float(g, k("expert_weights_scale")) : 1.0f;
+        if (has("expert_gating_func") && gguf_int(g, k("expert_gating_func")) != 2) die("hy_v4_flash: only the sigmoid router");
+        if (has("expert_weights_norm") && !gguf_get_val_bool(g, gguf_find_key(g, k("expert_weights_norm").c_str())))
+            die("hy_v4_flash: only normalized expert weights");
+        if (gguf_int(g, k("expert_shared_count")) != 1) die("hy_v4_flash: one shared expert only");
+        m.latent = has("expert_latent_length") ? gguf_int(g, k("expert_latent_length")) : 0;
+        m.rms_eps = gguf_float(g, k("attention.layer_norm_rms_epsilon"));
+        m.q_lora = gguf_int(g, k("attention.q_lora_rank"));
+        m.kv_lora = gguf_int(g, k("attention.kv_lora_rank"));
+        m.mla_k = gguf_int(g, k("attention.key_length_mla"));
+        m.mla_v = gguf_int(g, k("attention.value_length_mla"));
+        m.n_rot = gguf_int(g, k("rope.dimension_count"));
+        m.rope_base = gguf_float(g, k("rope.freq_base"));
+        m.rope_base_swa = gguf_float(g, k("rope.freq_base_swa"));
+        if (has("rope.dimension_sections")) die("hy_v4_flash: the vision files' M-RoPE is not done yet (a text-only file)");
+        if (has("rope.scaling.type") && gguf_get_val_str(g, gguf_find_key(g, k("rope.scaling.type").c_str())) != std::string("none"))
+            die("hy_v4_flash: RoPE scaling is not done");
+        m.n_swa = gguf_int(g, k("attention.sliding_window"));
+        m.idx_heads = gguf_int(g, k("attention.indexer.head_count"));
+        m.idx_dim = gguf_int(g, k("attention.indexer.key_length"));
+        m.idx_top_k = gguf_int(g, k("attention.indexer.top_k"));
+        m.hy_kp = gguf_int(g, k("attention.indexer.kpool"));
+        if (has("attention.indexer.kpool_select_tail"))
+            m.hy_tail = gguf_get_val_bool(g, gguf_find_key(g, k("attention.indexer.kpool_select_tail").c_str()));
+        if (m.hy_kp < 2 || m.idx_top_k % m.hy_kp || m.idx_dim <= m.n_rot || !m.hy_tail)
+            die("hy_v4_flash: the indexer's pools (only kpool_select_tail files)");
+        m.hc = gguf_int(g, k("hyper_connection.count"));
+        m.hc_eps = gguf_float(g, k("hyper_connection.epsilon"));
+        m.hc_mag = gguf_float(g, k("hyper_connection.magnitude"));
+        m.clamp_exp = gguf_per_block_f(g, k("swiglu_clamp_exp"), m.n_layer + nextn, 0.0f);
+        m.clamp_sh.assign(m.n_layer + nextn, 0.0f);          // (the shared and dense FFNs are not clamped)
+        if (has("ple.layers")) {                             // the Engram: llama.cpp's keys (one table, per_layer_token_embd)
+            const std::vector<uint64_t> el = gguf_uarr(g, k("ple.layers"));
+            m.eg_ngram = gguf_int(g, k("ple.ngram_size"));
+            m.eg_per = gguf_int(g, k("ple.heads_per_ngram"));
+            m.eg_dim = gguf_int(g, k("embedding_length_per_layer_input"));
+            m.eg_heads = (m.eg_ngram - 1) * m.eg_per;
+            m.eg_mult = gguf_uarr(g, k("ple.layer_multipliers"));
+            m.eg_offs = gguf_uarr(g, k("ple.head_offsets"));
+            m.eg_primes = gguf_uarr(g, k("ple.head_vocab_sizes"));
+            m.eg_pad = gguf_int(g, k("engram.pad_token_id"));
+            for (uint64_t v : gguf_uarr(g, k("engram.token_map"))) m.eg_map.push_back((int32_t) v);
+            const size_t ne = el.size();
+            if (m.eg_ngram < 2 || m.eg_mult.size() != ne * m.eg_ngram || m.eg_primes.size() != ne * m.eg_heads ||
+                m.eg_offs.size() != ne * m.eg_heads || m.eg_pad >= (int64_t) m.eg_map.size())
+                die("hy_v4_flash: the Engram's metadata is inconsistent");
+            for (size_t j = 0; j < ne; ++j) {
+                if ((int) el[j] >= m.n_layer) die("hy_v4_flash: an Engram block past the model");
+                m.layers[el[j]].eg = (int) j;
+            }
+            m.eg_fd.assign(ne, -1);                          // (the table's file: the PLE table's, see load)
+        }
+        m.full_attn_interval = 0;
+        for (int j = 0; j < 4; ++j) m.sections[j] = 0;
+        if (e.load_mtp) die("hy_v4_flash: its MTP block is not done yet (no drafting)");
     } else if (m.giga) {                                     // llama.cpp's gigachat4.cpp load_arch_hparams (its PR)
         const std::vector<bool> recr = gguf_barr(g, k("attention.recurrent_layers"));
         if ((int) recr.size() < m.n_layer) die("the per-block arrays are shorter than the model");
@@ -1956,7 +2057,7 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     m.n_head_kv = gguf_int(g, k("attention.head_count_kv"));
     m.head_dim = gguf_int(g, k("attention.key_length"));
     }   // (the indented block below is qwen35moe / qwen4exp only)
-    if (!m.nemo && !m.glm5 && !m.lfm && !m.gemma4 && !m.ling && !m.ds41 && !m.giga) {
+    if (!m.nemo && !m.glm5 && !m.lfm && !m.gemma4 && !m.ling && !m.ds41 && !m.giga && !m.hy4) {
     m.n_rot = gguf_int(g, k("rope.dimension_count"));
     m.n_expert = gguf_int(g, k("expert_count"));
     m.n_used = gguf_int(g, k("expert_used_count"));
@@ -2172,6 +2273,9 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
                 else if (!strcmp(name, "rope_freqs.weight") && m.gemma4) m.rope_freqs = t;   // (its full blocks' RoPE)
                 else if (!strcmp(name, "output_hc_norm.weight")) m.hc_head_norm = t;
                 else if (!strcmp(name, "output_norm_gate_up.weight")) m.out_gn_up = t;      // (gigachat4)
+                else if (!strcmp(name, "output_hc_fn.weight")) m.hc_head_fn = t;            // (hy_v4_flash)
+                else if (!strcmp(name, "output_hc_base.weight")) m.hc_head_base = t;
+                else if (!strcmp(name, "output_hc_scale.weight")) m.hc_head_scale = t;
                 else if (!strcmp(name, "output_norm_gate_down.weight")) m.out_gn_down = t;
                 else if (!strcmp(name, "output_hc_down.weight")) m.hc_head_down = t;
                 else if (!strcmp(name, "output_hc_up.weight")) m.hc_head_up = t;
@@ -2219,6 +2323,12 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
                 {"shortconv.conv.weight", &L.conv1d}, {"shortconv.in_proj.weight", &L.ssm_in},
                 {"shortconv.out_proj.weight", &L.ssm_out},
                 {"attn_sinks.weight", &L.sinks},                     // flint
+                // hy_v4_flash: the indexer's compressor value and norm, the routed experts' latent projections, the Engram
+                {"indexer_compressor_value.weight", &L.idx_val}, {"indexer_compressor_norm.weight", &L.idx_comp_norm},
+                {"ffn_routed_down.weight", &L.latent_down}, {"ffn_routed_up.weight", &L.latent_up},
+                {"engram_kv.weight", &L.eg_kv}, {"engram_kv_b.weight", &L.eg_kv_b}, {"engram_gate.weight", &L.eg_gate},
+                {"engram_lookup_norm.weight", &L.eg_lnorm}, {"engram_pre_gamma.weight", &L.eg_gamma},
+                {"engram_hc_scale.weight", &L.eg_hcs},
                 // gigachat4: the norms' gates
                 {"attn_norm_gate_up.weight", &L.gn_up[GN_ATTN]}, {"attn_norm_gate_down.weight", &L.gn_down[GN_ATTN]},
                 {"post_attention_norm_gate_up.weight", &L.gn_up[GN_POST_ATTN]},
@@ -2248,10 +2358,31 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         for (m.n_dense = 0; m.n_dense < m.n_layer && m.layers[m.n_dense].exp_fd[1] < 0; ++m.n_dense) {}
     for (size_t il = 0; il < m.layers.size(); ++il) {        // (glm5-next: the first n_dense blocks have a dense FFN)
         const Layer & L = m.layers[il];
-        if (L.exp_fd[1] < 0 && (!m.nemo || L.kind == 'e') && !((m.glm5 || m.lfm || m.ling || m.giga) && (int) il < m.n_dense))
+        if (L.exp_fd[1] < 0 && (!m.nemo || L.kind == 'e') && !((m.glm5 || m.lfm || m.ling || m.giga || m.hy4) && (int) il < m.n_dense))
             die("a layer has no routed experts");
     }
     if (m.qwen4 && !m.hc_head_norm) die("the hyper-connection head (output_hc_*) is missing");
+    if (m.hy4) {
+        if (!m.hc_head_fn || !m.hc_head_base || !m.hc_head_scale) die("hy_v4_flash: the head's mix (output_hc_*) is missing");
+        if (m.eg_heads && (m.ple_fd < 0 || !ggml_get_type_traits(m.ple_type)->to_float ||
+                           m.ple_row_bytes != ggml_row_size(m.ple_type, m.eg_dim)))
+            die("hy_v4_flash: the Engram table (per_layer_token_embd, the second file) is missing or not eg_dim wide: "
+                "are both of the model's files there?");
+        for (int il = 0; il < m.n_layer; ++il) {
+            const Layer & L = m.layers[il];
+            if (!L.wq_a || !L.wq_b || !L.wkv_a || !L.wk_b || !L.wv_b || !L.wo || !L.wgate || !L.sinks || !L.post_norm ||
+                !L.post_ffw || !L.hc_attn_fn || !L.hc_ffn_fn)
+                die("hy_v4_flash: block %s's attention, norms or hyper-connections are missing", std::to_string(il).c_str());
+            if (!L.swa && (!L.idx_q || !L.idx_k || !L.idx_k_norm || !L.idx_val || !L.idx_gate || !L.idx_ape ||
+                           !L.idx_comp_norm || !L.idx_proj))
+                die("hy_v4_flash: block %s's indexer is missing", std::to_string(il).c_str());
+            if (L.eg >= 0 && (!L.eg_kv || !L.eg_kv_b || !L.eg_gate || !L.eg_lnorm || !L.eg_gamma || !L.eg_hcs))
+                die("hy_v4_flash: block %s's Engram tensors are missing", std::to_string(il).c_str());
+            if (il >= m.n_dense && m.latent && (!L.latent_down || !L.latent_up))
+                die("hy_v4_flash: block %s's latent projections are missing", std::to_string(il).c_str());
+        }
+        for (int & fd : m.eg_fd) fd = m.ple_fd;
+    }
     if (m.giga) {                                            // every norm's gate, every attention block's indexer
         if (!m.out_gn_up || !m.out_gn_down) die("gigachat4: the output norm's gate is missing");
         for (int il = 0; il < m.n_layer; ++il) {
@@ -2491,6 +2622,18 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
             L.ssm_state = ggml_new_tensor_1d(cs, GGML_TYPE_F32, (int64_t) m.kda_hd * m.kda_hd * m.n_head);
         } else if (m.ling) {                                 // MLA: the latent and the key's RoPE part
             L.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora + m.n_rot, e.n_ctx);
+        } else if (m.hy4) {                                  // MLA rows (the latent | the key's RoPE part): a window block's
+            if (L.swa) {                                     // in a ring (as flint's); a sparse block's every position, its
+                if (!m.swa_rows) {                           // indexer's value | gate rows and the pooled keys
+                    const int t_max = std::max(e.max_batch, e.max_window + 1);
+                    m.swa_rows = std::min(e.n_ctx, (m.n_swa + t_max - 1 + 255) / 256 * 256);
+                }
+                L.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora + m.n_rot, m.swa_rows);
+            } else {
+                L.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora + m.n_rot, e.n_ctx);
+                L.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, 2 * m.idx_dim, e.n_ctx);
+                L.idx_pool = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx / m.hy_kp + 64);
+            }
         } else if (m.giga && !L.recurrent) {                 // MLA: the latent and the key's RoPE part; the indexer's key
             L.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora + m.n_rot, e.n_ctx);
             L.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx);
@@ -2522,7 +2665,7 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         }
         if (L.idx_k && m.mm3) {                              // minimax-m3: the indexer's key per position
             L.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx);
-        } else if (L.idx_k && !m.glm5 && !m.ds41 && !m.giga) {
+        } else if (L.idx_k && !m.glm5 && !m.ds41 && !m.giga && !m.hy4) {
             L.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx);
             L.idx_pool = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx / m.kpool + 64);
         }
@@ -2532,7 +2675,7 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         L.res_mask = ggml_new_tensor_2d(cs, GGML_TYPE_F32, m.n_expert, 1);
         L.res_keep = ggml_new_tensor_2d(cs, GGML_TYPE_F32, 1, m.n_expert);
         if (e.hybrid && hybrid_model(m) && !m.nemo && L.exp_fd[1] >= 0)   // qwen35moe --hybrid: the CPU's
-            L.cpu_dn = ggml_new_tensor_3d(cs, GGML_TYPE_F32, m.n_embd, m.n_used, HYB_MAX_T);   // experts' outputs
+            L.cpu_dn = ggml_new_tensor_3d(cs, GGML_TYPE_F32, exp_width(m), m.n_used, HYB_MAX_T);   // experts' outputs
         if (L.recurrent && e.load_mtp) {                     // a verify window's per-token states (rollback)
             L.ssm_snap = ggml_new_tensor_2d(cs, GGML_TYPE_F32, (int64_t) head_v * head_v * m.ssm_dt_rank, e.max_window);
             L.conv_snap = ggml_new_tensor_1d(cs, GGML_TYPE_F32, (int64_t) (m.ssm_conv - 1 + e.max_window) * conv_ch);
@@ -3103,7 +3246,7 @@ static void hybrid_resident(Engine & e, int il, const int32_t * ids, int T) {
     if (!hjobs.empty()) e.readers.submit(hjobs);
     L.sync_slots();
     if (hp) tset(L.hslot_map, L.hmap_host.data(), 0, ggml_nbytes(L.hslot_map));
-    const int n_in = m.nemo ? m.latent : m.n_embd;          // the experts' input: Nemotron's latent, else the hidden state
+    const int n_in = exp_width(m);          // the experts' input: Nemotron's latent, else the hidden state
     C.k = k;
     C.T = T;
     C.out.assign((size_t) T * k * n_in, 0.0f);
@@ -3185,7 +3328,7 @@ static void mb_layer(Engine & e, int il, int T) {
         }
         C.miss[miss_of[x]].uses.push_back({i / k, i % k});
     }
-    const int n_in = m.nemo ? m.latent : m.n_embd;
+    const int n_in = exp_width(m);
     memset(B.out, 0, sizeof(float) * (size_t) T * k * n_in);
     static const bool skip = getenv("MOMOE_TEST_SKIP_CPU") != nullptr;   // a timing test only: the output is wrong
     if (C.miss.empty() || skip) return;
@@ -3253,7 +3396,7 @@ static void mb_worker(Engine & e) {
 static void mb_init(Engine & e) {
     Model & m = e.m;
     Mailbox & M = e.mb;
-    const size_t n_in = m.nemo ? m.latent : m.n_embd;       // the experts' input: Nemotron's latent, else the hidden state
+    const size_t n_in = exp_width(m);       // the experts' input: Nemotron's latent, else the hidden state
     const size_t x_b = sizeof(float) * n_in * HYB_MAX_T, ids_b = sizeof(int32_t) * (size_t) m.n_used * HYB_MAX_T;
     const size_t out_b = sizeof(float) * n_in * m.n_used * HYB_MAX_T;
     const size_t per = 256 + (x_b + ids_b + out_b + 255) / 256 * 256;
@@ -3620,6 +3763,7 @@ struct Inputs {
     bool sel = false;
     ggml_tensor *pool_src = nullptr;                         // a reused graph: I32 [kpool * n_new], the new blocks' rows
     ggml_tensor *pool_dst = nullptr;                         // in the raw cache; I64 [n_new], their rows in the pool
+    ggml_tensor *hy_valid = nullptr;                         // hy_v4_flash: F32 [eg_heads, T * modules]: 1 where a row counts
     ggml_tensor *sel_mask = nullptr;                         // glm5-next: F32 [n_sel, T]: 0 for a token's live slots
                                                              // (its first min(visible, n_top) pools by score), -inf
     int n_sel = 0;
@@ -5096,15 +5240,19 @@ static ggml_tensor * glm_swiglu(ggml_context * c, ggml_tensor * gate, ggml_tenso
 // pred_in: the next block's MoE input as this block's residual gives it (its FFN mix and norm, without its attention):
 // that block's router on it predicts its experts, chosen in the same step (read while the GPU goes on)
 static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, int il, ggml_tensor * x, int T,
-                                   ggml_tensor * pred_in, ggml_tensor * pred_in2 = nullptr) {
+                                   ggml_tensor * pred_in, ggml_tensor * pred_in2 = nullptr, ggml_tensor * xe = nullptr) {
     Model & m = e.m;
     Layer & L = m.layers[il];
     const int k = m.n_used;
+    // xe (hy_v4_flash): the experts' input, at the latent width (the router and the shared expert read x); their sum
+    // goes back to n_embd through latent_up
+    ggml_tensor * xin = xe ? xe : x;
+    const int64_t ne = xin->ne[0];
     const bool hyb = hybrid_on(e, L, T);                     // ling --hybrid: the CPU computes the experts the pool
     if (hyb) {                                               // lacks, from the experts' input (as lfm_moe_layer)
-        if (!ggml_is_contiguous(x)) x = ggml_cont(c, x);
-        ggml_build_forward_expand(gf, x);
-        e.xl[il] = x;
+        if (!ggml_is_contiguous(xin)) xin = ggml_cont(c, xin);
+        ggml_build_forward_expand(gf, xin);
+        e.xl[il] = xin;
     }
 #if defined(MOMOE_CUDA)
     const bool mbx = mb_on(e) && hyb && ns_paused(e, il);   // the mailboxes: no stops in this layer
@@ -5153,9 +5301,9 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
 #if defined(MOMOE_CUDA)
     if (mbx) {                                               // the layer's input and choice to the CPU, at once
         MbLayer & B = e.mb.layer[il];
-        B.send.n_f32 = m.n_embd * T;
+        B.send.n_f32 = ne * T;
         B.send.n_i32 = k * T;
-        ggml_tensor * args[2] = {x, pred_in ? ggml_cont(c, top) : top};
+        ggml_tensor * args[2] = {xin, pred_in ? ggml_cont(c, top) : top};
         send = ggml_custom_4d(c, GGML_TYPE_I32, 1, 1, 1, 1, args, 2, momoe_mailbox_cpu_stub, 1, &B.send);
         ggml_format_name(send, "mbsend-%d", il);
         ggml_build_forward_expand(gf, send);
@@ -5192,7 +5340,7 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
                                  (size_t) s0 * G.t[j]->nb[2]);
     }
     if (big) slots = top;
-    ggml_tensor * x3 = ggml_reshape_3d(c, x, m.n_embd, 1, T);
+    ggml_tensor * x3 = ggml_reshape_3d(c, xin, ne, 1, T);
     ggml_tensor * up = may_repeat(e, big, ggml_mul_mat_id(c, as[1], x3, slots));                              // [n_ff, k, T]
     ggml_tensor * gt = may_repeat(e, big, ggml_mul_mat_id(c, as[0], x3, slots));
     ggml_tensor * dn = may_repeat(e, big, ggml_mul_mat_id(c, as[2], glm_swiglu(c, gt, up, m.clamp_exp[il]), slots));   // [n_embd, k, T]
@@ -5206,9 +5354,9 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
 #if defined(MOMOE_CUDA)
     if (send) {                                              // the CPU's experts, waited for after the GPU's own
         MbLayer & B = e.mb.layer[il];
-        B.wait.n_f32 = m.n_embd * k * T;
+        B.wait.n_f32 = ne * k * T;
         ggml_tensor * args[1] = {send};
-        ggml_tensor * cpu = ggml_custom_4d(c, GGML_TYPE_F32, m.n_embd, k, T, 1, args, 1, momoe_mailbox_cpu_stub, 1, &B.wait);
+        ggml_tensor * cpu = ggml_custom_4d(c, GGML_TYPE_F32, ne, k, T, 1, args, 1, momoe_mailbox_cpu_stub, 1, &B.wait);
         ggml_format_name(cpu, "mbwait-%d", il);
         e.force_gpu.push_back(cpu);
         dn = ggml_add(c, dn, cpu);
@@ -5216,14 +5364,14 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
 #endif
     if (hyb) {                                               // the missing experts' outputs (zero slots here), from the CPU
         ggml_format_name(dn, "moedn-%d", il);                // (joined at this stop: eval_cb)
-        dn = ggml_add(c, dn, ggml_view_3d(c, L.cpu_dn, m.n_embd, k, T, L.cpu_dn->nb[1], L.cpu_dn->nb[2], 0));
+        dn = ggml_add(c, dn, ggml_view_3d(c, L.cpu_dn, ne, k, T, L.cpu_dn->nb[1], L.cpu_dn->nb[2], 0));
     }
     dn = ggml_mul(c, dn, w);
     ggml_build_forward_expand(gf, dn);
     ggml_tensor * v[64];                                     // the views before the adds (llama.cpp's order)
     GGML_ASSERT(k <= 64);
     for (int i = 0; i < k; ++i) {
-        v[i] = ggml_view_2d(c, dn, m.n_embd, T, dn->nb[2], i * dn->nb[1]);
+        v[i] = ggml_view_2d(c, dn, ne, T, dn->nb[2], i * dn->nb[1]);
         ggml_build_forward_expand(gf, v[i]);
     }
     ggml_tensor * moe = v[0];
@@ -5232,7 +5380,286 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
         ggml_build_forward_expand(gf, moe);
     }
     ggml_format_name(moe, "ffn_moe_out-%d", il);
+    if (xe && L.latent_up) moe = ggml_mul_mat(c, L.latent_up, moe);
     return ggml_add(c, moe, sh);
+}
+
+// ------------------------------------------------------------------------------------------------ hy_v4_flash
+// iHC (build_hc_pre): the streams RMS-normed as one row, hc_fn's 2 hc mixes; the pre weights sigmoid(mix scale0 + base)
+// + eps reduce the streams to the sublayer's input, the post ones hc_mag sigmoid(mix scale1 + base) + eps (no comb)
+static ggml_tensor * hy4_hc_pre(Engine & e, ggml_context * c, ggml_tensor * x, ggml_tensor * fn, ggml_tensor * scale,
+                                ggml_tensor * base, ggml_tensor ** post) {
+    Model & m = e.m;
+    const int64_t hc = m.hc, T = x->ne[2];
+    ggml_tensor * flat = ggml_rms_norm(c, ggml_reshape_2d(c, x, hc * m.n_embd, T), m.rms_eps);
+    ggml_tensor * mixes = ggml_mul_mat(c, fn, flat);                                      // [2 hc, T]
+    auto v1 = [&](ggml_tensor * t, int64_t n, int64_t i0) { return ggml_view_1d(c, t, n, ggml_row_size(t->type, i0)); };
+    auto v2 = [&](ggml_tensor * t, int64_t n, int64_t i0) {
+        return ggml_view_2d(c, t, n, T, t->nb[1], ggml_row_size(t->type, i0));
+    };
+    ggml_tensor * pre = ggml_sigmoid(c, ggml_add(c, ggml_mul(c, v2(mixes, hc, 0), v1(scale, 1, 0)), v1(base, hc, 0)));
+    pre = ggml_scale_bias(c, pre, 1.0f, m.hc_eps);
+    ggml_tensor * po = ggml_sigmoid(c, ggml_add(c, ggml_mul(c, v2(mixes, hc, hc), v1(scale, 1, 1)), v1(base, hc, hc)));
+    *post = ggml_scale_bias(c, ggml_scale(c, po, m.hc_mag), 1.0f, m.hc_eps);
+    return ggml_dsv4_hc_pre(c, x, pre);
+}
+
+// the Engram rows of a batch (engram_hash): per token its n-gram (the token, then the eg_ngram - 1 before it; a token
+// outside the map or before the start: the pad), a rolling hash per module into eg_heads rows of the one table; a
+// token outside the map gives no rows (valid 0).  The rows are read on the CPU by several threads (one row each: the
+// table is read from the SSD as needed)
+static void hy4_engram_rows(Engine & e, const int32_t * toks, int T, int p0, std::vector<std::vector<float>> & rows,
+                            std::vector<float> & valid) {
+    Model & m = e.m;
+    const int n = m.eg_ngram, H = m.eg_heads, per = m.eg_per, D = m.eg_dim, ne = (int) m.eg_fd.size();
+    const int64_t pad = m.eg_map[m.eg_pad];
+    auto cid = [&](int64_t t) -> int64_t { return t < 0 || t >= (int64_t) m.eg_map.size() ? -1 : m.eg_map[t]; };
+    std::vector<uint64_t> ids((size_t) ne * T * H);
+    valid.assign((size_t) ne * T * H, 0.0f);
+    std::vector<uint64_t> g(n);
+    for (int i = 0; i < T; ++i) {
+        const int64_t c0 = cid(toks[i]);
+        const bool dead = c0 < 0;
+        g[0] = (uint64_t) (dead ? pad : c0);
+        for (int s2 = 1; s2 < n; ++s2) {
+            const int p = p0 + i - s2;
+            const int64_t cs = p < 0 ? -1 : cid(p >= p0 ? toks[p - p0] : e.tok_at[p]);
+            g[s2] = (uint64_t) (cs < 0 ? pad : cs);
+        }
+        for (int j = 0; j < ne; ++j) {
+            const uint64_t * mult = m.eg_mult.data() + (size_t) j * n;
+            const uint64_t * primes = m.eg_primes.data() + (size_t) j * H, * offs = m.eg_offs.data() + (size_t) j * H;
+            uint64_t rolling = g[0] * mult[0];
+            for (int o = 1; o < n; ++o) {
+                rolling ^= g[o] * mult[o];
+                for (int h = 0; h < per; ++h) {
+                    const int col = (o - 1) * per + h;
+                    ids[((size_t) j * T + i) * H + col] = rolling % primes[col] + offs[col];
+                    valid[((size_t) j * T + i) * H + col] = dead ? 0.0f : 1.0f;
+                }
+            }
+        }
+    }
+    rows.assign(ne, std::vector<float>((size_t) T * H * D));
+    const auto * tr = ggml_get_type_traits(m.ple_type);
+    const size_t rb = m.ple_row_bytes, total = ids.size();
+    const int nth = (int) std::min<size_t>(32, std::max<size_t>(1, total / 32));
+    std::vector<std::thread> th;
+    for (int t = 0; t < nth; ++t)
+        th.emplace_back([&, t]() {
+            std::vector<char> raw(rb);
+            for (size_t q = t; q < total; q += nth) {
+                const size_t j = q / ((size_t) T * H), r = q % ((size_t) T * H);
+                if ((int64_t) ids[q] >= m.ple_rows) die("hy_v4_flash: an Engram row past its table");
+                read_at(m.ple_fd, raw.data(), rb, m.ple_table_off + ids[q] * rb);
+                tr->to_float(raw.data(), rows[j].data() + r * D, D);
+            }
+        });
+    for (auto & t : th) t.join();
+}
+
+// the Engram (build_engram): each looked-up row RMS-normed (fp32 machine epsilon) and weighted, the fused key|value
+// projection with its bias; per stream a gate sigmoid(signed sqrt of rms(x) . rms(key) gate / sqrt(n_embd)); the
+// streams get rms(value) gamma times (gate + the stream's scale); a token without rows gets nothing
+static ggml_tensor * hy4_engram(Engine & e, ggml_context * c, Layer & L, ggml_tensor * x, ggml_tensor * rows,
+                                ggml_tensor * valid, int T) {
+    Model & m = e.m;
+    const int64_t hc = m.hc, H = m.eg_heads, D = m.eg_dim, ne = m.n_embd;
+    const float eps = 1.1920929e-07f;
+    ggml_tensor * r = ggml_rms_norm(c, ggml_reshape_3d(c, rows, D, H, T), eps);
+    r = ggml_mul(c, ggml_mul(c, r, L.eg_lnorm), ggml_reshape_3d(c, valid, 1, H, T));
+    ggml_tensor * kv = ggml_mul_mat(c, L.eg_kv, ggml_reshape_2d(c, r, D * H, T));
+    kv = ggml_add(c, ggml_reshape_3d(c, kv, ne, hc + 1, T), L.eg_kv_b);
+    ggml_tensor * key = ggml_cont(c, ggml_view_3d(c, kv, ne, hc, T, kv->nb[1], kv->nb[2], 0));
+    ggml_tensor * value = ggml_cont(c, ggml_view_3d(c, kv, ne, 1, T, kv->nb[1], kv->nb[2], hc * kv->nb[1]));
+    ggml_tensor * eg = ggml_is_quantized(L.eg_gate->type) ? ggml_cast(c, L.eg_gate, GGML_TYPE_F32) : L.eg_gate;
+    ggml_tensor * dot = ggml_mul(c, ggml_mul(c, ggml_rms_norm(c, x, eps), ggml_rms_norm(c, key, eps)), eg);
+    dot = ggml_scale(c, ggml_sum_rows(c, dot), 1.0f / sqrtf((float) ne));                 // [1, hc, T]
+    ggml_tensor * mag = ggml_sqrt(c, ggml_clamp(c, ggml_abs(c, dot), 1e-6f, INFINITY));
+    ggml_tensor * sign = ggml_scale_bias(c, ggml_step(c, ggml_neg(c, dot)), -2.0f, 1.0f);
+    ggml_tensor * gate = ggml_sigmoid(c, ggml_mul(c, mag, sign));
+    ggml_tensor * signal = ggml_mul(c, ggml_rms_norm(c, value, eps), L.eg_gamma);         // [ne, 1, T]
+    ggml_tensor * sc = ggml_add(c, ggml_repeat_4d(c, gate, ne, hc, T, 1), L.eg_hcs);
+    ggml_tensor * delta = ggml_mul(c, ggml_repeat_4d(c, signal, ne, hc, T, 1), sc);
+    ggml_tensor * any = ggml_step(c, ggml_sum_rows(c, ggml_reshape_2d(c, valid, H, T)));    // [1, T]
+    delta = ggml_mul(c, delta, ggml_reshape_3d(c, any, 1, 1, T));
+    return ggml_add(c, x, delta);
+}
+
+// hy_v4_flash's attention (build_attention): the query through q_a (normed) and q_b, split into NoPE (wk_b absorbed)
+// and RoPE parts; the latent (normed) and the key's RoPE part from kv_a into the cache, one row; MQA over the rows
+// with the heads' sinks, wv_b after it, gated by sigmoid(attn_gate x), the output projection, its post-norm.  A
+// window block's rows are a ring (the window's mask); a sparse block's indexer caches each token's value | gate rows
+// (its key RMS-normed, through the compressor's two projections), pools each kpool tokens as they complete (a
+// softmax of gate + ape over the members, their values weighted, normed, rotated at the first member) and, past
+// top_k positions, keeps each token's best pools plus its own one (build_pool_select)
+static ggml_tensor * hy4_attn_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, Layer & L, ggml_tensor * x,
+                                    const Inputs & in, int p0, int T, int n_kv) {
+    Model & m = e.m;
+    const int64_t R = m.n_rot, nope = m.mla_k - R, KL = m.kv_lora, nh = L.nh, D = m.idx_dim, ih = m.idx_heads,
+                  kp = m.hy_kp;
+    const float fb = L.swa ? m.rope_base_swa : m.rope_base;
+    ggml_tensor * pos = ggml_view_1d(c, in.pos, T, 0);
+    auto rope = [&](ggml_tensor * t, ggml_tensor * pp) {
+        return ggml_rope_ext(c, t, pp, nullptr, (int) R, GGML_ROPE_TYPE_NORMAL, 0, fb, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f);
+    };
+    auto rope_tail = [&](ggml_tensor * t, ggml_tensor * pp) {                            // the last R of each row
+        ggml_tensor * front = ggml_view_3d(c, t, D - R, t->ne[1], t->ne[2], t->nb[1], t->nb[2], 0);
+        ggml_tensor * back = ggml_view_3d(c, t, R, t->ne[1], t->ne[2], t->nb[1], t->nb[2], ggml_row_size(t->type, D - R));
+        return ggml_concat(c, ggml_cont(c, front), rope(ggml_cont(c, back), pp), 0);
+    };
+    ggml_tensor * qr = norm(c, ggml_mul_mat(c, L.wq_a, x), L.q_a_norm, m.rms_eps);        // [q_lora, T]
+    ggml_tensor * qf = ggml_mul_mat(c, L.wq_b, qr);                                       // [nh * mla_k, T]
+    const size_t eq = ggml_element_size(qf), ek = sizeof(float);
+    ggml_tensor * q_nope = ggml_view_3d(c, qf, nope, nh, T, eq * m.mla_k, eq * m.mla_k * nh, 0);
+    ggml_tensor * q_pe = ggml_view_3d(c, qf, R, nh, T, eq * m.mla_k, eq * m.mla_k * nh, eq * nope);
+    ggml_tensor * kva = ggml_mul_mat(c, L.wkv_a, x);                                      // [KL + R, T]
+    ggml_tensor * kv = ggml_view_2d(c, kva, KL, T, ek * (KL + R), 0);
+    ggml_tensor * k_pe = ggml_view_3d(c, kva, R, 1, T, ek * (KL + R), ek * (KL + R), ek * KL);
+    q_pe = rope(q_pe, pos);
+    k_pe = rope(k_pe, pos);
+    kv = norm(c, kv, L.kv_a_norm, m.rms_eps);
+    ggml_tensor * qa = ggml_permute(c, ggml_mul_mat(c, L.wk_b, ggml_permute(c, q_nope, 0, 2, 1, 3)), 0, 2, 1, 3);   // [KL, nh, T]
+    ggml_tensor * q = ggml_concat(c, qa, q_pe, 0);                                        // [KL + R, nh, T]
+    ggml_tensor * kn = ggml_concat(c, ggml_reshape_2d(c, kv, KL, T), ggml_reshape_2d(c, k_pe, R, T), 0);   // [KL + R, T]
+    const size_t row = L.lat_cache->nb[1];
+    ggml_tensor * mask = in.mask;
+    int64_t rows_read = n_kv;
+    bool sparse = false;
+    if (L.swa) {
+        ggml_build_forward_expand(gf, ggml_set_rows(c, L.lat_cache, kn, in.kv_idx_swa));
+        rows_read = std::min<int64_t>(n_kv, m.swa_rows);
+        mask = in.mask_swa;
+    } else {
+        if (in.kv_idx) cache_rows(c, gf, L.lat_cache, kn, KL + R, T, in);
+        else ggml_build_forward_expand(gf, ggml_cpy(c, kn, ggml_view_2d(c, L.lat_cache, KL + R, T, row, row * p0)));
+        ggml_tensor * ik = norm(c, ggml_mul_mat(c, L.idx_k, x), L.idx_k_norm, m.rms_eps);   // [D, T]
+        ggml_tensor * vg = ggml_concat(c, ggml_mul_mat(c, L.idx_val, ik), ggml_mul_mat(c, L.idx_gate, ik), 0);   // [2D, T]
+        const size_t rr = L.idx_raw->nb[1];
+        ggml_build_forward_expand(gf, ggml_cpy(c, vg, ggml_view_2d(c, L.idx_raw, 2 * D, T, rr, rr * p0)));
+        if (in.n_new > 0) {                                  // the pools this batch completes
+            ggml_tensor * pv = ggml_view_3d(c, L.idx_raw, D, kp, in.n_new, rr, rr * kp, rr * kp * in.j_first);
+            ggml_tensor * pg = ggml_view_3d(c, L.idx_raw, D, kp, in.n_new, rr, rr * kp,
+                                            rr * kp * in.j_first + ggml_row_size(L.idx_raw->type, D));
+            pv = ggml_cast(c, pv, GGML_TYPE_F32);
+            pg = ggml_cast(c, pg, GGML_TYPE_F32);
+            ggml_tensor * lg = ggml_cont(c, ggml_permute(c, ggml_add(c, pg, L.idx_ape), 1, 0, 2, 3));   // [kp, D, n_new]
+            ggml_tensor * pr = ggml_reshape_3d(c, ggml_soft_max(c, ggml_reshape_2d(c, lg, kp, D * in.n_new)), kp, D, in.n_new);
+            pv = ggml_cont(c, ggml_permute(c, pv, 1, 0, 2, 3));
+            ggml_tensor * pooled = ggml_reshape_2d(c, ggml_sum_rows(c, ggml_mul(c, pr, pv)), D, in.n_new);
+            pooled = norm(c, pooled, L.idx_comp_norm, m.rms_eps);
+            pooled = rope_tail(ggml_reshape_3d(c, pooled, D, 1, in.n_new), in.new_pos);
+            const size_t pr2 = L.idx_pool->nb[1];
+            ggml_build_forward_expand(gf, ggml_cpy(c, ggml_reshape_2d(c, pooled, D, in.n_new),
+                                                   ggml_view_2d(c, L.idx_pool, D, in.n_new, pr2, pr2 * in.j_first)));
+        }
+        if (in.sel) {                                        // each token's pools: its best ones and its own
+            sparse = true;
+            ggml_tensor * iq = rope_tail(ggml_reshape_3d(c, ggml_mul_mat(c, L.idx_q, qr), D, ih, T), pos);
+            ggml_tensor * pooled = ggml_view_3d(c, L.idx_pool, D, 1, in.n_pool, L.idx_pool->nb[1], L.idx_pool->nb[1], 0);
+            ggml_tensor * wts = ggml_scale(c, ggml_mul_mat(c, L.idx_proj, x), 1.0f / sqrtf((float) (D * ih)));
+            ggml_tensor * score = ggml_lightning_indexer(c, iq, pooled, wts, in.pool_mask);   // [n_pool, T]
+            const int64_t n_top = std::min<int64_t>(in.n_pool, m.idx_top_k / kp - 1);
+            ggml_tensor * top = ggml_cont(c, ggml_top_k(c, score, (int) n_top));          // [n_top, T]
+            ggml_tensor * cells = ggml_get_rows(c, in.pool_idxs, ggml_reshape_1d(c, top, n_top * T));   // [kp, n_top T]
+            cells = ggml_concat(c, ggml_reshape_2d(c, cells, kp * n_top, T), in.tail_idxs, 0);
+            const int64_t n_sel = cells->ne[0];
+            ggml_tensor * all = ggml_fill(c, ggml_new_tensor_4d(c, GGML_TYPE_F16, n_kv, 1, 1, 1), -INFINITY);
+            all = ggml_reshape_3d(c, ggml_repeat_4d(c, all, n_kv, T, 1, 1), 1, n_kv, T);
+            ggml_tensor * zeros = ggml_fill(c, ggml_new_tensor_4d(c, GGML_TYPE_F16, n_sel, 1, 1, 1), 0.0f);
+            zeros = ggml_reshape_3d(c, ggml_repeat_4d(c, zeros, n_sel, T, 1, 1), 1, n_sel, T);
+            ggml_tensor * idx = ggml_reshape_3d(c, ggml_cast(c, ggml_cont(c, cells), GGML_TYPE_I32), n_sel, T, 1);
+            ggml_tensor * sel = ggml_set_rows(c, all, zeros, idx);
+            mask = ggml_add(c, ggml_view_2d(c, sel, n_kv, T, sel->nb[2], 0), in.mask);
+            ggml_format_name(mask, "kq_mask_dsa-%d", e.cur_layer);
+        }
+    }
+    ggml_tensor * lk = ggml_view_3d(c, L.lat_cache, KL + R, 1, rows_read, row, row, 0);
+    ggml_tensor * lv = ggml_view_3d(c, L.lat_cache, KL, 1, rows_read, row, row, 0);
+    ggml_tensor * o = ggml_flash_attn_ext(c, ggml_permute(c, q, 0, 2, 1, 3), ggml_permute(c, lk, 0, 2, 1, 3),
+                                          ggml_permute(c, lv, 0, 2, 1, 3), mask, 1.0f / sqrtf((float) m.mla_k), 0.0f, 0.0f);
+    ggml_flash_attn_ext_add_sinks(o, L.sinks);
+    if (sparse) ggml_flash_attn_ext_set_n_kv_max(o, m.idx_top_k);
+    ggml_prec_set_acc(o, GGML_PREC_F32);                                                  // [KL, nh, T]
+    ggml_format_name(o, "fattn-%d", e.cur_layer);
+    o = ggml_permute(c, ggml_mul_mat(c, L.wv_b, ggml_permute(c, o, 0, 2, 1, 3)), 0, 2, 1, 3);   // [mla_v, nh, T]
+    o = ggml_reshape_2d(c, ggml_cont(c, o), (int64_t) m.mla_v * nh, T);
+    o = ggml_mul(c, o, ggml_sigmoid(c, ggml_mul_mat(c, L.wgate, x)));
+    return norm(c, ggml_mul_mat(c, L.wo, o), L.post_norm, m.rms_eps);
+}
+
+// a batch's inputs: the pools it completes (their first positions), the pool selection's (past top_k positions: the
+// pools' member cells, which pools a token sees - the full ones before its own - and its own pool's cells up to it),
+// the Engram's rows and their validity
+static void hy4_new(Engine & e, ggml_context * c, Inputs & in, int p0, int T) {
+    Model & m = e.m;
+    const int kp = m.hy_kp, total = p0 + T;
+    in.j_first = p0 / kp;
+    in.n_new = std::max(0, total / kp - in.j_first);
+    in.n_pool = std::max(64, (total / kp + 1 + 63) / 64 * 64);
+    static const bool no_sel = getenv("MOMOE_NO_QSA") != nullptr;    // a test: attention to every position
+    in.sel = total > m.idx_top_k && !no_sel;                 // (before: a token keeps every position it may see)
+    if (in.n_new > 0) {
+        in.new_pos = ggml_new_tensor_1d(c, GGML_TYPE_I32, in.n_new);
+        ggml_set_input(in.new_pos);
+    }
+    if (in.sel) {
+        in.pool_idxs = ggml_new_tensor_2d(c, GGML_TYPE_F32, kp, in.n_pool);
+        in.pool_mask = ggml_new_tensor_2d(c, GGML_TYPE_F16, in.n_pool, T);
+        in.tail_idxs = ggml_new_tensor_2d(c, GGML_TYPE_F32, kp, T);
+        ggml_set_input(in.pool_idxs);
+        ggml_set_input(in.pool_mask);
+        ggml_set_input(in.tail_idxs);
+    }
+    in.ds_eg.clear();
+    in.hy_valid = nullptr;
+    if (!m.eg_fd.empty()) {
+        for (size_t j = 0; j < m.eg_fd.size(); ++j) {
+            ggml_tensor * t = ggml_new_tensor_2d(c, GGML_TYPE_F32, (int64_t) m.eg_heads * m.eg_dim, T);
+            ggml_set_input(t);
+            in.ds_eg.push_back(t);
+        }
+        in.hy_valid = ggml_new_tensor_2d(c, GGML_TYPE_F32, m.eg_heads, (int64_t) T * m.eg_fd.size());
+        ggml_set_input(in.hy_valid);
+    }
+}
+
+static void hy4_set(Engine & e, const Inputs & in, const int32_t * toks, int p0, int T, int n_kv) {
+    Model & m = e.m;
+    const int kp = m.hy_kp;
+    if (in.new_pos) {
+        std::vector<int32_t> np(in.n_new);
+        for (int j = 0; j < in.n_new; ++j) np[j] = (in.j_first + j) * kp;
+        ggml_backend_tensor_set(in.new_pos, np.data(), 0, np.size() * sizeof(int32_t));
+    }
+    if (in.sel) {
+        const int n_real = (p0 + T) / kp;
+        std::vector<float> pi((size_t) kp * in.n_pool);
+        for (int j = 0; j < in.n_pool; ++j)                  // (an unused pool: the last cell, which only the last
+            for (int q = 0; q < kp; ++q)                     // position may see, and it keeps it anyway)
+                pi[(size_t) j * kp + q] = (float) (j < n_real ? j * kp + q : n_kv - 1);
+        ggml_backend_tensor_set(in.pool_idxs, pi.data(), 0, pi.size() * sizeof(float));
+        const ggml_fp16_t zero = ggml_fp32_to_fp16(0.0f), ninf = ggml_fp32_to_fp16(-INFINITY);
+        std::vector<ggml_fp16_t> pm((size_t) in.n_pool * T, ninf);
+        std::vector<float> ti((size_t) kp * T);
+        for (int i = 0; i < T; ++i) {
+            const int p = p0 + i, own = p / kp;
+            for (int j = 0; j < own && j < in.n_pool; ++j) pm[(size_t) i * in.n_pool + j] = zero;
+            for (int q = 0; q < kp; ++q) ti[(size_t) i * kp + q] = (float) std::min(own * kp + q, p);
+        }
+        ggml_backend_tensor_set(in.pool_mask, pm.data(), 0, pm.size() * sizeof(ggml_fp16_t));
+        ggml_backend_tensor_set(in.tail_idxs, ti.data(), 0, ti.size() * sizeof(float));
+    }
+    if (!in.ds_eg.empty()) {
+        std::vector<std::vector<float>> rows;
+        std::vector<float> valid;
+        const double t0 = now_s();
+        hy4_engram_rows(e, toks, T, p0, rows, valid);
+        e.t_engram += now_s() - t0;
+        for (size_t j = 0; j < in.ds_eg.size(); ++j)
+            ggml_backend_tensor_set(in.ds_eg[j], rows[j].data(), 0, rows[j].size() * sizeof(float));
+        ggml_backend_tensor_set(in.hy_valid, valid.data(), 0, valid.size() * sizeof(float));
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ deepseek41
@@ -5843,6 +6270,7 @@ static void kpool_new(Engine & e, ggml_context * c, Inputs & in, int p0, int T) 
 
 static void kpool_set(Engine & e, const Inputs & in, int p0, int T, int n_kv) {
     Model & m = e.m;
+    if (!m.kpool) return;                                    // (hy_v4_flash: its own pools, hy4_set)
     const ggml_fp16_t zero = ggml_fp32_to_fp16(0.0f), ninf = ggml_fp32_to_fp16(-INFINITY);
     const int j_first = m.kpool ? p0 / m.kpool : 0;         // (this call's: a reused graph was built at another)
     if (in.new_pos) {                                        // a block's keys rotate to its first position
@@ -5925,7 +6353,7 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
     ggml_set_input(in.pos);
     in.mask = ggml_new_tensor_2d(c, GGML_TYPE_F16, n_kv, T);
     ggml_set_input(in.mask);
-    if ((m.flint && !m.mm3) || m.gemma4 || m.ds41) {          // (minimax-m3: no sliding window)
+    if ((m.flint && !m.mm3) || m.gemma4 || m.ds41 || m.hy4) {   // (minimax-m3: no sliding window)
         in.mask_swa = ggml_new_tensor_2d(c, GGML_TYPE_F16, std::min(n_kv, m.swa_rows), T);
         ggml_set_input(in.mask_swa);
         in.kv_idx_swa = ggml_new_tensor_1d(c, GGML_TYPE_I64, T);
@@ -5958,6 +6386,7 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
         x = ggml_add(c, ggml_mul(c, x, in.img_keep), in.img);
     }
     kpool_new(e, c, in, p0, T);
+    if (m.hy4) hy4_new(e, c, in, p0, T);
     if (m.ds41) {
         ds_new(e, c, in, p0, T);
         e.dswin.clear();
@@ -6111,6 +6540,50 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
         pre_prev = ggml_view_2d(c, pre_prev, m.hc, To, pre_prev->nb[1], (size_t) (T - To) * pre_prev->nb[1]);
         x = ggml_dsv4_hc_pre(c, res, pre_prev);              // [n_embd, To]
     }
+    if (m.hy4) {                                             // iHC streams, the Engram before a block's attention mix; each
+        ggml_tensor * res = ggml_repeat_4d(c, ggml_reshape_3d(c, x, m.n_embd, 1, T), m.n_embd, m.hc, T, 1);   // sublayer
+        for (int il = 0; il < m.n_layer; ++il) {             // pre- and post-normed (hy-v4-flash.cpp's graph)
+            Layer & L = m.layers[il];
+            if (L.eg >= 0)
+                res = hy4_engram(e, c, L, res, in.ds_eg[L.eg],
+                                 ggml_view_2d(c, in.hy_valid, m.eg_heads, T, in.hy_valid->nb[1],
+                                              (size_t) L.eg * T * in.hy_valid->nb[1]), T);
+            ggml_tensor * post = nullptr;
+            ggml_tensor * h = norm(c, hy4_hc_pre(e, c, res, L.hc_attn_fn, L.hc_attn_scale, L.hc_attn_base, &post),
+                                   L.attn_norm, m.rms_eps);
+            ggml_format_name(h, "attn_norm-%d", il);
+            e.cur_layer = il;
+            h = hy4_attn_layer(e, c, gf, L, h, in, p0, T, n_kv);
+            ggml_format_name(h, "attn_out-%d", il);
+            res = ggml_dsv4_hc_post(c, h, res, post, nullptr);
+            ggml_tensor * f = norm(c, hy4_hc_pre(e, c, res, L.hc_ffn_fn, L.hc_ffn_scale, L.hc_ffn_base, &post),
+                                   L.ffn_norm, m.rms_eps);
+            ggml_format_name(f, "ffn_norm-%d", il);
+            if (il < m.n_dense) {
+                f = ggml_mul_mat(c, L.ffn_down, glm_swiglu(c, ggml_mul_mat(c, L.ffn_gate, f), ggml_mul_mat(c, L.ffn_up, f), 0.0f));
+            } else {                                         // the next blocks' MoE inputs as guessed from these streams
+                auto pred_of = [&](int j) {
+                    const Layer & N = m.layers[j];
+                    ggml_tensor * pp;
+                    return norm(c, hy4_hc_pre(e, c, res, N.hc_ffn_fn, N.hc_ffn_scale, N.hc_ffn_base, &pp), N.ffn_norm, m.rms_eps);
+                };
+                ggml_tensor * pred = e.predict && il + 1 < m.n_layer ? pred_of(il + 1) : nullptr;
+                ggml_tensor * pred2 = pred && e.predict2 && il + 2 < m.n_layer ? pred_of(il + 2) : nullptr;
+                f = glm_moe_layer(e, c, gf, il, f, T, pred, pred2, L.latent_down ? ggml_mul_mat(c, L.latent_down, f) : nullptr);
+            }
+            f = norm(c, f, L.post_ffw, m.rms_eps);
+            ggml_format_name(f, "ffn_out-%d", il);
+            res = ggml_dsv4_hc_post(c, f, res, post, nullptr);
+            ggml_format_name(res, "l_out-%d", il);
+        }
+        const int64_t To = out && out->all ? T : 1;          // the head's mix over the wanted positions
+        res = ggml_view_3d(c, res, m.n_embd, m.hc, To, res->nb[1], res->nb[2], (size_t) (T - To) * res->nb[2]);
+        ggml_tensor * flat = ggml_rms_norm(c, ggml_reshape_2d(c, ggml_cont(c, res), m.hc * m.n_embd, To), m.rms_eps);
+        ggml_tensor * pre = ggml_sigmoid(c, ggml_add(c, ggml_mul(c, ggml_mul_mat(c, m.hc_head_fn, flat), m.hc_head_scale),
+                                                     m.hc_head_base));
+        pre = ggml_scale_bias(c, pre, 1.0f, m.hc_eps);
+        x = ggml_dsv4_hc_pre(c, ggml_cont(c, res), pre);    // [n_embd, To]
+    }
     if (m.ling) {                                            // pre-norm blocks: KDA or MLA, then the FFN, each with
         for (int il = 0; il < m.n_layer; ++il) {             // its residual (bailingmoe3.cpp)
             Layer & L = m.layers[il];
@@ -6194,7 +6667,7 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
         x = res;                                             // [n_embd, hc, T]
     }
     for (int il = 0; il < m.n_layer && m.gemma4; ++il) x = gemma_block(e, c, gf, il, x, in, p0, T, n_kv);
-    for (int il = 0; il < m.n_layer && !m.qwen4 && !m.nemo && !m.glm5 && !m.lfm && !m.gemma4 && !m.ling && !m.ds41 && !m.giga; ++il) {
+    for (int il = 0; il < m.n_layer && !m.qwen4 && !m.nemo && !m.glm5 && !m.lfm && !m.gemma4 && !m.ling && !m.ds41 && !m.giga && !m.hy4; ++il) {
         Layer & L = m.layers[il];
         ggml_tensor * h = norm(c, x, L.attn_norm, m.rms_eps);
         ggml_format_name(h, "attn_norm-%d", il);
@@ -6241,7 +6714,7 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
             acc = acc ? ggml_add(c, acc, v) : v;
         }
         x = norm(c, ggml_scale(c, acc, 1.0f / m.hc), m.out_norm, m.rms_eps);
-    } else if (m.ds41) {                                     // (the streams collapsed above: the wanted positions)
+    } else if (m.ds41 || m.hy4) {                            // (the streams collapsed above: the wanted positions)
         x = norm(c, x, m.out_norm, m.rms_eps);
     } else if (m.giga) {                                     // (the gated output norm)
         if (!(out && out->all)) x = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);
@@ -6449,7 +6922,7 @@ static GraphCache g_gc[16];
 
 static GraphCache * graph_cache(Engine & e, int T, int p0, int n_kv, const Out * out) {
     static const bool off = getenv("MOMOE_NO_GRAPH_REUSE") || getenv("MOMOE_TOP") || getenv("MOMOE_FORCE_CB");
-    if (off || !e.preloaded || e.pause || e.nostall || e.reserve_only || debug_on() || T > e.max_window + 1 ||
+    if (off || e.m.hy4 || !e.preloaded || e.pause || e.nostall || e.reserve_only || debug_on() || T > e.max_window + 1 ||
         !reuse_backend_ok(e)) return nullptr;
     Inputs sh{};
     kpool_shape(e, sh, p0, T);
@@ -6674,6 +7147,12 @@ static int forward_once(Engine & e, const int32_t * toks, int T, int p0, Out * o
         }
         ggml_backend_tensor_set(in.msa_mask, mk.data(), 0, mk.size() * sizeof(float));
         ggml_backend_tensor_set(in.msa_bias, bias.data(), 0, bias.size() * sizeof(float));
+    }
+    if (m.hy4) {
+        if ((int) e.tok_at.size() < p0) die("the Engram token history has a gap");
+        hy4_set(e, in, toks, p0, T, n_kv);
+        e.tok_at.resize(p0);
+        e.tok_at.insert(e.tok_at.end(), toks, toks + T);
     }
     if (m.ds41) {
         if ((int) e.tok_at.size() < p0) die("the Engram token history has a gap");
@@ -7121,6 +7600,7 @@ static std::vector<ggml_tensor *> state_tensors(Engine & e) {
         if (L.ssm_state) r.push_back(L.ssm_state);
         if (L.conv_state) r.push_back(L.conv_state);
         if (L.ple_state) r.push_back(L.ple_state);
+        if (L.swa && L.lat_cache) r.push_back(L.lat_cache);   // hy_v4_flash's window blocks' rings, as flint's
         if (L.swa && L.k_cache) {                            // flint's ring: the state at a position, kept whole
             r.push_back(L.k_cache);
             if (L.v_cache) r.push_back(L.v_cache);           // (deepseek41: the key is the value)
@@ -7540,8 +8020,8 @@ static std::vector<PosTensor> position_tensors(Engine & e) {
         if (!L.swa) add(L.k_cache, 2, 1);                    // (flint's ring: state_tensors)
         if (!L.swa) add(L.v_cache, 2, 1);
         add(L.idx_raw, 1, 1);
-        add(L.idx_pool, 1, e.m.kpool);
-        add(L.lat_cache, 1, 1);                              // glm5-next's MLA latents
+        add(L.idx_pool, 1, e.m.kpool ? e.m.kpool : e.m.hy_kp);   // (hy_v4_flash: its own pools)
+        if (!L.swa) add(L.lat_cache, 1, 1);                  // glm5-next's MLA latents (hy_v4_flash's rings: state_tensors)
         add(L.comp_cache, 1, L.ratio);                       // deepseek41's compressed rows (one per ratio positions)
     }
     add(e.m.mtp.k_cache, 2, 1);
@@ -8556,6 +9036,7 @@ int main(int argc, char ** argv) {
     printf("tokens:");
     for (auto t : out) printf(" %d", t);
     printf("\n");
+    if (e.m.hy4 && !e.m.eg_fd.empty()) fprintf(stderr, "momoe-metal: the Engram's rows read in %.2f s in all\n", e.t_engram);
     fprintf(stderr, "momoe-metal: prompt %zu tokens in %.2f s (%.1f tok/s): %llu expert misses, %.0f MiB read in %.2f s\n",
             prompt.size(), t_prompt, prompt.size() / t_prompt, (unsigned long long) (pm + ps), pb / 1048576.0, pr);
     if (e.pool.stage_from_pool)

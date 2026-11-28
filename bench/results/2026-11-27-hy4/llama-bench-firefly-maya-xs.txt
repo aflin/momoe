@@ -1,0 +1,12 @@
+| hy_v4_flash ?B IQ2_XXS - 2.0625 bpw | 100.71 GiB |   218.94 B | CUDA       |  99 |         99 |   1 |           pp512 |        165.28 ± 0.59 |
+| hy_v4_flash ?B IQ2_XXS - 2.0625 bpw | 100.71 GiB |   218.94 B | CUDA       |  99 |         99 |   1 |          pp4096 |        164.46 ± 0.64 |
+| hy_v4_flash ?B IQ2_XXS - 2.0625 bpw | 100.71 GiB |   218.94 B | CUDA       |  99 |         99 |   1 |           tg128 |         16.92 ± 0.02 |
+CUDA error: the resource allocation failed
+/usr3/local/src/llama.cpp-hy4pre/ggml/src/ggml-cuda/ggml-cuda.cu:116: CUDA error
+#3  0x00007f50e00d0043 in ggml_cuda_error(char const*, char const*, char const*, int, char const*) () from /usr3/local/src/llama.cpp-hy4pre/build/bin/libggml-cuda.so.1
+| hy_v4_flash ?B IQ2_XXS - 2.0625 bpw | 100.71 GiB |   218.94 B | CUDA       |  99 |         40 |   1 |           pp512 |        179.26 ± 0.67 |
+| hy_v4_flash ?B IQ2_XXS - 2.0625 bpw | 100.71 GiB |   218.94 B | CUDA       |  99 |         40 |   1 |          pp4096 |        177.70 ± 0.87 |
+| hy_v4_flash ?B IQ2_XXS - 2.0625 bpw | 100.71 GiB |   218.94 B | CUDA       |  99 |         40 |   1 |           tg128 |         14.34 ± 0.79 |
+| hy_v4_flash ?B IQ2_XXS - 2.0625 bpw | 100.71 GiB |   218.94 B | CUDA       |  99 |         38 |   1 |           pp512 |        189.69 ± 1.92 |
+| hy_v4_flash ?B IQ2_XXS - 2.0625 bpw | 100.71 GiB |   218.94 B | CUDA       |  99 |         38 |   1 |          pp4096 |        188.64 ± 0.67 |
+| hy_v4_flash ?B IQ2_XXS - 2.0625 bpw | 100.71 GiB |   218.94 B | CUDA       |  99 |         38 |   1 |           tg128 |         18.03 ± 0.50 |

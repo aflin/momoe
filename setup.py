@@ -84,6 +84,7 @@ HF_REVISIONS = {
     "AesSedai/MiMo-V2.6-Flash-MOPD-GGUF": "b6e95d58c343b59b48a1dcbe98815d19abcae001",                  # 2026-09-29
     "unsloth/MiniMax-M3.1-Flash-GGUF": "b17b7f5459c0b8f127ea12ee774409b282521d6a",                     # 2026-11-03
     "ai-sage/GigaChat4-37B-A4B-GGUF": "67a25353c47fd2900865916af388a0cc6ff94699",                      # 2026-11-20
+    "peasantsmith/Hy4-Flash-Maya-GGUF": "61b46da72d98a5227bfb5fd41505d4ca337af1d3",                    # Project Maya's
     "bartowski/Qwen_Qwen3.6-35B-A3B-GGUF": "5c2410d71524f4f72b023ce8daf7a80528226d5f",   # its mmproj (images)
     "Myric/KAT-Coder-V2.5-Dev-MTP-APEX-GGUF": "e4ae9970325413d582ba2c294122fc5567ec1dd7",
     "unsloth/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-GGUF": "34841e360524d421c564cc3ed247aa04a865473b",   # 2026-10-16
@@ -684,6 +685,20 @@ GIGACHAT4_FILES = {
     "Q8_0": [("GigaChat4-37B-A4B-Q8_0/GigaChat4-37B-A4B-Q8_0.gguf", 40737835200,
               "7ad7fcf484bc02059e553128a99a0233d3a2dd16c93046c7307dd267dc8a1eac")],
 }
+# Hy4-flash (Tencent, 220B: 155.5B of trunk with 512 experts a block, 16 used, + 63.5B of Engram tables; Project
+# Maya's GGUFs): iHC, gated MLA with sinks (sliding-window and sparse blocks, a pooled indexer), latent experts, the
+# Engram.  Each size is its model file and the same FP8 Engram table (the second file), read from the SSD as needed.
+# Momoe's ggml engine runs it as hy_v4_flash (src/metal: hy4)
+HY4_TABLE = ("-00002-of-00002.gguf", 63360616160, "5819578b52eb1cda0945a716e0575331406d976b6eebc74db8544b3d478ad244")
+HY4_FILES = {
+    q: [(f"{q}/Hy4-Flash-{q}-{t}-00001-of-00002.gguf", n, h),
+        (f"{q}/Hy4-Flash-{q}-{t}" + HY4_TABLE[0], HY4_TABLE[1], HY4_TABLE[2])]
+    for q, t, n, h in (
+        ("Maya-XS", "IQ2_XXS", 44786173984, "18fcc5224d5f882ed3f6e6619b508b9eeec87e88cb714557091bf6baf64e7d4d"),
+        ("Maya-S", "IQ2_S", 52970756096, "80843b8df8e6ce4c1f4d768b42b717a6862ef1d91c06ae9083411b537d6b816e"),
+        ("Maya-M", "IQ3_XXS", 68391812128, "9ef12ab340a06b631069f99b9faccc9e99b686cf9d98b74bb872c4923e4732af"),
+        ("Maya-L", "IQ4_XS", 89512229920, "5f47ce10c0cb6186ec34036cd5eae47b662b780933abca9f1db0db2770799c17"))
+}
 # Flint (Recursive, 40B-A2.5B, for coding agents; Unsloth's GGUFs): GQA attention with sinks (35 sliding-window blocks,
 # 14 full), 256 experts + a shared one.  Momoe's ggml engine runs it as an lfm2moe variant (src/metal: flint)
 FLINT_FILES = {
@@ -848,6 +863,20 @@ GGML_FAMILIES = {
                   "chunk": 4096,
                   "license": "Noncommercial License for individuals 1.0 (no commercial use, and no use by any "
                              "organization): https://huggingface.co/ai-sage/GigaChat4-37B-A4B-GGUF/blob/main/LICENSE.txt"},
+    "hy4flash": {"title": "Hy4-flash 220B", "by": "Tencent; Project Maya's GGUFs", "arch": "hy_v4_flash",
+                 "about": "sliding-window + sparse MLA, 512 experts (16 used), the Engram n-gram tables; thinks or "
+                          "not per request; a 45-90 GB model file + a 63 GB table read from the SSD",
+                 "hf": hf("peasantsmith/Hy4-Flash-Maya-GGUF"), "tag": "hy4flash-", "name": "hy4-flash",
+                 "parts": HY4_FILES,
+                 # ram_gb: Maya's card's total memory (RAM + VRAM) for each size, the table not counted
+                 "models": {"Maya-XS": {"about": "2-bit, measured on a 12 GB card with 62 GB of RAM", "ram_gb": 56},
+                            "Maya-S": {"about": "2-3 bit (not measured)", "ram_gb": 68},
+                            "Maya-M": {"about": "3-bit (not measured)", "ram_gb": 80},
+                            "Maya-L": {"about": "4-bit (not measured)", "ram_gb": 104}},
+                 "default": "Maya-XS",
+                 "context": 32768, "min_vram_gb": 11,               # measured on a 12 GB card (6 GiB of dense weights)
+                 "chunk": 4096,
+                 "license": "Tencent Hy License 1.0: https://huggingface.co/tencent/Hy4-flash/blob/main/LICENSE"},
     "minimax31": {"title": "MiniMax M3.1 Flash 428B-A23B", "by": "MiniMax; Unsloth's GGUFs",
                   "about": "sparse attention over 128-token blocks, 128 experts + a shared one, 23B active, a model that "
                            "thinks; a 135 GB download, ~140 GB of memory to hold it",
@@ -6121,6 +6150,7 @@ SAMPLING_GEMMA4 = {"temperature": 1.0, "top_p": 0.95, "top_k": 64}      # Gemma 
 SAMPLING_LING3 = {"temperature": 0.6, "top_p": 0.95, "top_k": 20}       # Ling-3.0-flash: its card's (Sante's too)
 SAMPLING_MIMO25 = {"temperature": 1.0, "top_p": 0.95}                    # MiMo-V2.5: its card's (and the file's)
 SAMPLING_MINIMAX31 = {"temperature": 1.0, "top_p": 0.95}                 # MiniMax M3.1 Flash: its card's
+SAMPLING_HY4 = {"temperature": 0.9, "top_p": 1.0}                         # Hy4-flash: Tencent's (Maya's card, the file's)
 SAMPLING_LFM25 = {"temperature": 0.1, "top_k": 50}                       # LFM2.5: the card's (and its repetition
                                                                           # penalty 1.05, which momoe-cuda does not apply)
 SAMPLING_LFM25_8B = {"temperature": 0.2, "top_k": 64}                    # LFM2.5-8B-A1B: its card's (top_k 80 there: the
@@ -6147,6 +6177,8 @@ def recommended_sampling(model_name) -> dict | None:
         return dict(SAMPLING_MIMO25)
     if name.startswith("minimax-m3"):
         return dict(SAMPLING_MINIMAX31)
+    if name.startswith("hy4-flash"):
+        return dict(SAMPLING_HY4)
     if name.startswith("lfm2.5-8b-"):
         return dict(SAMPLING_LFM25_8B)
     if name.startswith("lfm2.5-"):
@@ -7398,7 +7430,7 @@ def momoe_title(family: str) -> str:
 # the families momoe_setup offers, in its menu's order (NVFP4's packs are Strata's own format: its engine only)
 MOMOE_MENU = ("ornith", "qwen36", "qwen36-bartowski", "kat-coder", "qwen", "swift", "coder", "unsloth", "bolt",
               "ornith122", "glm53", "ling3", "ling3sante", "minimax31", "mimo26", "mimo25", "flint", "lightning", "gemma4",
-              "gigachat4", "lfm25", "lfm25-8b",
+              "gigachat4", "hy4flash", "lfm25", "lfm25-8b",
               "deepseek41")
 
 
@@ -9261,11 +9293,11 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
 # huggingface.co only (never to the storage hosts its downloads are sent on to) and is never written into a config.
 BYO = "byo"                                            # the family key the made family gets (one per setup run)
 BYO_ARCHS = ("qwen4exp", "qwen35moe", "nemotron_h_moe", "glm5-next", "lfm2moe", "flint", "gemma4", "bailingmoe3",
-             "mimo2", "minimax-m3", "gigachat4")       # the engines' architectures (momoe_metal.cpp) less deepseek41
+             "mimo2", "minimax-m3", "gigachat4", "hy_v4_flash")   # the engines' architectures (momoe_metal.cpp) less deepseek41
 BYO_BASE = {"qwen4exp": "unsloth", "qwen35moe": "qwen36",   # Strata's engine (FAMILIES)
             "nemotron_h_moe": "lightning", "glm5-next": "glm53", "lfm2moe": "lfm25", "flint": "flint", "gemma4": "gemma4",
             "bailingmoe3": "ling3", "mimo2": "mimo26", "minimax-m3": "minimax31",
-            "gigachat4": "gigachat4"}                       # Momoe's ggml engine (GGML_FAMILIES)
+            "gigachat4": "gigachat4", "hy_v4_flash": "hy4flash"}   # Momoe's ggml engine (GGML_FAMILIES)
 # The expert formats Strata's engine has GPU kernels for (ggml type numbers), as src/kernels/cuda/iq_kernels.cu lists
 # them (STRATA_GU_FMTS, STRATA_D_FMTS; tools/test_setup_byo.py checks the two lists still match): gate/up, down
 BYO_GU_TYPES = {16, 17, 18, 21, 22, 23, 29, 42, 12, 13, 14, 6, 2, 3, 8, 11, 10, 20, 39, 30, 40, 144, 145, 147, 148, 149}

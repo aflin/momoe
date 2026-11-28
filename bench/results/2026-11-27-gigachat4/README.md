@@ -63,3 +63,33 @@ on the code prompt.
   thinking block.
 - A code answer, medium effort, 600 tokens: 49.5 tok/s.
 - The agent session's turns reused all but 5 tokens of what the conversation had read before.
+
+## On mo, the DGX Spark (GB10, sm_121, 121 GB shared memory)
+
+Setup's install from main 47b66e62 (every expert in memory: 19.75 GiB). Every engine run through run-safe.sh; the
+lowest available memory in any run was 93 GB.
+
+Against llama.cpp's PR built on mo (0541e50, every layer on the GPU), the same prompts, MoMoE in 512-token chunks:
+
+| Prompt | KL mean / p99 | Same top token |
+| --- | --- | ---: |
+| code | 0.0016 / 0.0677 | 100% |
+| medical | 0.0028 / 0.0440 | 99.5% |
+| a document (1,555 tokens) | 0.0036 / 0.0542 | 99.0% |
+| a longer document (9,901 tokens) | 0.0032 / 0.0762 | 100% |
+
+Against firefly's llama.cpp references instead (the experts partly on firefly's CPU there) the long prompts read 0.0090
+and 0.0146: the two machines' arithmetic, not MoMoE's (mo's MoMoE against mo's llama.cpp above).
+
+The server's benchmark (`server-spark/`), setup's config:
+
+| | MoMoE | llama.cpp's PR (its server, the reference runs) |
+| --- | ---: | ---: |
+| short chat, writing (tok/s) | 68.2 | 55.5-58.3 |
+| agent session, writing | 63.9 | |
+| 4K prompt, reading | 2,032 | |
+| 16K prompt, reading | 1,761 | 1,638 (9,901 tokens) |
+| agent session, first token | 1.93 s | |
+
+Answers, tool calls (whole, streamed, after the result, Anthropic) and 4 of 4 arithmetic right; a code answer, medium
+effort, 600 tokens: 67.4 tok/s.
