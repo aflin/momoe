@@ -8961,12 +8961,12 @@ INKLING_FAMILIES = {
         # RTX 4070 Ti (12 GB): writing at a 512-token prompt (--bench), and the KL against UD-Q8_K_XL on 1,000 tokens of
         # mixed text and code (--kld-eval): 0.0060 Q4_K_XL, 0.0066 IQ4_XS, 0.040 IQ3_XXS, 0.094 Q2_K_XL
         "models": {
-            "UD-Q8_K_XL": {"about": "8-bit, 22.9 GB: the closest to the original; 35 tok/s on a 12 GB card", "ram_gb": 48},
-            "UD-Q4_K_XL": {"about": "4-bit, 17.6 GB: as close as UD-IQ4_XS, a little slower (49 tok/s)", "ram_gb": 32},
-            "UD-IQ4_XS": {"about": "4-bit, 15.7 GB: nearly the 8-bit file's answers (96% the same next word), 52 tok/s",
+            "UD-Q8_K_XL": {"about": "8-bit, 22.9 GB: the closest to the original; 32 tok/s on a 12 GB card", "ram_gb": 48},
+            "UD-Q4_K_XL": {"about": "4-bit, 17.6 GB: as close as UD-IQ4_XS, a little slower (44 tok/s)", "ram_gb": 32},
+            "UD-IQ4_XS": {"about": "4-bit, 15.7 GB: nearly the 8-bit file's answers (96% the same next word), 47 tok/s",
                           "ram_gb": 24},
-            "UD-IQ3_XXS": {"about": "3-bit, 11.7 GB: faster on a 12 GB card (74 tok/s), noticeably less exact (91%)", "ram_gb": 16},
-            "UD-Q2_K_XL": {"about": "2-bit, 9.1 GB: the fastest (81 tok/s), the least exact (87%)", "ram_gb": 12},
+            "UD-IQ3_XXS": {"about": "3-bit, 11.7 GB: faster on a 12 GB card (71 tok/s), noticeably less exact (91%)", "ram_gb": 16},
+            "UD-Q2_K_XL": {"about": "2-bit, 9.1 GB: the fastest (80 tok/s), the least exact (87%)", "ram_gb": 12},
         },
         "default": "UD-IQ4_XS",
     },
@@ -9059,7 +9059,7 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
     if hip:
         fail(f"{fam['title']} runs on NVIDIA cards in Momoe for now (its AMD build is not tested here)",
              "use an NVIDIA card, or another model")
-    say()
+    step(2, "your choices")
     say(f"  {fam['title']} - {fam['by']}: {fam['about']}")
     say(f"  Its license: {fam['license']}")
     names = list(fam["models"])
@@ -9150,10 +9150,7 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
            "model_name": f"{fam['name']}-{model.lower()}", "arch": fam["arch"], "drafting": "off",
            "log": str(ROOT / "logs" / (cfg_path.stem + ".log")), "lib_dirs": lib_dirs, "port": port, "setup_tag": tag,
            "gpu": [c["index"] for c in cards] if len(cards) > 1 else cards[0]["index"],
-           # strata-inkling 0.1.70 without a drafter gives the room it held for one to the K/V in VRAM, and then reads a long
-           # prompt far slower: on an RTX 4070 Ti, a 16K-token prompt 139.6 tok/s against 551 (writing 23.7 against 18.9).
-           # STRATA_INK_DRAFTER=dspark keeps 0.1.69's plan (the room held, drafting still off: --draft off)
-           "env": {"STRATA_INK_DRAFTER": "dspark"}}
+           "gpus_asked": True}                          # chosen at setup: not asked again at start (as the Flash-Next path)
     if par and par > 1:
         # opt-in: requests decode together in the engine's slots.  On an RTX 4070 Ti four slots gave 65.1 tok/s in all
         # against 38.0 one after another, each request taking about twice as long: one at a time is the default

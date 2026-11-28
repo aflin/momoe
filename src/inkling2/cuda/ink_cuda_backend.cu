@@ -737,6 +737,14 @@ public:
             }
         }
         strata::ink::ink_alloc_throws() = false;
+        // MoMoE: the prompt attention's buffers now, into the room the K/V plan kept (pf_attn_reserve): made later, with the
+        // first long chunk, they found the memory taken and the prompt was read by the one-token kernel (far slower past ~8K)
+        if (!model_.ls_active) {
+            runner_->pf_load_now = true;
+            const bool pf_ok = runner_->ensure_pf_attn(strata::ink::InkCudaRunner::kInkPfKvTile);
+            runner_->pf_load_now = false;
+            if (!pf_ok) std::fprintf(stderr, "[InkCUDA] the prompt attention's buffers did not fit at load: long prompts are read by the slower one-token kernel\n");
+        }
         std::fprintf(stderr, "[InkCUDA] memory: %.0f MiB free after load, runner+KV took %.0f MiB (max_batch=%d), DSpark took %.0f MiB, %.0f MiB free now\n",
                      led_loaded, led_loaded - led_runner, runner_->max_batch, led_runner - free_mib(), free_mib());
 

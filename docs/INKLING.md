@@ -2,8 +2,8 @@
 
 Thinking Machines' Inkling-2-Mini (Apache-2.0): 26B weights, 3.4B active for each token, and some of its layers run
 three times. MoMoE runs it on a PC with an NVIDIA card through upstream Strata's own engine for it, `strata-inkling`
-0.1.70 (`src/inkling2`, copied from Strata 0.2.23 at 4560d0379, with one change of MoMoE's: see Images), with
-Unsloth's GGUF files.
+0.1.70 (`src/inkling2`, copied from Strata 0.2.23 at 4560d0379, with two changes of MoMoE's: see Long prompts and
+Images), with Unsloth's GGUF files.
 
 ```sh
 ./momoe setup --family inkling2                 # asks the version and whether you want images
@@ -19,40 +19,41 @@ Unsloth's GGUF files.
 - Compiles `strata-inkling` for your cards into `engine-inkling/` (about 5 minutes, once; again with `./update.sh` when
   its sources change).
 - Writes the tokenizer from the model file (the engine's `--export-tokenizer`) and the config: `"arch":
-  "inkling2_loop"`, a 32K context, drafting off, and `"env": {"STRATA_INK_DRAFTER": "dspark"}` (see Long prompts).
+  "inkling2_loop"`, a 32K context, drafting off.
 
 ## The versions
 
 On firefly: RTX 4070 Ti (12 GB), Ryzen 9 5950X, 62 GB of RAM. Writing and prompt reading from the engine's `--bench`
-(a 512 / 4,096-token prompt); closeness from `--kld-eval` against UD-Q8_K_XL on 1,000 tokens of docs, Python and C++.
+at a 512 / 4,096 / 16,384-token prompt, one card, drafting off (runs on different hours of the same day differed by up
+to 5%); closeness from `--kld-eval` against UD-Q8_K_XL on 1,000 tokens of docs, Python and C++.
 
 | Version | File | Experts on the card | Writing (tok/s) | Prompt (tok/s) | KL vs Q8 | Same next word |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| UD-Q2_K_XL | 9.1 GB | 2,678 of 3,072 | 81.1 / 74.7 | 1,017 / 982 | 0.0936 | 87.2% |
-| UD-IQ3_XXS | 11.7 GB | 2,047 | 74.2 / 64.3 | 643 / 626 | 0.0396 | 91.0% |
-| UD-IQ4_XS | 15.7 GB | 1,399 | 51.9 / 44.7 | 584 / 579 | 0.0066 | 96.3% |
-| UD-Q4_K_XL | 17.6 GB | 1,448 | 49.3 / 44.5 | 534 / 519 | 0.0060 | 96.5% |
-| UD-Q8_K_XL | 22.9 GB | 1,282 | 35.0 / 32.6 | 370 / 360 | 0 | 100% |
+| UD-Q2_K_XL | 9.1 GB | 2,678 of 3,072 | 79.5 / 71.2 / 27.0 | 1,005 / 980 / 912 | 0.0936 | 87.2% |
+| UD-IQ3_XXS | 11.7 GB | 2,047 | 71.2 / 59.2 / 24.9 | 636 / 626 / 597 | 0.0396 | 91.0% |
+| UD-IQ4_XS | 15.7 GB | 1,399 | 47.0 / 42.6 / 20.7 | 590 / 579 / 555 | 0.0066 | 96.3% |
+| UD-Q4_K_XL | 17.6 GB | 1,448 | 44.4 / 39.0 / 19.2 | 566 / 557 / 536 | 0.0060 | 96.5% |
+| UD-Q8_K_XL | 22.9 GB | 1,282 | 32.4 / 26.3 / 15.6 | 385 / 381 / 369 | 0 | 100% |
+
+Writing slows with a long conversation because most of its K/V cache is in RAM on a 12 GB card (UD-IQ4_XS: 5,376 of
+32,768 tokens in VRAM); two cards hold more (see Two cards).
 
 All five answered the server checks right: facts, tool calls (whole and streamed, the answer after the tool's result,
 the Anthropic API), a picture, and 4 of 4 arithmetic questions.
 
 Through the server (UD-IQ4_XS): 44.7-46.5 tok/s writing a code answer; a 4,359-token prompt in 9.4 s, and the next turn
-of that conversation reads only its 15 new tokens.
+of that conversation reads only its 15 new tokens. A Claude Code session (`./momoe run claude`, a 128K context) fixed two
+bugs in a small Python project and added a method with its test in 10 turns (108 s): its first 15,567-token prompt read
+in 28 s, every later turn only its new tokens, writing at 17-19 tok/s with 16-18K tokens of context.
 
 ## Long prompts
 
-0.1.70, with no drafter, gives the VRAM it held for one to the K/V cache. Writing gets faster, but a prompt longer
-than about 8K tokens is read far slower (UD-IQ4_XS, `--bench`):
-
-| | K/V in VRAM | 7K prompt | 16K prompt | Writing at 16K |
-| --- | ---: | ---: | ---: | ---: |
-| 0.1.70 as shipped | 7,936 tokens | 519.8 tok/s | 139.6 tok/s | 23.7 tok/s |
-| with `STRATA_INK_DRAFTER=dspark` | 3,584 tokens | - | 551.0 tok/s | 18.9 tok/s |
-| 0.1.69 | 3,584 tokens | 567.6 tok/s | 558.6 tok/s | 18.9 tok/s |
-
-Setup writes `STRATA_INK_DRAFTER=dspark` into the config, which keeps 0.1.69's memory plan (drafting stays off: the
-engine gets `--draft off`). Remove it from the config's `env` for the faster writing if your prompts stay short.
+The engine reads a prompt's attention with buffers it made on the first long chunk, and only when about 300 MiB were
+still free beside them. On a 12 GB card its memory plan had given that room to the K/V cache, so it read every prompt
+with its one-token kernel instead, whose cost grows with the context: UD-Q8_K_XL read a 16K-token prompt at 89 tok/s, and
+plain 0.1.70 UD-IQ4_XS at 140. MoMoE's change: the plan keeps the buffers' room and the engine makes them at the end of
+the load. Now (`--bench`, RTX 4070 Ti): UD-Q8_K_XL 369 tok/s at 16K, UD-IQ4_XS 555, with 5,376 K/V tokens in VRAM
+(writing at 16K 20.7 tok/s, where 0.1.69's plan wrote 18.9).
 
 ## Thinking
 
@@ -65,7 +66,9 @@ answer. A request's own `reasoning_budget_tokens` wins.
 ## Drafting
 
 Off. The older draft head (DSpark, `mtp.safetensors`) was slower on the RTX 4070 Ti with 0.1.69: 37.7, 43.9 and 35.5
-tok/s against 45.0, 49.3 and 44.7 without it. 0.1.70's drafter (DFlash 2) is not measured in MoMoE.
+tok/s against 45.0, 49.3 and 44.7 without it. 0.1.70's drafter, DFlash 2 (incoai's original `model.safetensors` as
+`dflash2.safetensors` beside the model, 432 MiB of VRAM), gave 46.7 tok/s against 46.6 without it over five kinds of
+answer, each asked twice (UD-IQ4_XS, the server): no gain on this card. `"drafting": "dspark"` in the config turns it on.
 
 ## Images
 
@@ -106,12 +109,12 @@ The engine's `--bench`, prompt reading and writing in tok/s at a 512 / 4,096 / 1
 
 | | Experts on the cards | Prompt | Writing |
 | --- | ---: | ---: | ---: |
-| UD-IQ4_XS, one card | 1,399 | 590 / 579 / 551 | 47.6 / 40.9 / 18.9 |
-| UD-IQ4_XS, layer split | all 3,072 | 652 / 615 / 585 | 44.7 / 43.2 / 40.4 |
-| UD-IQ4_XS, main + helper | all 3,072 | 988 / 923 / 856 | 50.8 / 49.3 / 37.8 |
-| UD-Q8_K_XL, one card | 1,282 | 367 / 361 / 89 | 31.4 / 28.1 / 17.4 |
-| UD-Q8_K_XL, layer split | 2,319 | 277 / 145 / 55 | 40.2 / 29.5 / 15.6 |
-| UD-Q8_K_XL, main + helper | 2,819 | 599 / 561 / 109 | 38.7 / 37.2 / 19.4 |
+| UD-IQ4_XS, one card | 1,399 | 590 / 579 / 555 | 47.0 / 42.6 / 20.7 |
+| UD-IQ4_XS, layer split (before the Long prompts fix) | all 3,072 | 652 / 615 / 585 | 44.7 / 43.2 / 40.4 |
+| UD-IQ4_XS, main + helper | all 3,072 | 984 / 910 / 859 | 50.9 / 49.2 / 47.0 |
+| UD-Q8_K_XL, one card | 1,282 | 385 / 381 / 369 | 32.4 / 26.3 / 15.6 |
+| UD-Q8_K_XL, layer split (before the fix) | 2,319 | 277 / 145 / 55 | 40.2 / 29.5 / 15.6 |
+| UD-Q8_K_XL, main + helper | 2,819 | 630 / 594 / 554 | 38.9 / 36.3 / 17.3 |
 
 Through the server, main + helper: UD-IQ4_XS writes a code answer at 50.1 tok/s (one card 46.0) and reads a
 4,359-token prompt in 5.2 s (one card 9.4); UD-Q8_K_XL 38.1 tok/s and 8.4 s (one card 30.4 and about 12). Answers,
@@ -125,10 +128,6 @@ budget's wrap-up) keeps that checkpoint: the server sends the engine `ckpt=0` fo
 4,355-token conversation, one card, layer split and main + helper, UD-IQ4_XS and UD-Q8_K_XL: the same prompt again, the
 next turn as written and the next turn with the thinking dropped each reused all but the new tokens (before `ckpt=0`, a
 reply that reached its budget left the turn after it with nothing reused).
-
-A prompt of 16K tokens is read slowly with UD-Q8_K_XL in every placement, as with UD-IQ4_XS on one card without
-`STRATA_INK_DRAFTER=dspark`: the engine reads a long prompt slowly when its K/V in VRAM is mid-sized (5,632 tokens for
-UD-Q8_K_XL on one card, in 0.1.69 as in 0.1.70: 88.9 / 88.5 tok/s). Reported upstream.
 
 ## Not yet
 
