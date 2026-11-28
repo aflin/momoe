@@ -58,10 +58,13 @@ expert is in memory on both.
 | DGX Spark, UD-Q8_K_XL | 669 / 801 / 813 | 44.0 / 42.2 / 37.3 | |
 | Mac Studio M1 Ultra 64 GB, UD-IQ4_XS | 631 / 539 / 431 | 39.4 / 39.1 / 35.4 | 41.6 tok/s; 4,359-token prompt 8.0 s |
 | Mac Studio M1 Ultra 64 GB, UD-Q8_K_XL | 479 / 545 / 433 | 38.0 / 38.8 / 35.1 | |
+| MacBook Air M4 32 GB, UD-IQ4_XS | 82 / 123 / 76 | 14.4 / 13.8 / 12.2 | 14.8 tok/s; 4,359-token prompt 45.9 s |
 
-On both the engine reads pictures on the GPU: a 640x400 picture answered in 3.8 s. Four requests at once: 90.0 tok/s in
+On these the engine reads pictures on the GPU: a 640x400 picture answered in 3.8 s (10.8 s on the M4 Air). Four requests at once: 90.0 tok/s in
 all on the Spark (47.5 one after another), 71.0 on the M1 Ultra (39.4). On the Mac UD-Q8_K_XL is nearly as fast as
-UD-IQ4_XS and closer to the original (22.8 against 17.8 GiB of Metal memory).
+UD-IQ4_XS and closer to the original (22.8 against 17.8 GiB of Metal memory). On the M4 Air (a 10-core GPU) everything
+works but slowly; a 128K context fits (20.8 GiB of Metal memory, 14.2 tok/s), 256K does not (about 27 GiB, over its
+25 GiB GPU working set).
 
 ## Long prompts
 
