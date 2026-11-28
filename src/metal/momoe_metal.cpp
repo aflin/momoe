@@ -5536,13 +5536,20 @@ static ggml_tensor * hy4_attn_layer(Engine & e, ggml_context * c, ggml_cgraph * 
         ggml_tensor * ik = norm(c, ggml_mul_mat(c, L.idx_k, x), L.idx_k_norm, m.rms_eps);   // [D, T]
         ggml_tensor * vg = ggml_concat(c, ggml_mul_mat(c, L.idx_val, ik), ggml_mul_mat(c, L.idx_gate, ik), 0);   // [2D, T]
         const size_t rr = L.idx_raw->nb[1];
-        ggml_build_forward_expand(gf, ggml_cpy(c, vg, ggml_view_2d(c, L.idx_raw, 2 * D, T, rr, rr * p0)));
+        if (in.kv_idx) cache_rows(c, gf, L.idx_raw, vg, 2 * D, T, in);
+        else ggml_build_forward_expand(gf, ggml_cpy(c, vg, ggml_view_2d(c, L.idx_raw, 2 * D, T, rr, rr * p0)));
         if (in.n_new > 0) {                                  // the pools this batch completes
-            ggml_tensor * pv = ggml_view_3d(c, L.idx_raw, D, kp, in.n_new, rr, rr * kp, rr * kp * in.j_first);
-            ggml_tensor * pg = ggml_view_3d(c, L.idx_raw, D, kp, in.n_new, rr, rr * kp,
-                                            rr * kp * in.j_first + ggml_row_size(L.idx_raw->type, D));
-            pv = ggml_cast(c, pv, GGML_TYPE_F32);
-            pg = ggml_cast(c, pg, GGML_TYPE_F32);
+            ggml_tensor * pv, * pg;
+            if (in.pool_src) {                               // (a reused graph: their members' rows as an input)
+                ggml_tensor * rows = ggml_get_rows(c, L.idx_raw, in.pool_src);              // [2D, kp n_new]
+                rows = ggml_reshape_3d(c, ggml_cast(c, rows, GGML_TYPE_F32), 2 * D, kp, in.n_new);
+                pv = ggml_view_3d(c, rows, D, kp, in.n_new, rows->nb[1], rows->nb[2], 0);
+                pg = ggml_view_3d(c, rows, D, kp, in.n_new, rows->nb[1], rows->nb[2], ggml_row_size(rows->type, D));
+            } else {
+                pv = ggml_cast(c, ggml_view_3d(c, L.idx_raw, D, kp, in.n_new, rr, rr * kp, rr * kp * in.j_first), GGML_TYPE_F32);
+                pg = ggml_cast(c, ggml_view_3d(c, L.idx_raw, D, kp, in.n_new, rr, rr * kp,
+                                               rr * kp * in.j_first + ggml_row_size(L.idx_raw->type, D)), GGML_TYPE_F32);
+            }
             ggml_tensor * lg = ggml_cont(c, ggml_permute(c, ggml_add(c, pg, L.idx_ape), 1, 0, 2, 3));   // [kp, D, n_new]
             ggml_tensor * pr = ggml_reshape_3d(c, ggml_soft_max(c, ggml_reshape_2d(c, lg, kp, D * in.n_new)), kp, D, in.n_new);
             pv = ggml_cont(c, ggml_permute(c, pv, 1, 0, 2, 3));
@@ -5550,8 +5557,11 @@ static ggml_tensor * hy4_attn_layer(Engine & e, ggml_context * c, ggml_cgraph * 
             pooled = norm(c, pooled, L.idx_comp_norm, m.rms_eps);
             pooled = rope_tail(ggml_reshape_3d(c, pooled, D, 1, in.n_new), in.new_pos);
             const size_t pr2 = L.idx_pool->nb[1];
-            ggml_build_forward_expand(gf, ggml_cpy(c, ggml_reshape_2d(c, pooled, D, in.n_new),
-                                                   ggml_view_2d(c, L.idx_pool, D, in.n_new, pr2, pr2 * in.j_first)));
+            if (in.pool_dst)
+                ggml_build_forward_expand(gf, ggml_set_rows(c, L.idx_pool, ggml_reshape_2d(c, pooled, D, in.n_new), in.pool_dst));
+            else
+                ggml_build_forward_expand(gf, ggml_cpy(c, ggml_reshape_2d(c, pooled, D, in.n_new),
+                                                       ggml_view_2d(c, L.idx_pool, D, in.n_new, pr2, pr2 * in.j_first)));
         }
         if (in.sel) {                                        // each token's pools: its best ones and its own
             sparse = true;
@@ -5591,17 +5601,29 @@ static ggml_tensor * hy4_attn_layer(Engine & e, ggml_context * c, ggml_cgraph * 
 // a batch's inputs: the pools it completes (their first positions), the pool selection's (past top_k positions: the
 // pools' member cells, which pools a token sees - the full ones before its own - and its own pool's cells up to it),
 // the Engram's rows and their validity
-static void hy4_new(Engine & e, ggml_context * c, Inputs & in, int p0, int T) {
-    Model & m = e.m;
+static void hy4_shape(const Engine & e, Inputs & in, int p0, int T) {
+    const Model & m = e.m;
     const int kp = m.hy_kp, total = p0 + T;
     in.j_first = p0 / kp;
     in.n_new = std::max(0, total / kp - in.j_first);
     in.n_pool = std::max(64, (total / kp + 1 + 63) / 64 * 64);
     static const bool no_sel = getenv("MOMOE_NO_QSA") != nullptr;    // a test: attention to every position
     in.sel = total > m.idx_top_k && !no_sel;                 // (before: a token keeps every position it may see)
+}
+
+static void hy4_new(Engine & e, ggml_context * c, Inputs & in, int p0, int T) {
+    Model & m = e.m;
+    const int kp = m.hy_kp;
+    hy4_shape(e, in, p0, T);
     if (in.n_new > 0) {
         in.new_pos = ggml_new_tensor_1d(c, GGML_TYPE_I32, in.n_new);
         ggml_set_input(in.new_pos);
+        if (in.kv_idx) {                                     // a reused graph: the new pools' rows as inputs
+            in.pool_src = ggml_new_tensor_1d(c, GGML_TYPE_I32, (int64_t) kp * in.n_new);
+            in.pool_dst = ggml_new_tensor_1d(c, GGML_TYPE_I64, in.n_new);
+            ggml_set_input(in.pool_src);
+            ggml_set_input(in.pool_dst);
+        }
     }
     if (in.sel) {
         in.pool_idxs = ggml_new_tensor_2d(c, GGML_TYPE_F32, kp, in.n_pool);
@@ -5627,10 +5649,19 @@ static void hy4_new(Engine & e, ggml_context * c, Inputs & in, int p0, int T) {
 static void hy4_set(Engine & e, const Inputs & in, const int32_t * toks, int p0, int T, int n_kv) {
     Model & m = e.m;
     const int kp = m.hy_kp;
+    const int j_first = p0 / kp;                             // (this call's: a reused graph was built at another)
     if (in.new_pos) {
         std::vector<int32_t> np(in.n_new);
-        for (int j = 0; j < in.n_new; ++j) np[j] = (in.j_first + j) * kp;
+        for (int j = 0; j < in.n_new; ++j) np[j] = (j_first + j) * kp;
         ggml_backend_tensor_set(in.new_pos, np.data(), 0, np.size() * sizeof(int32_t));
+    }
+    if (in.pool_src) {
+        std::vector<int32_t> src((size_t) kp * in.n_new);
+        for (size_t i = 0; i < src.size(); ++i) src[i] = (int32_t) ((size_t) j_first * kp + i);
+        ggml_backend_tensor_set(in.pool_src, src.data(), 0, src.size() * sizeof(int32_t));
+        std::vector<int64_t> dst(in.n_new);
+        for (int j = 0; j < in.n_new; ++j) dst[j] = j_first + j;
+        ggml_backend_tensor_set(in.pool_dst, dst.data(), 0, dst.size() * sizeof(int64_t));
     }
     if (in.sel) {
         const int n_real = (p0 + T) / kp;
@@ -6922,10 +6953,11 @@ static GraphCache g_gc[16];
 
 static GraphCache * graph_cache(Engine & e, int T, int p0, int n_kv, const Out * out) {
     static const bool off = getenv("MOMOE_NO_GRAPH_REUSE") || getenv("MOMOE_TOP") || getenv("MOMOE_FORCE_CB");
-    if (off || e.m.hy4 || !e.preloaded || e.pause || e.nostall || e.reserve_only || debug_on() || T > e.max_window + 1 ||
+    if (off || !e.preloaded || e.pause || e.nostall || e.reserve_only || debug_on() || T > e.max_window + 1 ||
         !reuse_backend_ok(e)) return nullptr;
     Inputs sh{};
     kpool_shape(e, sh, p0, T);
+    if (e.m.hy4) hy4_shape(e, sh, p0, T);                    // (its own pools: the count of new ones, of all, the selection)
     const std::array<int, 14> key = {T, n_kv, sh.n_new, sh.n_new && e.m.glm5 ? sh.j_first : -1, sh.n_pool, sh.sel, sh.n_sel,
                                      out && out->logits, out && e.m.has_mtp, out && out->all, out && out->snap,
                                      e.predict, e.predict2, e.img_now};
