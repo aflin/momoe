@@ -7378,9 +7378,9 @@ def momoe_menu(a, ram: float) -> str:
     """--family, else a menu of every family momoe_setup installs, the first whose suggested size fits the memory
     pre-selected (Ornith-1.5 where it fits: the one tested most on Macs)."""
     if a.family:
-        if a.family not in MOMOE_MENU:
+        if a.family not in MOMOE_MENU and a.family not in INKLING_FAMILIES:
             fail(f"--family {a.family}: not on this machine (Strata's engine on a PC with its own graphics card only)",
-                 "families here: " + ", ".join(MOMOE_MENU))
+                 "families here: " + ", ".join([*MOMOE_MENU, *INKLING_FAMILIES]))
         return a.family
     fits = [f for f in MOMOE_MENU if momoe_sizes(f)[momoe_size(f, None, ram)][1] <= ram]
     rec = next((f for f in ("ornith", "lfm25", "lfm25-8b") if f in fits), MOMOE_MENU[0])
@@ -7390,8 +7390,13 @@ def momoe_menu(a, ram: float) -> str:
         need = momoe_sizes(f)[q][1]
         say(f"  {i}) {momoe_title(f):28s} {size_of(q):11s} needs ~{need} GB" + ("" if f in fits else
             f"   <- this machine has {ram:.0f} GB: experts read from the SSD (slower)"))
-    pick = int(ask("Which model?", [str(i) for i in range(1, len(MOMOE_MENU) + 1)], str(MOMOE_MENU.index(rec) + 1), a.yes))
-    return MOMOE_MENU[pick - 1]
+    extra = list(INKLING_FAMILIES)                     # Inkling-2-Mini: its own engine (strata-inkling) here too
+    for i, f in enumerate(extra, len(MOMOE_MENU) + 1):
+        d = INKLING_FAMILIES[f]
+        say(f"  {i}) {d['title']:28s} {d['default']:11s} needs ~{d['models'][d['default']]['ram_gb']} GB   [its own engine]")
+    pick = int(ask("Which model?", [str(i) for i in range(1, len(MOMOE_MENU) + len(extra) + 1)],
+                   str(MOMOE_MENU.index(rec) + 1), a.yes))
+    return MOMOE_MENU[pick - 1] if pick <= len(MOMOE_MENU) else extra[pick - len(MOMOE_MENU) - 1]
 
 
 def staging_gib(files: list) -> float:
@@ -7771,6 +7776,8 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
                 + ("fits" if need <= ram else f"this machine has {ram:.0f} GB: experts read from the SSD (slower)"))
         return 0
     family = family or momoe_menu(a, ram)
+    if family in INKLING_FAMILIES:                     # picked from the menu: Inkling's own install (this machine checked)
+        return inkling_shared_memory(a, data, port, family, checked=True)
     if family in FAMILIES and FAMILIES[family].get("ready"):
         fail(f"{FAMILIES[family]['title']}'s packs are Strata's own format: its engine runs them, on a PC with its own "
              "NVIDIA card", "UD-IQ4_XS is about the same size: --family unsloth --model UD-IQ4_XS")
@@ -8988,12 +8995,24 @@ def inkling_recommend(ram: float) -> str:
 
 def build_inkling_engine(gpu, yes, toolkit=13) -> tuple[Path, list]:
     """strata-inkling compiled for this PC's cards (src/inkling2 as its own CMake project): build-inkling/, the result in
-    engine-inkling/ with its BUILD.json; compiled again when its sources changed.  (exe, the CUDA library folders)."""
+    engine-inkling/ with its BUILD.json; compiled again when its sources changed.  (exe, the CUDA library folders).
+    On a Mac: its Metal build (the CMake project adds it on Apple), no CUDA."""
     eng = ROOT / "engine-inkling"
     eng.mkdir(exist_ok=True)
     stamp = eng / "BUILD.json"
     meta = json.loads(stamp.read_text(encoding="utf-8")) if stamp.exists() else {}
     src = source_hash(INKLING_SOURCES)
+    if sys.platform == "darwin":
+        if (eng / INKLING_EXE).exists() and meta.get("src") == src and meta.get("backend") == "metal":
+            ok("Inkling engine already built for this Mac")
+            return eng / INKLING_EXE, []
+        bdir = ROOT / "build-inkling"
+        say("  Compiling Inkling's engine for Metal (a few minutes, once) ...")
+        cmake_build(ROOT / "src" / "inkling2", bdir, "strata-inkling", [], None, "")
+        shutil.copy2(bdir / INKLING_EXE, eng / INKLING_EXE)
+        stamp.write_text(json.dumps({"source": "local", "backend": "metal", "src": src}, indent=1))
+        ok(f"Inkling engine compiled: {eng / INKLING_EXE}")
+        return eng / INKLING_EXE, []
     archs = sorted({int(x) for x in gpu.get("archs", [gpu["arch"]])} | {int(x) for x in meta.get("archs", [])})
     if (eng / INKLING_EXE).exists() and meta.get("src") == src and set(archs) <= set(meta.get("archs", [])):
         ok("Inkling engine already built for this PC")
@@ -9051,6 +9070,31 @@ def inkling_tokenizer(exe: Path, model: Path, out: Path, lib_dirs: list) -> None
     ok(f"tokenizer: {out}")
 
 
+def inkling_shared_memory(a, data: Path, port: int, family: str, checked: bool = False) -> int:
+    """Inkling-2-Mini on a GPU that shares the system's memory (the DGX Spark, a Jetson): strata-inkling's CUDA build, the
+    whole model in that memory.  Step 1 here; the rest as on a PC (install_inkling)."""
+    if sys.platform == "darwin":                       # an Apple Silicon Mac: its Metal build
+        if not checked:
+            step(1, "checking your Mac")
+        chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True).stdout.strip()
+        ram = mac_memory_gib()
+        if not checked:
+            say(f"  {chip or 'unknown chip'}, {ram:.0f} GB of memory")
+        if subprocess.run(["xcode-select", "-p"], capture_output=True).returncode != 0:
+            fail("Xcode's command line tools are not installed (the engine is compiled here)",
+                 "install them with:  xcode-select --install   then run momoe setup again")
+        gpu = {"index": 0, "name": chip or "Apple GPU", "arch": "metal", "unified": True, "vram_gb": ram, "metal": True}
+        return install_inkling(a, data, family, gpu, False, [gpu], port, ram)
+    if not checked:
+        step(1, "checking your PC")
+    found = [g for g in gpus() if g.get("unified") and gpu_problem(g) is None]
+    gpu = next((g for g in found if g["index"] == a.gpu), found[0]) if a.gpu is not None else found[0]
+    ram = ram_gb()
+    if not checked:
+        say(f"  {gpu_name(gpu)}; {ram:.0f} GB of RAM shared with the GPU")
+    return install_inkling(a, data, family, gpu, False, [gpu], port, ram)
+
+
 def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
     """Steps 2-7 for Inkling-2-Mini: the version (by RAM), the engine (compiled here), the pinned GGUF (or your own,
     --gguf-dir), its tokenizer, the config.  The engine places the experts itself (as many as the card holds, the rest
@@ -9094,9 +9138,9 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
         images = False
     else:
         say()
-        say("  Images: the model can also read pictures (screenshots, photos, scanned pages). This adds a 0.64 GB download;")
-        say("  its engine reads each picture on the CPU (about 6 s for 640x400 on a Ryzen 9 5950X, more for bigger ones; a")
-        say("  picture is made smaller to 0.8 MP first), and a follow-up question about it reads it again.")
+        say("  Images: the model can also read pictures (screenshots, photos, scanned pages). This adds a 0.64 GB download.")
+        say("  With a card under 24 GB its engine reads each picture on the CPU (about 6-8 s for 640x400 on a Ryzen 9 5950X;")
+        say("  a picture is made smaller to 0.8 MP first); a follow-up question about it does not read it again.")
         images = ask("Do you want images?", ["y", "n"], "n", a.yes) == "y"     # off by default, as for every Momoe model
     ok("images: " + ("on (read on the CPU)" if images else "off"))
     vis, vis_pin = folder / INKLING_VISION_FILE, INKLING_VISION_PIN
@@ -9150,7 +9194,10 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
            "model_name": f"{fam['name']}-{model.lower()}", "arch": fam["arch"], "drafting": "off",
            "log": str(ROOT / "logs" / (cfg_path.stem + ".log")), "lib_dirs": lib_dirs, "port": port, "setup_tag": tag,
            "gpu": [c["index"] for c in cards] if len(cards) > 1 else cards[0]["index"],
-           "gpus_asked": True}                          # chosen at setup: not asked again at start (as the Flash-Next path)
+           "gpus_asked": True}
+    if gpu.get("metal"):                               # a Mac: the Metal engine, no card to name
+        cfg.pop("gpu", None)
+        cfg["backend"] = "metal"                          # chosen at setup: not asked again at start (as the Flash-Next path)
     if par and par > 1:
         # opt-in: requests decode together in the engine's slots.  On an RTX 4070 Ti four slots gave 65.1 tok/s in all
         # against 38.0 one after another, each request taking about twice as long: one at a time is the default
@@ -9982,6 +10029,9 @@ def main() -> int:
 
     if a.family in GGML_FAMILIES and a.family not in MULTI_FILE_FAMILIES:   # Momoe's ggml engine (Bolt, GLM-5.3-Flash,
         return momoe_setup(a, data, port, a.family)  # LFM2.5; DeepSeek only on a Mac or a shared-memory GPU, below)
+    if a.family in INKLING_FAMILIES and not WIN and (sys.platform == "darwin" or any(
+            g.get("unified") and gpu_problem(g) is None for g in gpus())):
+        return inkling_shared_memory(a, data, port, a.family)   # Inkling-2-Mini: its own engine there too
     if sys.platform == "darwin":                     # an Apple Silicon Mac: momoe-metal, every GGUF family
         return momoe_setup(a, data, port)
     if not WIN and a.backend != "hip" and any(g.get("unified") and gpu_problem(g) is None for g in gpus()):

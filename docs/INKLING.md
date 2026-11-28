@@ -1,7 +1,8 @@
 # Inkling-2-Mini
 
 Thinking Machines' Inkling-2-Mini (Apache-2.0): 26B weights, 3.4B active for each token, and some of its layers run
-three times. MoMoE runs it on a PC with an NVIDIA card through upstream Strata's own engine for it, `strata-inkling`
+three times. MoMoE runs it on a PC with an NVIDIA card, on a GPU that shares the system's memory (the DGX Spark) and on an
+Apple Silicon Mac through upstream Strata's own engine for it, `strata-inkling` (CUDA, or Metal on a Mac)
 0.1.70 (`src/inkling2`, copied from Strata 0.2.23 at 4560d0379, with two changes of MoMoE's: see Long prompts and
 Images), with Unsloth's GGUF files.
 
@@ -16,8 +17,8 @@ Images), with Unsloth's GGUF files.
   are offered too.
 - Downloads the file from `unsloth/Inkling-2-Mini-GGUF` at a pinned revision and checks its size and SHA-256
   (`--gguf-dir DIR` for a file you have).
-- Compiles `strata-inkling` for your cards into `engine-inkling/` (about 5 minutes, once; again with `./update.sh` when
-  its sources change).
+- Compiles `strata-inkling` for your cards, or its Metal build on a Mac, into `engine-inkling/` (about 5 minutes, once;
+  again with `./update.sh` when its sources change). On a Mac and the Spark, Inkling is the last entry of setup's menu.
 - Writes the tokenizer from the model file (the engine's `--export-tokenizer`) and the config: `"arch":
   "inkling2_loop"`, a 32K context, drafting off.
 
@@ -45,6 +46,22 @@ Through the server (UD-IQ4_XS): 44.7-46.5 tok/s writing a code answer; a 4,359-t
 of that conversation reads only its 15 new tokens. A Claude Code session (`./momoe run claude`, a 128K context) fixed two
 bugs in a small Python project and added a method with its test in 10 turns (108 s): its first 15,567-token prompt read
 in 28 s, every later turn only its new tokens, writing at 17-19 tok/s with 16-18K tokens of context.
+
+## The DGX Spark and a Mac
+
+Measured the same way (raw numbers: [bench/results/2026-11-27-inkling](../bench/results/2026-11-27-inkling)). Every
+expert is in memory on both.
+
+| Machine, version | Prompt (512 / 4K / 16K) | Writing (512 / 4K / 16K) | Through the server |
+| --- | ---: | ---: | --- |
+| DGX Spark (GB10, 121 GB), UD-IQ4_XS | 1,118 / 1,443 / 1,412 | 51.0 / 50.3 / 37.0 | 51.5 tok/s; 4,359-token prompt 3.3 s |
+| DGX Spark, UD-Q8_K_XL | 669 / 801 / 813 | 44.0 / 42.2 / 37.3 | |
+| Mac Studio M1 Ultra 64 GB, UD-IQ4_XS | 631 / 539 / 431 | 39.4 / 39.1 / 35.4 | 41.6 tok/s; 4,359-token prompt 8.0 s |
+| Mac Studio M1 Ultra 64 GB, UD-Q8_K_XL | 479 / 545 / 433 | 38.0 / 38.8 / 35.1 | |
+
+On both the engine reads pictures on the GPU: a 640x400 picture answered in 3.8 s. Four requests at once: 90.0 tok/s in
+all on the Spark (47.5 one after another), 71.0 on the M1 Ultra (39.4). On the Mac UD-Q8_K_XL is nearly as fast as
+UD-IQ4_XS and closer to the original (22.8 against 17.8 GiB of Metal memory).
 
 ## Long prompts
 
@@ -131,4 +148,4 @@ reply that reached its budget left the turn after it with nothing reused).
 
 ## Not yet
 
-- AMD, Intel and Mac: the engine has those backends upstream; MoMoE builds and tests only CUDA.
+- AMD and Intel: the engine has those backends upstream; MoMoE builds and tests CUDA and Metal only.

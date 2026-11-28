@@ -28,15 +28,16 @@ add_custom_command(
 
 add_library(strata_inkling_metal STATIC
   "${CMAKE_CURRENT_SOURCE_DIR}/ink_metal_backend.mm"
-  "${_ink_eng_root}/metal/src/mtl_rt.mm"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../momoe_overlay/metal/src/mtl_rt.mm"   # MoMoE: upstream's runtime (MoMoE's metal/ is its own engine)
   "${_ink_gen_hdr}"
 )
 target_include_directories(strata_inkling_metal PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}"
   "${CMAKE_CURRENT_BINARY_DIR}"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../momoe_overlay/include"     # MoMoE: this engine's newer shared headers first
   "${_ink_eng_root}/include"
   "${_ink_eng_root}/src/hy4flash/run"
-  "${_ink_eng_root}/metal/src"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../momoe_overlay/metal/src"   # MoMoE: upstream's mtl_rt.h / resource_path.h
   "${_ink_eng_root}/third_party/stb"
 )
 target_compile_definitions(strata_inkling_metal PRIVATE
