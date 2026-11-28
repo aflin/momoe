@@ -80,6 +80,20 @@ class Hy4Family(unittest.TestCase):
         self.assertEqual(cfg["arch"], "hy_v4_flash")
 
 
+class Hy4MacPool(unittest.TestCase):
+    """Its margin where every expert would just fit: a 64 GB Mac gets a pool (~38 GiB of Metal), larger ones none."""
+
+    def cap(self, ram):
+        raw = setup.mac_pool_gib(ram, 1e9, 6.0, 0.0, 1.0, 0.0) - FAM["mac_margin_full_gib"]
+        return setup.mac_pool_gib(ram, 35.7, 6.0, 0.0, 1.0, 0.0) is None and (max(3, raw) if raw < 35.7 else None)
+
+    def test_the_cap(self):
+        self.assertEqual(FAM["mac_margin_full_gib"], 8)
+        self.assertEqual(self.cap(64), 30)
+        self.assertIsNone(self.cap(96))
+        self.assertIsNone(self.cap(128))
+
+
 class Hy4Files(unittest.TestCase):
     def test_the_tokenizer(self):
         self.assertEqual(strata_tokenizer.PRE_ALIASES["hy_v4"], "deepseek3")

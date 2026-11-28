@@ -895,6 +895,8 @@ GGML_FAMILIES = {
                  # the engine alone 21.9 -> 28.7 / 28.9 / 27.1 tok/s with 1 / 2 / 3 drafts (86% / 74% / 70% kept)
                  "drafter": (HY4_MTP_FILE, "hy4flash-mtp", "--mtp-gguf", 3.7), "draft_args": ["--mtp", "1"],
                  "draft_opt_in": True, "drafter_unified_only": True,
+                 # on a Mac its margin holds where every expert would just fit (64 GB: a 30 GiB pool, ~38 GiB of Metal)
+                 "mac_margin_full_gib": 8,
                  "license": "Tencent Hy License 1.0: https://huggingface.co/tencent/Hy4-flash/blob/main/LICENSE"},
     "minimax31": {"title": "MiniMax M3.1 Flash 428B-A23B", "by": "MiniMax; Unsloth's GGUFs",
                   "about": "sparse attention over 128-token blocks, 128 experts + a shared one, 23B active, a model that "
@@ -8066,6 +8068,11 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
                 p, cx = mac_pool_gib(ram, *w, avail, kvt * c / 2**30, dg), c
                 if p is not None and fam.get("mac_margin_gib"):
                     p = max(3, p - fam["mac_margin_gib"])
+                elif p is None and fam.get("mac_margin_full_gib"):
+                    # (hy4flash: its margin also where every expert would just fit - the M1 Ultra, 64 GB: ~45 GiB of
+                    # Metal, where that Mac panicked once; a 30 GiB pool measured)
+                    room = mac_pool_gib(ram, 1e9, w[1], avail, kvt * c / 2**30, dg) - fam["mac_margin_full_gib"]
+                    p = max(3, room) if room < w[0] else None
                 if d and p is not None and mac_pool_gib(ram, *w, avail, kvt * c / 2**30) is None and use_draft is None:
                     # every expert fits only without the draft layer: faster so (the M1 Ultra, Flash-Next IQ3_XXS: 29.7
                     # tok/s, its server 29.2, against 24.3 / 19.4 drafting from a 37 GiB pool)
