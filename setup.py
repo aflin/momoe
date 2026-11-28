@@ -8961,12 +8961,12 @@ INKLING_FAMILIES = {
         # RTX 4070 Ti (12 GB): writing at a 512-token prompt (--bench), and the KL against UD-Q8_K_XL on 1,000 tokens of
         # mixed text and code (--kld-eval): 0.0060 Q4_K_XL, 0.0066 IQ4_XS, 0.040 IQ3_XXS, 0.094 Q2_K_XL
         "models": {
-            "UD-Q8_K_XL": {"about": "8-bit, 22.9 GB: the closest to the original; 35 tok/s on a 12 GB card", "ram_gb": 48},
-            "UD-Q4_K_XL": {"about": "4-bit, 17.6 GB: as close as UD-IQ4_XS, a little slower (49 tok/s)", "ram_gb": 32},
-            "UD-IQ4_XS": {"about": "4-bit, 15.7 GB: nearly the 8-bit file's answers (96% the same next word), 52 tok/s",
+            "UD-Q8_K_XL": {"about": "8-bit, 22.9 GB: the closest to the original; 32 tok/s on a 12 GB card", "ram_gb": 48},
+            "UD-Q4_K_XL": {"about": "4-bit, 17.6 GB: as close as UD-IQ4_XS, a little slower (44 tok/s)", "ram_gb": 32},
+            "UD-IQ4_XS": {"about": "4-bit, 15.7 GB: nearly the 8-bit file's answers (96% the same next word), 47 tok/s",
                           "ram_gb": 24},
-            "UD-IQ3_XXS": {"about": "3-bit, 11.7 GB: faster on a 12 GB card (74 tok/s), noticeably less exact (91%)", "ram_gb": 16},
-            "UD-Q2_K_XL": {"about": "2-bit, 9.1 GB: the fastest (81 tok/s), the least exact (87%)", "ram_gb": 12},
+            "UD-IQ3_XXS": {"about": "3-bit, 11.7 GB: faster on a 12 GB card (71 tok/s), noticeably less exact (91%)", "ram_gb": 16},
+            "UD-Q2_K_XL": {"about": "2-bit, 9.1 GB: the fastest (80 tok/s), the least exact (87%)", "ram_gb": 12},
         },
         "default": "UD-IQ4_XS",
     },

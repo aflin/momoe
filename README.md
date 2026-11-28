@@ -169,7 +169,7 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
   Spark and a Mac MoMoE's; checked against each other, the measurements and the memory it needs:
   [docs/DEEPSEEK41.md](docs/DEEPSEEK41.md).
 - **Inkling-2-Mini** (Thinking Machines, 26B-A3.4B, 9-23 GB files): upstream Strata's Inkling engine on a PC with an
-  NVIDIA card. On the 12 GB card UD-IQ4_XS writes 46 tok/s and UD-Q2_K_XL 81 (less exact: every version's speed and KL
+  NVIDIA card. On the 12 GB card UD-IQ4_XS writes 47 tok/s and UD-Q2_K_XL 80 (less exact: every version's speed and KL
   against the 8-bit file are measured); pictures (opt-in) are read on the CPU, about 6-8 s for 640x400, and not again for
   a follow-up: [docs/INKLING.md](docs/INKLING.md).
 - **Details:** how each column was measured, drafting per model, and the engines' speed-ups:
