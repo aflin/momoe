@@ -80,6 +80,14 @@ class Hy4Family(unittest.TestCase):
         self.assertEqual(cfg["arch"], "hy_v4_flash")
 
 
+class Hy4Sizes(unittest.TestCase):
+    def test_the_rule(self):
+        self.assertEqual(setup.SIZE_RULES["hy4flash"], "hy4_size")
+        self.assertEqual(setup.hy4_size(121, True, 0.0), "Maya-M")           # the Spark
+        self.assertEqual(setup.hy4_size(64, True, 0.0), "Maya-XS")
+        self.assertEqual(setup.hy4_size(63, False, 12.0), "Maya-XS")
+
+
 class Hy4MacPool(unittest.TestCase):
     """Its margin where every expert would just fit: a 64 GB Mac gets a pool (~38 GiB of Metal), larger ones none."""
 

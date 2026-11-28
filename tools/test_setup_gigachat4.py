@@ -86,6 +86,27 @@ class GigaChat4Family(unittest.TestCase):
         self.assertEqual(cfg["model_name"], "gigachat4-37b-a4b-q4_k_m")
 
 
+class GigaChat4Sizes(unittest.TestCase):
+    def test_the_rule(self):
+        self.assertEqual(setup.SIZE_RULES["gigachat4"], "gigachat4_size")
+        self.assertEqual(setup.gigachat4_size(121, True, 0.0), "Q8_0")       # the Spark
+        self.assertEqual(setup.gigachat4_size(64, True, 0.0), "Q4_K_M")      # the M1 Ultra
+        self.assertEqual(setup.gigachat4_size(128, False, 12.0), "Q4_K_M")   # a 12 GB card, however much RAM
+
+    def test_the_menu(self):
+        a = mock.Mock(model=None, yes=False)
+        with mock.patch.object(setup.sys.stdin, "isatty", return_value=True), mock.patch.object(setup, "say") as say, \
+                mock.patch.object(setup, "ask", return_value="2") as ask:
+            self.assertEqual(setup.ask_momoe_size(a, "gigachat4", "Q4_K_M", 63.0), "Q6_K")
+        self.assertEqual(ask.call_args[0][2], "1")                           # setup's choice pre-selected
+        listed = " ".join(str(c[0][0]) for c in say.call_args_list if c[0])
+        self.assertIn("download 31.5 GB", listed)
+        for a in (mock.Mock(model="Q8_0", yes=False), mock.Mock(model=None, yes=True)):   # --model, --yes: no question
+            with mock.patch.object(setup.sys.stdin, "isatty", return_value=True), \
+                    mock.patch.object(setup, "ask", side_effect=AssertionError("asked")):
+                self.assertEqual(setup.ask_momoe_size(a, "gigachat4", "Q4_K_M", 63.0), "Q4_K_M")
+
+
 class GigaChat4Tokenizer(unittest.TestCase):
     """llama.cpp's PR: LLAMA_VOCAB_PRE_TYPE_GIGACHAT4 is the o200k pattern, without ignore_merges, a bos added (the pack
     and the template gave llama.cpp's tokens for four prompts, 36-9,901 tokens)."""

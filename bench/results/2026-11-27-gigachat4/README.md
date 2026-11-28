@@ -118,3 +118,30 @@ The server's benchmark (`server-m1ultra/`), setup's config (64K context, the Mac
 
 The engine alone, the 9,901-token prompt: 653 tok/s in chunks of 512, 704 in 2048. Answers, tool calls (whole, streamed,
 after the result, Anthropic) and 4 of 4 arithmetic right; a code answer, medium effort, 600 tokens: 67.6 tok/s.
+
+## On zephyr, the MacBook Air M4 (32 GB, 2026-11-28)
+
+Setup's install (main 1300ca94): a 14 GiB expert pool of 19.75 (the rest read from the SSD), 64K context. Against en's
+llama.cpp references (Metal on both), 512-token chunks:
+
+| Prompt | KL mean / p99 | Same top token | Writing (tok/s) |
+| --- | --- | ---: | ---: |
+| code | 0.0013 / 0.0524 | 99.0% | 18.7 |
+| medical | 0.0010 / 0.0159 | 99.0% | 22.5 |
+| a document (1,555 tokens) | 0.0027 / 0.0592 | 99.0% | 18.0 |
+| a longer document (9,901 tokens) | 0.0044 / 0.0737 | 98.0% | 16.3 |
+
+The server's benchmark (`server-m4air/`): short chat 18.2 tok/s, agent session 16.4, prompts 168 / 117 tok/s (4K /
+16K), the agent session's first token 30.3 s. Answers, tool calls (whole, streamed, after the result, Anthropic) and 4 of
+4 arithmetic right; a code answer, medium effort, 600 tokens: 19.4 tok/s.
+
+## The sizes against each other (mo, 2026-11-28)
+
+Each size's KL against Q8_0's own answer (MoMoE on both; 299 steps), and writing on the Spark (every expert in memory;
+each run feeding the reference, so a little under the standalone numbers above):
+
+| Size | Download | KL mean / p99, code | KL mean / p99, a document (1,555 tokens) | Writing (tok/s) |
+| --- | ---: | --- | --- | ---: |
+| Q8_0 | 40.7 GB | 0 | 0 | 48.0 |
+| Q6_K | 31.5 GB | 0.0080 / 0.2371 (97.7%) | 0.0283 / 0.7658 (96.3%) | 51.6 |
+| Q4_K_M | 23.3 GB | 0.0277 / 0.5969 (96.3%) | 0.1156 / 1.3371 (93.3%) | 60.3 |

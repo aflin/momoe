@@ -106,3 +106,17 @@ The server's benchmark (`server-m1ultra/`), setup's config with `--pool-gib 30 -
 | agent session, first token | 15.5 s |
 
 Answers, tool calls (whole, streamed, after the result, Anthropic) and 4 of 4 arithmetic right.
+
+## The sizes against each other (mo, 2026-11-28)
+
+Maya-M (68.4 GB, 3-bit; its second file the same Engram table as Maya-XS's, shared by setup as a hard link), every
+expert in memory (56.5 GiB), 32K context, chunk 4096. Maya-XS's KL against Maya-M's own answer (MoMoE on both, 299
+steps): the code prompt 0.1009 / p99 1.527, the same top token 89.3%; the 1,511-token document 0.1179 / 1.044, 87.3%.
+Writing (the second half of 300 tokens): Maya-M 14.2-15.0 tok/s (its experts' bytes: XS 21.9); with one MTP draft
+(AngelSlim's block) 22.7, 90 of 98 drafts kept.
+
+## On zephyr, the MacBook Air M4 (32 GB, 2026-11-28)
+
+Setup's install (main 1300ca94): a 13 GiB expert pool of 35.7 (the rest read from the SSD), 32K context. Against
+firefly's llama.cpp references, 512-token chunks: code 0.0023 / 98.0% the same top token (4.6 tok/s), the 9,070-token
+prompt 0.0061 / 96.0% (2.8 tok/s; the prompt read at 45 tok/s).

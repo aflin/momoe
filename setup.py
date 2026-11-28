@@ -860,8 +860,10 @@ GGML_FAMILIES = {
                   "hf": hf("ai-sage/GigaChat4-37B-A4B-GGUF"), "tag": "gigachat4-", "name": "gigachat4-37b-a4b",
                   "parts": GIGACHAT4_FILES,
                   "models": {"Q4_K_M": {"about": "4-bit, measured on a 12 GB card with 62 GB of RAM", "ram_gb": 32},
-                             "Q6_K": {"about": "6-bit, larger (not measured)", "ram_gb": 40},
-                             "Q8_0": {"about": "8-bit, the largest (not measured)", "ram_gb": 48}},
+                             # (measured on the Spark: KL against Q8_0 0.008-0.028, Q4_K_M 0.028-0.116; writing 51.6 /
+                             # 48.0 tok/s against Q4_K_M's 60.3)
+                             "Q6_K": {"about": "6-bit, larger, measured on the DGX Spark", "ram_gb": 40},
+                             "Q8_0": {"about": "8-bit, the largest, measured on the DGX Spark", "ram_gb": 48}},
                   "default": "Q4_K_M",
                   "context": 65536, "min_vram_gb": 11,               # measured on a 12 GB card
                   # its prompt chunks (measured on the RTX 4070 Ti, a 9,901-token prompt: 288 / 902 / 1,246 tok/s at
@@ -884,7 +886,8 @@ GGML_FAMILIES = {
                  # ram_gb: Maya's card's total memory (RAM + VRAM) for each size, the table not counted
                  "models": {"Maya-XS": {"about": "2-bit, measured on a 12 GB card with 62 GB of RAM", "ram_gb": 56},
                             "Maya-S": {"about": "2-3 bit (not measured)", "ram_gb": 68},
-                            "Maya-M": {"about": "3-bit (not measured)", "ram_gb": 80},
+                            # (measured on the Spark: 14.2-15.0 tok/s, 22.7 drafting; Maya-XS's KL against it 0.10-0.12)
+                            "Maya-M": {"about": "3-bit, measured on the DGX Spark", "ram_gb": 80},
                             "Maya-L": {"about": "4-bit (not measured)", "ram_gb": 104}},
                  "default": "Maya-XS",
                  "context": 32768, "min_vram_gb": 11,               # measured on a 12 GB card (6 GiB of dense weights)
@@ -7440,8 +7443,39 @@ def gemma4_size(ram: float, shared: bool, vram_gb: float) -> str:
     return "UD-Q4_K_XL" if vram_gb >= 20 and ram >= 32 else "UD-IQ3_XXS"
 
 
+def gigachat4_size(ram: float, shared: bool, vram_gb: float) -> str:
+    """GigaChat4's size for this machine.  Measured on the Spark (121 GB shared): Q8_0 48.0 tok/s, Q6_K 51.6, Q4_K_M
+    60.3 (each feeding a KL reference), Q4_K_M's KL against Q8_0 0.028-0.116, Q6_K's 0.008-0.028; Q4_K_M on a 12 GB card
+    and on 32-64 GB Macs.  So Q8_0 where a GPU shares 96 GB or more, else Q4_K_M."""
+    return "Q8_0" if shared and ram >= 96 else "Q4_K_M"
+
+
+def hy4_size(ram: float, shared: bool, vram_gb: float) -> str:
+    """Hy4-flash's size for this machine.  Measured on the Spark (121 GB shared, every expert in memory): Maya-M 14.2-15.0
+    tok/s (22.7 drafting), Maya-XS 21.9 (28.7), Maya-XS's KL against Maya-M 0.10-0.12 (87-89% the same top token);
+    Maya-XS on a 12 GB card and 32-64 GB Macs.  So Maya-M where a GPU shares 96 GB or more, else Maya-XS."""
+    return "Maya-M" if shared and ram >= 96 else "Maya-XS"
+
+
 SIZE_RULES = {"flint": "flint_size", "lightning": "lightning_size", "gemma4": "gemma4_size",
-              "glm53": "glm53_size"}             # (by name: tests patch them)
+              "glm53": "glm53_size", "gigachat4": "gigachat4_size", "hy4flash": "hy4_size"}   # (by name: tests patch them)
+
+
+def ask_momoe_size(a, family: str, q: str, ram: float) -> str:
+    """momoe_setup's size: setup's choice `q` (its rule for this machine), and in a terminal without --model / --yes
+    every size listed (what it is, its download, the memory it wants) with q pre-selected."""
+    sizes = momoe_sizes(family)
+    if getattr(a, "model", None) or getattr(a, "yes", False) or len(sizes) < 2 or not sys.stdin.isatty():
+        return q
+    names = list(sizes)
+    say()
+    say(f"  {momoe_title(family)} sizes (setup's choice for {ram:.0f} GB: {size_of(q)}):")
+    for i, m in enumerate(names, 1):
+        about, need = sizes[m]
+        gb = sum(f[2] or 0 for f in momoe_files(family, m)) / 1e9
+        fit = "" if ram >= need else f"   <- wants ~{need} GB, this machine has {ram:.0f} (read from the SSD: slower)"
+        say(f"  {i}) {size_of(m):12s} {about}; download {gb:.1f} GB{fit}")
+    return names[int(ask("Which size?", [str(i) for i in range(1, len(names) + 1)], str(names.index(q) + 1), False)) - 1]
 
 
 def momoe_title(family: str) -> str:
@@ -7886,6 +7920,7 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
     q = momoe_size(family, a.model, ram)
     if family in SIZE_RULES and not a.model:
         q = globals()[SIZE_RULES[family]](ram, mac or unified, 0.0 if mac or unified else gpu["vram_gb"])
+    q = ask_momoe_size(a, family, q, ram)
     need = momoe_sizes(family)[q][1]
     files = momoe_files(family, q)
     if ram < need:
@@ -7960,7 +7995,10 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
         if not (f.exists() and done(f)):
             # the original Flash-Next's shard 2 is the same file for all its sizes and the Coder's: one already here
             other = [p for p in Path(a.models_dir).glob("*/Qwen3.8-Flash-Next-GSQ-RCO-*-00002-of-00002.gguf") if done(p)]
-            if family in ("qwen", "coder") and name.endswith("00002-of-00002.gguf") and other and not f.exists():
+            if family == "hy4flash":                   # (Hy4: every Maya size's second file is the same Engram table)
+                other = [p for p in Path(a.models_dir).glob("hy4flash-*/Hy4-Flash-*" + HY4_TABLE[0])
+                         if done(p) and p.stat().st_size == HY4_TABLE[1]]
+            if family in ("qwen", "coder", "hy4flash") and name.endswith("00002-of-00002.gguf") and other and not f.exists():
                 try:
                     f.parent.mkdir(parents=True, exist_ok=True)
                     os.link(other[0], f)

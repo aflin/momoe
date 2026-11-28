@@ -132,7 +132,7 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
 | LFM2.5-8B-A1B UD-Q4_K_XL | 305.5 | 161.7 | 16.6 | 185.3 | 43.1 (as an 8 GB Mac) |
 | DeepSeek-V4.1-Flash IST-DAS 2.00 bpw | 3.8 (`strata-dsv41`) | 19.2 (DSpark) | - | 7.4 | - |
 | Inkling-2-Mini UD-IQ4_XS | 46.4 (`strata-inkling`) | 51.5 | - | 41.6 | 14.8 |
-| GigaChat4 37B-A4B Q4_K_M | 46.3 | 68.2 | - | 68.2 | - |
+| GigaChat4 37B-A4B Q4_K_M | 46.3 | 68.2 | - | 68.2 | 18.2 (a 14 GiB pool) |
 | Hy4-flash Maya-XS (IQ2_XXS) | 16.8 | 20.6 | - | 13.3 (a 30 GiB pool) | - |
 | Flash-Next NVFP4 | Strata's own packs: a PC with an NVIDIA card only, not tested in MoMoE | | | | |
 
