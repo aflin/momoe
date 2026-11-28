@@ -175,7 +175,8 @@ struct Layer {
     int ratio = 0, kv_src = -1, topk_src = -1, eg = -1;
     // gigachat4: each RMS norm gated by a rank-16 LoRA (gn_up, gn_down: norm * 2 sigmoid(down silu(up norm))) - the
     // block's pre-attention, post-attention, pre-FFN and post-FFN norms (GN_ATTN..GN_POST_FFN) and its MLA's q_a and kv_a
-    ggml_tensor *gn_up[6] = {}, *gn_down[6] = {};
+    ggml_tensor *gn_up[9] = {}, *gn_down[9] = {};
+    ggml_tensor *nx_embd = nullptr, *nx_head = nullptr;      // gigachat4's MTP block: its own embedding and head
     // hy_v4_flash: the block's query heads (sliding-window blocks have more); its indexer's compressor value and norm;
     // its Engram (engram_kv fused key|value with a bias, the gate, the looked-up rows' norm, the value's gamma, the
     // per-stream scale)
@@ -184,7 +185,7 @@ struct Layer {
     ggml_tensor *eg_kv = nullptr, *eg_kv_b = nullptr, *eg_gate = nullptr, *eg_lnorm = nullptr, *eg_gamma = nullptr,
                 *eg_hcs = nullptr;
 };
-enum { GN_ATTN, GN_POST_ATTN, GN_FFN, GN_POST_FFN, GN_Q_A, GN_KV_A };
+enum { GN_ATTN, GN_POST_ATTN, GN_FFN, GN_POST_FFN, GN_Q_A, GN_KV_A, GN_E, GN_H, GN_HEAD };   // (the last three: MTP)
 
 struct Model {
     int n_embd, n_layer, n_head, n_head_kv, head_dim, n_rot, n_expert, n_used, n_ff_exp, n_vocab;
@@ -1841,7 +1842,6 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         m.softcap = has("final_logit_softcapping") ? gguf_float(g, k("final_logit_softcapping")) : 0.0f;
         m.full_attn_interval = 0;
         for (int j = 0; j < 4; ++j) m.sections[j] = 0;
-        if (e.load_mtp) die("gigachat4: its MTP block is not done yet (no drafting)");
     } else if (m.ling) {                                     // llama.cpp's bailingmoe3.cpp load_arch_hparams
         const std::vector<uint64_t> kv = gguf_uarr(g, k("attention.head_count_kv"));
         if ((int) kv.size() < m.n_layer) die("the per-block arrays are shorter than the model");
@@ -2223,7 +2223,22 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
                     {"indexer.k_norm.bias", &L.idx_k_norm_b}, {"indexer.proj.weight", &L.idx_proj},
                     {"indexer_compressor_ape.weight", &L.idx_ape}, {"indexer_compressor_gate.weight", &L.idx_gate},
                     // bailingmoe3's: its MLA block's gate per head, the shared head norm
-                    {"attn_gate.weight", &L.wgate}, {"layer_output_norm.weight", &L.head_norm}};
+                    {"attn_gate.weight", &L.wgate}, {"layer_output_norm.weight", &L.head_norm},
+                    // gigachat4's: every norm gated, a dense FFN, its own embedding and head
+                    {"attn_norm_gate_up.weight", &L.gn_up[GN_ATTN]}, {"attn_norm_gate_down.weight", &L.gn_down[GN_ATTN]},
+                    {"post_attention_norm_gate_up.weight", &L.gn_up[GN_POST_ATTN]},
+                    {"post_attention_norm_gate_down.weight", &L.gn_down[GN_POST_ATTN]},
+                    {"ffn_norm_gate_up.weight", &L.gn_up[GN_FFN]}, {"ffn_norm_gate_down.weight", &L.gn_down[GN_FFN]},
+                    {"post_ffw_norm.weight", &L.post_ffw},
+                    {"post_ffw_norm_gate_up.weight", &L.gn_up[GN_POST_FFN]}, {"post_ffw_norm_gate_down.weight", &L.gn_down[GN_POST_FFN]},
+                    {"attn_q_a_norm_gate_up.weight", &L.gn_up[GN_Q_A]}, {"attn_q_a_norm_gate_down.weight", &L.gn_down[GN_Q_A]},
+                    {"attn_kv_a_norm_gate_up.weight", &L.gn_up[GN_KV_A]}, {"attn_kv_a_norm_gate_down.weight", &L.gn_down[GN_KV_A]},
+                    {"nextn.enorm_gate_up.weight", &L.gn_up[GN_E]}, {"nextn.enorm_gate_down.weight", &L.gn_down[GN_E]},
+                    {"nextn.hnorm_gate_up.weight", &L.gn_up[GN_H]}, {"nextn.hnorm_gate_down.weight", &L.gn_down[GN_H]},
+                    {"nextn.shared_head_norm_gate_up.weight", &L.gn_up[GN_HEAD]},
+                    {"nextn.shared_head_norm_gate_down.weight", &L.gn_down[GN_HEAD]},
+                    {"ffn_gate.weight", &L.ffn_gate}, {"ffn_up.weight", &L.ffn_up}, {"ffn_down.weight", &L.ffn_down},
+                    {"nextn.embed_tokens.weight", &L.nx_embd}, {"nextn.shared_head_head.weight", &L.nx_head}};
                 auto it = slot.find(r);
                 if (it == slot.end()) fprintf(stderr, "momoe-metal: MTP tensor %s not used\n", name);
                 else *it->second = t;
@@ -2683,6 +2698,9 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     }
     if (m.has_mtp && m.ling) {                               // its MLA block's latents
         m.mtp.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora + m.n_rot, e.n_ctx);
+    } else if (m.has_mtp && m.giga) {                        // its MLA block's rows (latent | key's RoPE part), indexer keys
+        m.mtp.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora + m.n_rot, e.n_ctx);
+        m.mtp.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx);
     } else if (m.has_mtp && m.glm5) {                        // its MLA block's latents and indexer
         m.mtp.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora, e.n_ctx);
         m.mtp.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, 2 * m.idx_dim, e.n_ctx);
@@ -6649,7 +6667,7 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
             ggml_tensor * h = gn(x, L, L.attn_norm, GN_ATTN);
             ggml_format_name(h, "attn_norm-%d", il);
             e.cur_layer = il;
-            h = L.recurrent ? delta_net_layer(e, c, gf, L, h, T, false) : giga_mla_layer(e, c, gf, L, h, in, p0, T, n_kv);
+            h = L.recurrent ? delta_net_layer(e, c, gf, L, h, T, out && out->snap) : giga_mla_layer(e, c, gf, L, h, in, p0, T, n_kv);
             ggml_format_name(h, "attn_out-%d", il);
             x = ggml_add(c, x, gn(h, L, L.post_norm, GN_POST_ATTN));
             ggml_tensor * f = gn(x, L, L.ffn_norm, GN_FFN);
@@ -6726,6 +6744,8 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
                 acc = acc ? ggml_add(c, acc, v) : v;
             }
             hid = norm(c, ggml_scale(c, acc, 1.0f / m.hc), m.out_norm, m.rms_eps);
+        } else if (m.giga) {                                 // (h_nextn: the gated output norm, every position)
+            hid = gated_norm(m, c, x, m.out_norm, m.out_gn_up, m.out_gn_down);
         } else
         hid = m.qwen4 ? ggml_cont_2d(c, x, m.h_dim(), T) : norm(c, x, m.out_norm, m.rms_eps);
         ggml_set_output(hid);
@@ -6748,8 +6768,12 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
     } else if (m.ds41 || m.hy4) {                            // (the streams collapsed above: the wanted positions)
         x = norm(c, x, m.out_norm, m.rms_eps);
     } else if (m.giga) {                                     // (the gated output norm)
-        if (!(out && out->all)) x = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);
-        x = gated_norm(m, c, x, m.out_norm, m.out_gn_up, m.out_gn_down);
+        if (hid && out->all) {
+            x = hid;
+        } else {
+            if (!(out && out->all)) x = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);
+            x = gated_norm(m, c, x, m.out_norm, m.out_gn_up, m.out_gn_down);
+        }
     } else {
         if (!(out && out->all)) x = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);   // the last
         x = hid && out->all ? hid : norm(c, x, m.out_norm, m.rms_eps);
@@ -7854,6 +7878,23 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         hl = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);
         hl = norm(c, hl, L.head_norm ? L.head_norm : m.out_norm, m.rms_eps);  // the next draft's input
         head_in = hl;
+    } else if (m.giga) {
+        // llama.cpp's gigachat4 graph_mtp (its PR): its own embedding, e and h through gated norms, eh_proj of [e ; h],
+        // one MLA block with its own indexer and a dense FFN, every sublayer pre- and post-normed (gated); its own head
+        // norm (the next draft's input: the block was trained on the normed state, also chaining its own) and head
+        const int il = m.n_layer;
+        auto gn = [&](ggml_tensor * t, ggml_tensor * w, int j) { return gated_norm(m, c, t, w, L.gn_up[j], L.gn_down[j]); };
+        ggml_tensor * tx = L.nx_embd ? ggml_get_rows(c, L.nx_embd, in.tokens) : te;
+        ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, gn(tx, L.enorm, GN_E), gn(hin, L.hnorm, GN_H), 0));
+        e.cur_layer = il;
+        ggml_tensor * a = giga_mla_layer(e, c, gf, L, gn(x, L.attn_norm, GN_ATTN), in, p0, T, n_kv);
+        x = ggml_add(c, x, gn(a, L.post_norm, GN_POST_ATTN));
+        ggml_tensor * f = gn(x, L.ffn_norm, GN_FFN);
+        f = ggml_mul_mat(c, L.ffn_down, glm_swiglu(c, ggml_mul_mat(c, L.ffn_gate, f), ggml_mul_mat(c, L.ffn_up, f), m.clamp_sh[il]));
+        x = ggml_add(c, x, gn(f, L.post_ffw, GN_POST_FFN));
+        hl = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);
+        hl = L.head_norm ? gn(hl, L.head_norm, GN_HEAD) : gated_norm(m, c, hl, m.out_norm, m.out_gn_up, m.out_gn_down);
+        head_in = hl;
     } else if (m.qwen4) {
         // llama.cpp's qwen4exp graph_mtp: each hc stream of h normalized on its own, eh_proj ([e ; h_s]) per stream
         // (as fc_embedding(e) + fc_hidden(h_s)), then one layer with hyper-connections and dense attention; the next
@@ -7882,7 +7923,10 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         head_in = hl;
     }
     ggml_set_output(hl);
-    ggml_tensor * probs_v = ggml_soft_max(c, ggml_mul_mat(c, m.dhead ? m.dhead : m.output, head_in));   // [n_vocab or subset]
+    ggml_tensor * lgt = ggml_mul_mat(c, m.dhead ? m.dhead : L.nx_head ? L.nx_head : m.output, head_in);
+    if (m.softcap > 0 && !m.dhead)                           // (gigachat4: its logits soft-capped, as the trunk's)
+        lgt = ggml_scale(c, ggml_tanh(c, ggml_scale(c, lgt, 1.0f / m.softcap)), m.softcap);
+    ggml_tensor * probs_v = ggml_soft_max(c, lgt);           // [n_vocab or subset]
     best = ggml_argmax(c, probs_v);
     ggml_set_output(best);
     bp = ggml_get_rows(c, ggml_reshape_2d(c, probs_v, 1, probs_v->ne[0]), best);   // its probability

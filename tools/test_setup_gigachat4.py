@@ -42,6 +42,13 @@ class GigaChat4Family(unittest.TestCase):
         self.assertIn("Noncommercial", FAM["license"])
         self.assertIn("non-commercial", FAM["about"])
 
+    def test_drafting_is_opt_in(self):
+        self.assertEqual(FAM["draft_args"], ["--mtp", "1"])
+        self.assertTrue(FAM["draft_opt_in"])
+        self.assertNotIn("--mtp", self.run_setup(draft=None)["args"])          # (setup's rules: never by default)
+        a = self.run_setup(draft="on")["args"]
+        self.assertEqual(a[a.index("--mtp") + 1], "1")
+
     def run_setup(self, **extra):
         """momoe_setup up to the config on a 12 GB card (no build, no download): the config it would write."""
         written = {}
@@ -73,7 +80,7 @@ class GigaChat4Family(unittest.TestCase):
         self.assertEqual(a[a.index("-m") + 1], "/m/gigachat4-Q4_K_M/GigaChat4-37B-A4B-Q4_K_M.gguf")
         self.assertEqual(a[a.index("--ctx") + 1], "65536")
         self.assertEqual(a[a.index("--chunk") + 1], "4096")
-        self.assertNotIn("--mtp", a)                    # (the engine does not run its MTP block yet)
+        self.assertNotIn("--mtp", a)                    # (drafting: --draft on only)
         self.assertNotIn("--draft-vocab", a)
         self.assertEqual(cfg["arch"], "gigachat4")
         self.assertEqual(cfg["model_name"], "gigachat4-37b-a4b-q4_k_m")

@@ -861,6 +861,13 @@ GGML_FAMILIES = {
                   # its prompt chunks (measured on the RTX 4070 Ti, a 9,901-token prompt: 288 / 902 / 1,246 tok/s at
                   # 512 / 2048 / 4096)
                   "chunk": 4096,
+                  # its MTP block (--draft on: setup's default leaves it out).  Where every expert is in memory it pays
+                  # on answers that think (the code prompt, 199 tokens: the Spark 67.6 -> 83.1 / 87.7 / 81.1 tok/s with
+                  # 1 / 2 / 3 drafts, the M1 Ultra 67.6 -> 77.5 / 81.3 / 80.0; the server's benchmark with thinking on,
+                  # the Spark: chat 68.0 -> 79.4 with 1, 76.7 with 2) but not in an agent session (63.9 -> 57.9 / 58.9:
+                  # its answers drafted worse, 69% of the drafts kept against 84%); with the CPU computing the experts a
+                  # 12 GB card lacks it is slower everywhere (57.7 -> 44.9 / 46.7 / 39.3)
+                  "draft_args": ["--mtp", "1"], "draft_opt_in": True,
                   "license": "Noncommercial License for individuals 1.0 (no commercial use, and no use by any "
                              "organization): https://huggingface.co/ai-sage/GigaChat4-37B-A4B-GGUF/blob/main/LICENSE.txt"},
     "hy4flash": {"title": "Hy4-flash 220B", "by": "Tencent; Project Maya's GGUFs", "arch": "hy_v4_flash",
@@ -8075,8 +8082,8 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
         args += ["--mtp", "4", "--draft-vocab", str(ROOT / "data" / DRAFT_VOCABS[a.draft_vocab or "en"])]
     if draft:                                            # (--mtp 2 measured the same as 3 on the M4 Air)
         args += ["--mtp", "3", "--mtp-gguf", str(draft)]
-    if fam.get("draft_args") and (use_draft if use_draft is not None else
-                                  unified and not mac or mac and (pool is None or pool >= 0.9 * w[0])):
+    if fam.get("draft_args") and (use_draft if use_draft is not None else not fam.get("draft_opt_in") and
+                                  (unified and not mac or mac and (pool is None or pool >= 0.9 * w[0]))):
         # drafting pays only where (nearly) every expert is in memory (Ornith-122B, --mtp 3, 300 tokens: the Spark 26.4
         # -> 33.2 tok/s, the M1 Ultra with a 36 of 38.8 GiB pool 16.4 -> 19.8); from the SSD (the M4 Air, 11 GiB) or
         # with the CPU computing the experts (a 12 GB card) it is slower: 4.1-4.5 -> 4.0, 19.1 -> 12.5
