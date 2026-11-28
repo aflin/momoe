@@ -9038,6 +9038,9 @@ def update_inkling_engine(cfgs: list) -> None:
     installed model runs it."""
     if not any(Path(c.get("exe", "")).name == INKLING_EXE for c in cfgs):
         return
+    if sys.platform == "darwin":                       # the Metal build: no cards to record (build_inkling_engine checks its source)
+        build_inkling_engine({"arch": "metal", "index": 0}, True)
+        return
     stamp = ROOT / "engine-inkling" / "BUILD.json"
     archs = json.loads(stamp.read_text(encoding="utf-8")).get("archs", []) if stamp.exists() else []
     if not archs:
