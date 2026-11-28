@@ -120,3 +120,7 @@ Writing (the second half of 300 tokens): Maya-M 14.2-15.0 tok/s (its experts' by
 Setup's install (main 1300ca94): a 13 GiB expert pool of 35.7 (the rest read from the SSD), 32K context. Against
 firefly's llama.cpp references, 512-token chunks: code 0.0023 / 98.0% the same top token (4.6 tok/s), the 9,070-token
 prompt 0.0061 / 96.0% (2.8 tok/s; the prompt read at 45 tok/s).
+
+The server's benchmark there (`server-m4air/`): short chat 3.8 tok/s, agent session 3.7, prompts 46 / 42 tok/s (4K /
+16K; the 16K prompt's first token 396 s). Answers, tool calls (whole, streamed, after the result, Anthropic) and 4 of 4
+arithmetic right.

@@ -133,7 +133,7 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
 | DeepSeek-V4.1-Flash IST-DAS 2.00 bpw | 3.8 (`strata-dsv41`) | 19.2 (DSpark) | - | 7.4 | - |
 | Inkling-2-Mini UD-IQ4_XS | 46.4 (`strata-inkling`) | 51.5 | - | 41.6 | 14.8 |
 | GigaChat4 37B-A4B Q4_K_M | 46.3 | 68.2 | - | 68.2 | 18.2 (a 14 GiB pool) |
-| Hy4-flash Maya-XS (IQ2_XXS) | 16.8 | 20.6 | - | 13.3 (a 30 GiB pool) | - |
+| Hy4-flash Maya-XS (IQ2_XXS) | 16.8 | 20.6 | - | 13.3 (a 30 GiB pool) | 3.8 (a 13 GiB pool, from the SSD) |
 | Flash-Next NVFP4 | Strata's own packs: a PC with an NVIDIA card only, not tested in MoMoE | | | | |
 
 - **Engines:** on the PC, Strata's engine runs the Flash-Next and Qwen3.6 families, and `momoe-cuda` runs the rest
@@ -153,13 +153,21 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
   individuals only): against llama.cpp's PR built on each machine, KL 0.0008-0.0060 on four prompts up to 9,901 tokens.
   Prompts read at 1,711 / 1,981 tok/s on the PC (4K / 16K; llama.cpp's PR at its best placement 497-515), 2,032 / 1,761
   on the Spark, 797 / 641 on the M1 Ultra; llama.cpp's PR wrote 43-45 / 56-58 / 34-35 tok/s there
-  ([bench/results/2026-11-27-gigachat4](bench/results/2026-11-27-gigachat4)).
+  ([bench/results/2026-11-27-gigachat4](bench/results/2026-11-27-gigachat4)). Its MTP block drafts (`setup --draft
+  on`: `--mtp 1`) but setup leaves it out: on the Spark it took chat with thinking from 68.0 to 79.4 tok/s and the
+  agent session from 63.9 down to 57.9 ([bench/results/2026-11-28-gigachat4-mtp](bench/results/2026-11-28-gigachat4-mtp)).
+  Q6_K and Q8_0 are in setup's size menu (measured on the Spark: 51.6 / 48.0 tok/s, Q4_K_M's KL against Q8_0
+  0.028-0.116); setup suggests Q4_K_M.
 - **Hy4-flash** (Tencent, 220B; Project Maya's Maya-XS: a 45 GB model file and the 63 GB FP8 Engram table, read from
   the SSD as needed): checked against llama.cpp (15fcfc735: later llama.cpp refuses these files) on the PC and the
   Spark, KL 0.0027-0.0082. Prompts read at 599 / 637 tok/s on the PC (llama.cpp at its best 189, writing 18.0), 578 /
-  579 on the Spark (llama.cpp 521, writing 17-20), 243 / 227 on the M1 Ultra. On the M1 Ultra setup's config holds every
-  expert (~45 GiB of Metal); it was measured with a 30 GiB pool
-  ([bench/results/2026-11-27-hy4](bench/results/2026-11-27-hy4)).
+  579 on the Spark (llama.cpp 521, writing 17-20), 243 / 227 on the M1 Ultra, 46 / 42 on the M4 Air. On a 64 GB Mac
+  setup keeps a 29-30 GiB pool ([bench/results/2026-11-27-hy4](bench/results/2026-11-27-hy4)). Drafting: Tencent's
+  file has no MTP layer; AngelSlim's Q4_K_M_MTP_Q8_0 carries one, read from that file as it is (`setup --draft on`
+  where the GPU shares the memory: a 101.5 GB download). On the Spark it took chat from 20.6 to 27.0-28.2 tok/s and the
+  agent session from 18.5-18.7 to 20.0-22.4 ([bench/results/2026-11-28-hy4-mtp](bench/results/2026-11-28-hy4-mtp)).
+  Where a GPU shares 96 GB or more setup suggests Maya-M (3-bit: 14-15 tok/s on the Spark, 22.7 drafting; Maya-XS's KL
+  against it 0.10-0.12).
 - **MiMo-V2.6-Flash-MOPD** (Xiaomi, September 2026; V2.5's architecture trained further) and **MiMo-V2.5**
   (310B-A15B, a 97 GB file each): on the PC, with 63 GB of RAM, most of the experts are read from the SSD as tokens
   need them: 5.4-5.9 tok/s writing and 33-35 tok/s reading real text (2048-token chunks read ~66, but leave a 12 GB card
