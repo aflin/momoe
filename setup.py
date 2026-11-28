@@ -9150,11 +9150,7 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
            "model_name": f"{fam['name']}-{model.lower()}", "arch": fam["arch"], "drafting": "off",
            "log": str(ROOT / "logs" / (cfg_path.stem + ".log")), "lib_dirs": lib_dirs, "port": port, "setup_tag": tag,
            "gpu": [c["index"] for c in cards] if len(cards) > 1 else cards[0]["index"],
-           "gpus_asked": True,                          # chosen at setup: not asked again at start (as the Flash-Next path)
-           # strata-inkling 0.1.70 without a drafter gives the room it held for one to the K/V in VRAM, and then reads a long
-           # prompt far slower: on an RTX 4070 Ti, a 16K-token prompt 139.6 tok/s against 551 (writing 23.7 against 18.9).
-           # STRATA_INK_DRAFTER=dspark keeps 0.1.69's plan (the room held, drafting still off: --draft off)
-           "env": {"STRATA_INK_DRAFTER": "dspark"}}
+           "gpus_asked": True}                          # chosen at setup: not asked again at start (as the Flash-Next path)
     if par and par > 1:
         # opt-in: requests decode together in the engine's slots.  On an RTX 4070 Ti four slots gave 65.1 tok/s in all
         # against 38.0 one after another, each request taking about twice as long: one at a time is the default

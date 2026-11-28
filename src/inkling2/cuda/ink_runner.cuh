@@ -2936,9 +2936,24 @@ struct InkCudaRunner {
             // DFlash 2 as the drafter (STRATA_INK_DRAFTER=dflash2): its weights, rings and scratch come out of what the K/V may take
             const size_t df2_extra = df2_replaces_dspark(m.path) ? ((opt5060_r.compact_vram && m.all_sf4_vram) ? df2_real_bytes(max_slots)
                                                                                                                : ((df2_total_mib(df2_variant(vtot < (24ull << 30)), max_slots) + 180) << 20)) : 0ull;
+            // MoMoE: the prompt attention's buffers (ensure_pf_attn, made with the first chunk of 128 tokens or more) and the free
+            // memory it asks for beside them (made at the end of the load, pf_load_now).  Without that room it declines and the prompt is read by the one-token kernel
+            // (k_ink_flash_gqa_gqa3), whose cost grows with the context: on an RTX 4070 Ti (UD-Q8_K_XL, 270 MiB left after the
+            // load) a 16K-token prompt read at 88 tok/s instead of about 350.  Sized as ensure_pf_attn sizes them (its larger form).
+            const size_t pf_attn_reserve = [&]() -> size_t {
+                constexpr int Q_CH = 256;
+                auto al256 = [](size_t x) { return (x + 255ull) & ~255ull; };
+                const size_t q_b  = (size_t)kInkHeads * max_batch * kInkHeadDim * sizeof(__nv_bfloat16);
+                const size_t kv_b = (size_t)kInkHeads * kInkPfKvTile * kInkHeadDim * sizeof(__nv_bfloat16);
+                const size_t s_b  = (size_t)kInkHeads * Q_CH * kInkPfKvTile * sizeof(float);
+                const size_t p_b  = (size_t)kInkHeads * Q_CH * kInkPfKvTile * sizeof(__nv_bfloat16);
+                const size_t o_b  = (size_t)kInkHeads * Q_CH * kInkHeadDim * sizeof(float);
+                const size_t ml_b = (size_t)kInkHeads * Q_CH * sizeof(float);
+                return al256(q_b) + 2 * al256(kv_b) + al256(s_b) + al256(p_b) + 2 * al256(o_b) + 2 * al256(ml_b);
+            }();
             const size_t ws_reserve = df2_extra + ((opt5060_r.compact_vram && opt5060_r.compact_kv && m.all_sf4_vram)
                 ? ((size_t)max_batch * (size_t)(520ull << 10) + kCompactWsConstBytes)
-                : (strata::core::ink_runner_ws_reserve_bytes(max_slots, m.man.has_dspark) + (wddm_fl / 2) + rtx_extra_res));
+                : (strata::core::ink_runner_ws_reserve_bytes(max_slots, m.man.has_dspark) + (wddm_fl / 2) + rtx_extra_res + pf_attn_reserve));
             swa_in_host = (opt5060_r.compact_vram && max_slots >= 16 && !m.ls_active);
             std::memset(swa_pinned, 0, sizeof(swa_pinned));
             n_swa_pinned = 0;
@@ -4270,6 +4285,7 @@ struct InkCudaRunner {
 
     // Strictly O(1)-VRAM prefill attention scratch (fixed KV_TILE = 2048 -> ~114 MiB forever, fixes #6609 & #6605!).
     // Non-fatal: returns false if VRAM is tight so caller seamlessly falls back to zero-VRAM k_ink_flash_gqa_gqa3!
+    bool pf_load_now = false;   // MoMoE: ensure_pf_attn called at the end of the load, into the room the K/V plan kept for it
     bool ensure_pf_attn(int /*K_len*/) {
         constexpr int Q_CH = 256;
         if (d_pf_q && pf_kv_cap >= kInkPfKvTile) return true;
@@ -4290,8 +4306,8 @@ struct InkCudaRunner {
             : (al256(q_b) + 2 * al256(kv_b) + al256(s_b) + al256(p_b) + 2 * al256(o_b) + 2 * al256(ml_b));
         size_t vf = 0, vt = 0;
         const int dev = m.ls_active ? m.stage_gpu[cur_stage] : m.primary_gpu;
-        const size_t pf_guard = m.all_sf4_vram ? (48ull << 20)
-                              : (ink_rtx5060ti_cfg(dev).pack ? (64ull << 20) : (192ull << 20));
+        const size_t pf_guard = pf_load_now ? 0u : (m.all_sf4_vram ? (48ull << 20)
+                              : (ink_rtx5060ti_cfg(dev).pack ? (64ull << 20) : (192ull << 20)));   // MoMoE: none at load (the plan kept the room)
         if (ink_cuda_mem_info(&vf, &vt, dev) != cudaSuccess || vf < need + pf_guard) return false;
         if (m.all_sf4_vram && !m.ls_active) {
             if (cudaMalloc(&d_pf_slab, need) != cudaSuccess) {
