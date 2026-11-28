@@ -3960,6 +3960,19 @@ class Service:
             self.stop_ids = {int(eos)}
             self.parser_cls = dsml.DsmlOutputParser
             self._force_text = dsml.to_dsml_force
+        elif family == "gigachat4":
+            # GigaChat4: a turn ends with <|message_sep|> (its token's text holds the two line breaks after it) or
+            # </s>; its tool calls are DSML's with the ｜GCML｜ marker (serve/dsml.py)
+            from serve import dsml
+            ids = set()
+            for t in ("<|message_sep|>\n\n", "</s>"):
+                with contextlib.suppress(Exception):
+                    one = self.tok.encode(t, parse_special=True)
+                    if len(one) == 1:
+                        ids.add(int(one[0]))
+            self.stop_ids = ids or self.stop_ids
+            self.parser_cls = dsml.DsmlOutputParser
+            self._force_text = dsml.to_gcml_force
         elif family == inkling_kind.ARCH:
             # Inkling-2-Mini (upstream Strata's serve/inkling_dialect.py): its end tokens, its channel tokens read by
             # InklingOutputParser, a forced call opened in its own form.  The channel tags' ids, so a tag the model
@@ -4687,6 +4700,11 @@ class Service:
             rendered = self.template.render(inkling_dialect.prepare_messages(messages, has_tools=bool(tools), thinking=on),
                                             tools=tools, **tk)
             return inkling_dialect.finish_prompt(rendered, has_tools=bool(tools), thinking=on)
+        if self.family == "gigachat4":                 # its template's switch is `reasoning` (on unless false); no levels
+            off = kwargs.get("enable_thinking") is False
+            kwargs = {k: v for k, v in kwargs.items() if k not in ("reasoning_effort", "enable_thinking")}
+            if off:
+                kwargs["reasoning"] = False
         if self.glm and kwargs.get("reasoning_effort"):     # GLM-5's levels: low, high and max (its default)
             kwargs = dict(kwargs)
             g = {"low": "low", "medium": "high"}.get(kwargs["reasoning_effort"])
@@ -8319,7 +8337,7 @@ def main() -> int:
                   fit_max_tokens=a.fit_max_tokens or (not a.no_fit_max_tokens and cfg.get("fit_max_tokens") is not False))
     if a.engine == "strata":                            # the model card's sampling when nothing else is said (see MODEL_CARD_SAMPLING)
         svc.model_arch = cfg.get("arch") or "qwen4exp"
-        svc.set_family(svc.model_arch if svc.model_arch in ("deepseek41", inkling_kind.ARCH) else None)
+        svc.set_family(svc.model_arch if svc.model_arch in ("deepseek41", inkling_kind.ARCH, "gigachat4") else None)
         if svc.model_arch == inkling_kind.ARCH:
             try:
                 svc.inkling_image_max_px = inkling_kind.image_cap_pixels(cfg)

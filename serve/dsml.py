@@ -12,6 +12,10 @@ DeepSeek-V4.1 writes a tool call as (the model's own chat template, the same byt
 `｜DSML｜` is one token (id 128825, a user-defined one, so it is also text when a request is tokenized).  String
 values are written as they are; every other type is JSON (string="false").
 
+GigaChat4 writes the same block with `｜GCML｜` in place of `｜DSML｜` and no space after it (`<｜GCML｜tool_calls>`,
+`<｜GCML｜invoke name="...">`, `<｜GCML｜parameter name="..." string="true">`; its chat template's render_gcml_*): the
+same translator reads both.
+
 The server's OutputParser (serve/frontend.py) reads the Qwen form `<tool_call><function=NAME><parameter=P>...`, with
 its streaming of tool arguments, its calls inside the thinking and its recovery rules.  DsmlTranslator rewrites the
 DSML text into that form as it streams (holding back only a tag that is still arriving), and DsmlOutputParser is the
@@ -26,18 +30,22 @@ from pathlib import Path
 from serve.frontend import Event, OutputParser
 
 DSML = "｜DSML｜"
+GCML = "｜GCML｜"               # (GigaChat4's)
 _OPEN = "<" + DSML
 _CLOSE = "</" + DSML
+_OPENS = (_OPEN, "<" + GCML)
+_CLOSES = (_CLOSE, "</" + GCML)
 _TAG_MAX = 600                  # a tag (a tool name, a parameter name) longer than this is text, not held any further
 
-_CALLS = re.compile(r"<｜DSML｜\s*(?:tool_|function_)?calls\s*>")
-_CALLS_END = re.compile(r"</｜DSML｜\s*(?:tool_|function_)?calls\s*>")
-_INVOKE = re.compile(r'<｜DSML｜\s*invoke\s+name\s*=\s*"([^"]*)"\s*>')
-_INVOKE_END = re.compile(r"</｜DSML｜\s*invoke\s*>")
-_PARAM = re.compile(r'<｜DSML｜\s*parameter\s+name\s*=\s*"([^"]*)"(?:\s+string\s*=\s*"(true|false)")?\s*>')
-_PARAM_END = re.compile(r"</｜DSML｜\s*parameter\s*>")
-# a tag cut short is held while it can still become one of those: "<", "<｜DS", '<｜DSML｜ invoke name="get_we'
-_PARTIAL = re.compile(r"^</?(?:｜(?:D(?:S(?:M(?:L(?:｜[^<>]*)?)?)?)?)?)?$")
+_M = r"｜(?:DSML|GCML)｜"
+_CALLS = re.compile(r"<" + _M + r"\s*(?:tool_|function_)?calls\s*>")
+_CALLS_END = re.compile(r"</" + _M + r"\s*(?:tool_|function_)?calls\s*>")
+_INVOKE = re.compile(r"<" + _M + r'\s*invoke\s+name\s*=\s*"([^"]*)"\s*>')
+_INVOKE_END = re.compile(r"</" + _M + r"\s*invoke\s*>")
+_PARAM = re.compile(r"<" + _M + r'\s*parameter\s+name\s*=\s*"([^"]*)"(?:\s+string\s*=\s*"(true|false)")?\s*>')
+_PARAM_END = re.compile(r"</" + _M + r"\s*parameter\s*>")
+# a tag cut short is held while it can still become one of those: "<", "<｜DS", '<｜DSML｜ invoke name="get_we', "<｜GC"
+_PARTIAL = re.compile(r"^</?(?:｜(?:(?:D(?:S(?:M(?:L(?:｜[^<>]*)?)?)?)?)|(?:G(?:C(?:M(?:L(?:｜[^<>]*)?)?)?)?))?)?$")
 
 
 def _could_still_be_a_tag(s: str) -> bool:
@@ -108,7 +116,7 @@ class DsmlTranslator:
         if gt < 0:
             return "wait" if _could_still_be_a_tag(s) else None
         head = s[:gt + 1]
-        if not (head.startswith(_OPEN) or head.startswith(_CLOSE)):
+        if not (head.startswith(_OPENS) or head.startswith(_CLOSES)):
             return None
         out = outl.append
         m = _PARAM_END.fullmatch(head)
@@ -254,3 +262,16 @@ def to_dsml_force(force: str | None) -> str | None:
     if name.endswith(">\n"):
         return head + f'{_OPEN} invoke name="{name[:-2]}">\n'
     return head + f'{_OPEN} invoke name="{name}'
+
+
+def to_gcml_force(force: str | None) -> str | None:
+    """The same for GigaChat4: its spelling, no space after the marker (`<｜GCML｜tool_calls>`)."""
+    if not force:
+        return force
+    head = "<" + GCML + "tool_calls>\n"
+    marker = "<function="
+    at = force.find(marker)
+    name = force[at + len(marker):] if at >= 0 else ""
+    if name.endswith(">\n"):
+        return head + f'<{GCML}invoke name="{name[:-2]}">\n'
+    return head + f'<{GCML}invoke name="{name}'

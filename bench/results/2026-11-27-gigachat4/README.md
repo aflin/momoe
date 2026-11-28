@@ -1,0 +1,65 @@
+# 2026-11-27: GigaChat4-37B-A4B on the PC
+
+Giga's GigaChat4-37B-A4B (ai-sage's GGUFs at 67a25353, Q4_K_M, 23.3 GB): 37B parameters, 4B active; 24 Gated DeltaNet
+blocks and 8 MLA blocks (RoPE with YaRN on 64 of the key's 192 dimensions, a sigmoid output gate) with a lightning
+indexer that keeps the 2,048 best positions for each token, every norm gated by a rank-16 LoRA, 192 experts (top-8,
+sigmoid router) and a shared one, 1 dense lead block, one MTP block (not run yet). llama.cpp's `gigachat4` (PR #32767);
+MoMoE runs it on its ggml engine (src/metal: `giga`). License: non-commercial use by individuals only.
+
+Machine: firefly, RTX 4070 Ti 12 GB (sm_89), Ryzen 9 5950X, 63 GB of RAM, CUDA 13.0, driver 580.178.04.
+
+## Against llama.cpp
+
+llama.cpp's PR branch (0541e50e2) on the same card, `--n-cpu-moe 20`, its greedy answer with the top-20
+log-probabilities (`llref.sh`; the `.prompt` and `.tok` files here, the `.kl` files are not kept). KL over 199 steps fed
+llama.cpp's own tokens, MoMoE in 512-token chunks as llama.cpp's batches:
+
+| Prompt | KL mean / p99 | Same top token |
+| --- | --- | ---: |
+| code (36 tokens) | 0.0027 / 0.0745 | 99.5% |
+| medical (49 tokens) | 0.0027 / 0.0609 | 100% |
+| a document (1,555 tokens) | 0.0046 / 0.0774 | 98.5% |
+| a longer document (9,901 tokens: the indexer chooses) | 0.0060 / 0.1067 | 97.5% |
+
+The CPU's experts off (`MOMOE_QWEN_HYBRID=0`), the code prompt: 0.0025. Run on its own picks, MoMoE's greedy answer was
+llama.cpp's for all 64 tokens of two short prompts and parted at near-ties on two others (token 19: 0.466 / 0.457 in
+llama.cpp, token 39 of the 9,907-token prompt: 0.370 / 0.369 in MoMoE).
+
+The answer moves with the size of the prompt's batches in both engines, by about the same amount: the 1,555-token prompt
+read in one 2,048-token chunk against llama.cpp's 512-token batches 0.0160, against llama.cpp's own 2,048-token batches
+(`-b 2048 -ub 2048`) 0.0043; MoMoE's 512 against llama.cpp's 2,048 0.0092. llama.cpp's two greedy answers part at token
+71. So the larger chunks setup writes (4096) are read as llama.cpp reads with large batches.
+
+MoMoE's tokenizer (the `gigachat4` pre-tokenizer: o200k's pattern, no ignore_merges, a bos) and the server's rendering of
+the chat template gave llama.cpp's tokens for all four prompts.
+
+## Speed on the PC
+
+The server's benchmark (`tools/strata_bench.py`, 3 runs each, `server/`), setup's config (64K context, chunk 4096, the
+CPU computing the experts the card does not hold):
+
+| | MoMoE |
+| --- | ---: |
+| short chat, writing (tok/s) | 46.3 |
+| agent session, writing | 50.4 |
+| 4K prompt, reading | 1,711 |
+| 16K prompt, reading | 1,981 |
+| agent session, first token | 2.20 s |
+
+The engine alone (`--ctx 16384`, 199 tokens): writing 48-56 tok/s in the second half of the answer; the 9,901-token
+prompt read at 288 / 902 / 1,246 tok/s in chunks of 512 / 2048 / 4096. The kept decode graph (as Ling's) took writing
+from 49-51 to 53.5-56.4 tok/s.
+
+llama.cpp's PR on the same card (`llama-bench`, `--n-cpu-moe 18`, the most on the card; 17 runs out of memory;
+`llama-bench-firefly-q4_k_m.txt`): prompt 510 / 515 / 497 tok/s at 512 / 4,096 / 16,384 tokens, writing 43.1 (tg128),
+43.6 and 45.2 after 4,096 and 16,384 tokens. Its server with `--n-cpu-moe 20` (32K context does not fit with 18): 38.6 tok/s
+on the code prompt.
+
+## Through the server (Q4_K_M)
+
+- Answers right (Canberra), tool calls whole, streamed, after the result and through the Anthropic API, 4 of 4
+  arithmetic right.
+- Thinking off (`reasoning_effort: none`, `enable_thinking: false`: the template's `reasoning`): answers without a
+  thinking block.
+- A code answer, medium effort, 600 tokens: 49.5 tok/s.
+- The agent session's turns reused all but 5 tokens of what the conversation had read before.

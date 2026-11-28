@@ -158,7 +158,10 @@ PRE_PATTERNS = {"qwen35": QWEN35_PATTERN, "qwen2": QWEN2_PATTERN, "minimax-m2": 
                 "lfm2": CHATGLM4_PATTERN, "flint": FLINT_PATTERNS[-1],
                 "pixtral": CHATGLM4_PATTERN,   # (Nemotron 3.5 Lightning: llama-vocab.cpp's LLAMA3 group, as lfm2)
                 "gemma4": GEMMA4_PATTERN, "bailingmoe2": BAILINGMOE_PATTERN, "bailingmoe": BAILINGMOE_PATTERN,
-                "deepseek3": DEEPSEEK3_PATTERNS[-1], "o200k": O200K_PATTERN}
+                "deepseek3": DEEPSEEK3_PATTERNS[-1], "o200k": O200K_PATTERN,
+                # `gigachat4` (GigaChat4, llama.cpp's PR: LLAMA_VOCAB_PRE_TYPE_GIGACHAT4): the o200k pattern, without
+                # ignore_merges; a bos added
+                "gigachat4": O200K_PATTERN}
 SPM = {"gemma4"}                              # SentencePiece-style BPE (above): no byte mapping
 SPACE = "\u2581"
 PRE_SEQUENCES = {"flint": FLINT_PATTERNS, "deepseek3": DEEPSEEK3_PATTERNS}
@@ -168,7 +171,7 @@ PRE_ALIASES = {"joyai-llm": "deepseek3", "deepseek-v3": "deepseek3", "deepseek-v
 IGNORE_MERGES = {"glm4", "glm5", "lfm2", "pixtral", "o200k"}
 # llama.cpp adds a bos token to these (add_bos); their chat templates write it as {{ bos_token }}: the pack names it
 # (`bos_token` in tokenizer.json) for the server's ChatTemplate
-ADD_BOS = {"lfm2", "pixtral", "gemma4", "deepseek3"}
+ADD_BOS = {"lfm2", "pixtral", "gemma4", "deepseek3", "gigachat4"}
 
 
 class Tokenizer:

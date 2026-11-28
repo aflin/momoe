@@ -1,0 +1,6 @@
+| gigachat4 37B.A4B Q4_K - Medium |  21.65 GiB |    38.26 B | CUDA       |  99 |         18 |   1 |           pp512 |       510.23 ± 17.59 |
+| gigachat4 37B.A4B Q4_K - Medium |  21.65 GiB |    38.26 B | CUDA       |  99 |         18 |   1 |          pp4096 |        514.91 ± 2.76 |
+| gigachat4 37B.A4B Q4_K - Medium |  21.65 GiB |    38.26 B | CUDA       |  99 |         18 |   1 |         pp16384 |        496.67 ± 1.87 |
+| gigachat4 37B.A4B Q4_K - Medium |  21.65 GiB |    38.26 B | CUDA       |  99 |         18 |   1 |           tg128 |         43.12 ± 0.45 |
+| gigachat4 37B.A4B Q4_K - Medium |  21.65 GiB |    38.26 B | CUDA       |  99 |         18 |   1 |   tg128 @ d4096 |         43.57 ± 0.00 |
+| gigachat4 37B.A4B Q4_K - Medium |  21.65 GiB |    38.26 B | CUDA       |  99 |         18 |   1 |  tg128 @ d16384 |         45.18 ± 0.00 |

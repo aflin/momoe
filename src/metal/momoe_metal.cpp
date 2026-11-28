@@ -173,7 +173,11 @@ struct Layer {
     ggml_tensor *eg_q = nullptr, *eg_k = nullptr, *eg_wkv = nullptr;
     ggml_tensor *comp_cache = nullptr, *cst_kv = nullptr, *cst_sc = nullptr;
     int ratio = 0, kv_src = -1, topk_src = -1, eg = -1;
+    // gigachat4: each RMS norm gated by a rank-16 LoRA (gn_up, gn_down: norm * 2 sigmoid(down silu(up norm))) - the
+    // block's pre-attention, post-attention, pre-FFN and post-FFN norms (GN_ATTN..GN_POST_FFN) and its MLA's q_a and kv_a
+    ggml_tensor *gn_up[6] = {}, *gn_down[6] = {};
 };
+enum { GN_ATTN, GN_POST_ATTN, GN_FFN, GN_POST_FFN, GN_Q_A, GN_KV_A };
 
 struct Model {
     int n_embd, n_layer, n_head, n_head_kv, head_dim, n_rot, n_expert, n_used, n_ff_exp, n_vocab;
@@ -248,6 +252,15 @@ struct Model {
     // part in the cache), the query without a LoRA, a sigmoid gate per head; no mHC, no indexer.  The MoE as glm5-next's
     // with DeepSeek's group selection (n_groups groups, the n_group_used best by their two best biased scores)
     bool ling = false;
+    // gigachat4 (GigaChat4-37B-A4B): Qwen-style Gated DeltaNet blocks (key heads repeated, not tiled, onto the value
+    // heads; the output gate 2 sigmoid(z)) and MLA blocks with RoPE on n_rot of the key (YaRN: yarn_*), the q and kv
+    // latents through gated norms scaled by sqrt(n_embd / rank), a sigmoid output gate, a lightning indexer keeping the
+    // idx_top_k best positions (its key one row per position in idx_raw); every norm gated (Layer::gn_*), the residual
+    // branches post-normed too; glm5-next's MoE; the logits soft-capped
+    bool giga = false;
+    int yarn_ctx_orig = 0;
+    float yarn_freq_scale = 1, yarn_ext = 0, yarn_attn_factor = 1, yarn_beta_fast = 32, yarn_beta_slow = 1, kq_scale = 0;
+    ggml_tensor *out_gn_up = nullptr, *out_gn_down = nullptr;
     int n_groups = 0, n_group_used = 0;
     float rope_base_swa = 0, softcap = 0;
     ggml_tensor *rope_freqs = nullptr;
@@ -735,7 +748,7 @@ static void cpu_parts(const Model & m, const Layer & L, CpuExperts & C) {
     C.gate_row = C.gate ? ggml_row_size(C.gate_type, L.exp_ne[0][0]) : 0;
     C.gelu = m.gemma4;
     C.oai = m.mm3;
-    C.limit = m.ling || m.glm5 ? m.clamp_exp[&L - m.layers.data()] : 0.0f;   // (glm5-next: as glm_swiglu)
+    C.limit = m.ling || m.glm5 || m.giga ? m.clamp_exp[&L - m.layers.data()] : 0.0f;   // (glm5-next: as glm_swiglu)
     C.up_row0 = 0;
     if (m.gemma4) {                                          // gate | up in one tensor: GEGLU
         C.n_ff /= 2;
@@ -1449,9 +1462,11 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     if (!g) die("cannot read %s as GGUF", path);
     std::string arch = gguf_get_val_str(g, gguf_find_key(g, "general.architecture"));
     if (arch != "qwen35moe" && arch != "qwen4exp" && arch != "nemotron_h_moe" && arch != "glm5-next" && arch != "lfm2moe"
-        && arch != "flint" && arch != "gemma4" && arch != "bailingmoe3" && arch != "deepseek41" && arch != "mimo2" && arch != "minimax-m3")
-        die("%s: only qwen35moe, qwen4exp, nemotron_h_moe, glm5-next, lfm2moe, flint, gemma4, bailingmoe3, deepseek41, mimo2 and minimax-m3 "
-            "models", arch.c_str());
+        && arch != "flint" && arch != "gemma4" && arch != "bailingmoe3" && arch != "deepseek41" && arch != "mimo2" && arch != "minimax-m3"
+        && arch != "gigachat4")
+        die("%s: only qwen35moe, qwen4exp, nemotron_h_moe, glm5-next, lfm2moe, flint, gemma4, bailingmoe3, deepseek41, mimo2, "
+            "minimax-m3 and gigachat4 models", arch.c_str());
+    m.giga = arch == "gigachat4";
     m.qwen4 = arch == "qwen4exp";
     m.nemo = arch == "nemotron_h_moe";
     m.glm5 = arch == "glm5-next";
@@ -1655,6 +1670,77 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         m.full_attn_interval = 0;
         m.rope_base = 0;
         for (int j = 0; j < 4; ++j) m.sections[j] = 0;
+    } else if (m.giga) {                                     // llama.cpp's gigachat4.cpp load_arch_hparams (its PR)
+        const std::vector<bool> recr = gguf_barr(g, k("attention.recurrent_layers"));
+        if ((int) recr.size() < m.n_layer) die("the per-block arrays are shorter than the model");
+        m.layers.resize(m.n_layer);
+        for (int il = 0; il < m.n_layer; ++il) {
+            m.layers[il].recurrent = recr[il];
+            m.layers[il].kind = recr[il] ? 0 : 'a';
+        }
+        if (gguf_int(g, k("attention.head_count_kv")) != 1) die("gigachat4: MLA with one KV head only");
+        m.n_head_kv = 1;
+        m.head_dim = 0;
+        m.n_dense = has("leading_dense_block_count") ? gguf_int(g, k("leading_dense_block_count")) : 0;
+        m.n_expert = gguf_int(g, k("expert_count"));
+        m.n_used = gguf_int(g, k("expert_used_count"));
+        m.n_ff_exp = gguf_int(g, k("expert_feed_forward_length"));
+        m.exp_scale = gguf_float(g, k("expert_weights_scale"));
+        if (gguf_int(g, k("expert_gating_func")) != 2) die("gigachat4: only the sigmoid router");
+        if (has("expert_weights_norm") && !gguf_get_val_bool(g, gguf_find_key(g, k("expert_weights_norm").c_str())))
+            die("gigachat4: only normalized expert weights");
+        if (has("expert_group_count") && gguf_int(g, k("expert_group_count")) > 1) die("gigachat4: no expert groups");
+        if (has("expert_shared_count") && gguf_int(g, k("expert_shared_count")) != 1) die("gigachat4: one shared expert only");
+        if (gguf_int(g, k("norm_gate_rank")) < 1) die("gigachat4: the norms' gate rank");
+        m.rms_eps = gguf_float(g, k("attention.layer_norm_rms_epsilon"));
+        m.ssm_conv = gguf_int(g, k("ssm.conv_kernel"));
+        m.ssm_state = gguf_int(g, k("ssm.state_size"));
+        m.ssm_groups = gguf_int(g, k("ssm.group_count"));
+        m.ssm_dt_rank = gguf_int(g, k("ssm.time_step_rank"));
+        m.ssm_inner = gguf_int(g, k("ssm.inner_size"));
+        if (m.ssm_dt_rank % m.ssm_groups || m.ssm_inner != m.ssm_state * m.ssm_dt_rank) die("gigachat4: the SSM's heads");
+        m.q_lora = gguf_int(g, k("attention.q_lora_rank"));
+        m.kv_lora = gguf_int(g, k("attention.kv_lora_rank"));
+        m.mla_k = gguf_int(g, k("attention.key_length_mla"));
+        m.mla_v = gguf_int(g, k("attention.value_length_mla"));
+        m.n_rot = gguf_int(g, k("rope.dimension_count"));
+        if (m.q_lora < 1 || m.n_rot < 2 || m.n_rot >= m.mla_k) die("gigachat4: the MLA's sizes");
+        m.rope_base = gguf_float(g, k("rope.freq_base"));
+        // YaRN as llama.cpp sets it up (llama-context.cpp, the file's log multiplier / 0.1: [TAG_DEEPSEEK2_YARN_LOG_MUL_FIX])
+        if (has("rope.scaling.type") && gguf_get_val_str(g, gguf_find_key(g, k("rope.scaling.type").c_str())) == std::string("yarn")) {
+            const float factor = gguf_float(g, k("rope.scaling.factor"));
+            m.yarn_freq_scale = 1.0f / factor;
+            m.yarn_ctx_orig = gguf_int(g, k("rope.scaling.original_context_length"));
+            if (has("rope.scaling.yarn_beta_fast")) m.yarn_beta_fast = gguf_float(g, k("rope.scaling.yarn_beta_fast"));
+            if (has("rope.scaling.yarn_beta_slow")) m.yarn_beta_slow = gguf_float(g, k("rope.scaling.yarn_beta_slow"));
+            const float log_mul = has("rope.scaling.yarn_log_multiplier") ? gguf_float(g, k("rope.scaling.yarn_log_multiplier")) / 0.1f : 0.0f;
+            auto mscale = [&](float ms) { return factor <= 1.0f ? 1.0f : 0.1f * ms * logf(factor) + 1.0f; };
+            m.yarn_ext = factor > 1.0f ? 1.0f : 0.0f;
+            const float af = log_mul != 0.0f ? mscale(1.0f) / mscale(log_mul) : mscale(1.0f);   // (mscale 1)
+            m.yarn_attn_factor = m.yarn_ext != 0.0f ? af / (1.0f + 0.1f * logf(factor)) : af;
+            // the kq scale (yarn_kq_scale): the original attention factor, mscale with the log multiplier, squared
+            const float org = m.yarn_attn_factor * (1.0f + 0.1f * logf(factor));
+            const float ms = org * (1.0f + 0.1f * log_mul * logf(factor));
+            m.kq_scale = ms * ms / sqrtf((float) m.mla_k);
+        } else {
+            m.kq_scale = 1.0f / sqrtf((float) m.mla_k);
+        }
+        m.idx_heads = gguf_int(g, k("attention.indexer.head_count"));
+        m.idx_dim = gguf_int(g, k("attention.indexer.key_length"));
+        m.idx_top_k = gguf_int(g, k("attention.indexer.top_k"));
+        if (m.idx_top_k < 1 || m.idx_dim < m.n_rot) die("gigachat4: only the files with the sparse attention's indexer");
+        if (has("attention.indexer.types")) {
+            const std::vector<bool> full = gguf_barr(g, k("attention.indexer.types"));
+            for (int il = 0; il < m.n_layer; ++il)
+                if (!recr[il] && (il >= (int) full.size() || !full[il])) die("gigachat4: an attention block without the indexer");
+        }
+        m.clamp_exp = gguf_per_block_f(g, k("swiglu_clamp_exp"), m.n_layer + nextn, 0.0f);
+        m.clamp_sh = has("swiglu_clamp_shexp") ? gguf_per_block_f(g, k("swiglu_clamp_shexp"), m.n_layer + nextn, 0.0f)
+                                               : m.clamp_exp;
+        m.softcap = has("final_logit_softcapping") ? gguf_float(g, k("final_logit_softcapping")) : 0.0f;
+        m.full_attn_interval = 0;
+        for (int j = 0; j < 4; ++j) m.sections[j] = 0;
+        if (e.load_mtp) die("gigachat4: its MTP block is not done yet (no drafting)");
     } else if (m.ling) {                                     // llama.cpp's bailingmoe3.cpp load_arch_hparams
         const std::vector<uint64_t> kv = gguf_uarr(g, k("attention.head_count_kv"));
         if ((int) kv.size() < m.n_layer) die("the per-block arrays are shorter than the model");
@@ -1870,7 +1956,7 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     m.n_head_kv = gguf_int(g, k("attention.head_count_kv"));
     m.head_dim = gguf_int(g, k("attention.key_length"));
     }   // (the indented block below is qwen35moe / qwen4exp only)
-    if (!m.nemo && !m.glm5 && !m.lfm && !m.gemma4 && !m.ling && !m.ds41) {
+    if (!m.nemo && !m.glm5 && !m.lfm && !m.gemma4 && !m.ling && !m.ds41 && !m.giga) {
     m.n_rot = gguf_int(g, k("rope.dimension_count"));
     m.n_expert = gguf_int(g, k("expert_count"));
     m.n_used = gguf_int(g, k("expert_used_count"));
@@ -2085,6 +2171,8 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
                 else if (!strcmp(name, "output.weight")) m.output = t;
                 else if (!strcmp(name, "rope_freqs.weight") && m.gemma4) m.rope_freqs = t;   // (its full blocks' RoPE)
                 else if (!strcmp(name, "output_hc_norm.weight")) m.hc_head_norm = t;
+                else if (!strcmp(name, "output_norm_gate_up.weight")) m.out_gn_up = t;      // (gigachat4)
+                else if (!strcmp(name, "output_norm_gate_down.weight")) m.out_gn_down = t;
                 else if (!strcmp(name, "output_hc_down.weight")) m.hc_head_down = t;
                 else if (!strcmp(name, "output_hc_up.weight")) m.hc_head_up = t;
                 else fprintf(stderr, "momoe-metal: tensor %s not used\n", name);
@@ -2131,6 +2219,14 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
                 {"shortconv.conv.weight", &L.conv1d}, {"shortconv.in_proj.weight", &L.ssm_in},
                 {"shortconv.out_proj.weight", &L.ssm_out},
                 {"attn_sinks.weight", &L.sinks},                     // flint
+                // gigachat4: the norms' gates
+                {"attn_norm_gate_up.weight", &L.gn_up[GN_ATTN]}, {"attn_norm_gate_down.weight", &L.gn_down[GN_ATTN]},
+                {"post_attention_norm_gate_up.weight", &L.gn_up[GN_POST_ATTN]},
+                {"post_attention_norm_gate_down.weight", &L.gn_down[GN_POST_ATTN]},
+                {"ffn_norm_gate_up.weight", &L.gn_up[GN_FFN]}, {"ffn_norm_gate_down.weight", &L.gn_down[GN_FFN]},
+                {"post_ffw_norm_gate_up.weight", &L.gn_up[GN_POST_FFN]}, {"post_ffw_norm_gate_down.weight", &L.gn_down[GN_POST_FFN]},
+                {"attn_q_a_norm_gate_up.weight", &L.gn_up[GN_Q_A]}, {"attn_q_a_norm_gate_down.weight", &L.gn_down[GN_Q_A]},
+                {"attn_kv_a_norm_gate_up.weight", &L.gn_up[GN_KV_A]}, {"attn_kv_a_norm_gate_down.weight", &L.gn_down[GN_KV_A]},
                 // gemma4
                 {"post_ffw_norm.weight", &L.post_ffw}, {"post_ffw_norm_1.weight", &L.post_ffw1},
                 {"post_ffw_norm_2.weight", &L.post_ffw2}, {"pre_ffw_norm_2.weight", &L.pre_ffw2},
@@ -2152,10 +2248,23 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         for (m.n_dense = 0; m.n_dense < m.n_layer && m.layers[m.n_dense].exp_fd[1] < 0; ++m.n_dense) {}
     for (size_t il = 0; il < m.layers.size(); ++il) {        // (glm5-next: the first n_dense blocks have a dense FFN)
         const Layer & L = m.layers[il];
-        if (L.exp_fd[1] < 0 && (!m.nemo || L.kind == 'e') && !((m.glm5 || m.lfm || m.ling) && (int) il < m.n_dense))
+        if (L.exp_fd[1] < 0 && (!m.nemo || L.kind == 'e') && !((m.glm5 || m.lfm || m.ling || m.giga) && (int) il < m.n_dense))
             die("a layer has no routed experts");
     }
     if (m.qwen4 && !m.hc_head_norm) die("the hyper-connection head (output_hc_*) is missing");
+    if (m.giga) {                                            // every norm's gate, every attention block's indexer
+        if (!m.out_gn_up || !m.out_gn_down) die("gigachat4: the output norm's gate is missing");
+        for (int il = 0; il < m.n_layer; ++il) {
+            const Layer & L = m.layers[il];
+            const int n_gn = L.recurrent ? GN_POST_FFN + 1 : GN_KV_A + 1;
+            for (int j = 0; j < n_gn; ++j)
+                if (!L.gn_up[j] || !L.gn_down[j]) die("gigachat4: block %s: a norm's gate is missing", std::to_string(il).c_str());
+            if (!L.wgate || !L.post_norm || !L.post_ffw) die("gigachat4: block %s: a gate or post-norm is missing", std::to_string(il).c_str());
+            if (!L.recurrent && (!L.wq_a || !L.wq_b || !L.wkv_a || !L.wk_b || !L.wv_b || !L.idx_q || !L.idx_k ||
+                                 !L.idx_k_norm || !L.idx_proj))
+                die("gigachat4: block %s: the MLA or its indexer is missing", std::to_string(il).c_str());
+        }
+    }
     if (m.ds41 && m.eg_heads) {                              // the Engram tables: one per Engram block, read on the CPU
         const size_t ne = m.eg_fd.size();
         if (m.eg_mult.size() != ne * m.eg_ngram || m.eg_primes.size() != ne * m.eg_heads || m.eg_offs.size() != ne * m.eg_heads ||
@@ -2382,6 +2491,9 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
             L.ssm_state = ggml_new_tensor_1d(cs, GGML_TYPE_F32, (int64_t) m.kda_hd * m.kda_hd * m.n_head);
         } else if (m.ling) {                                 // MLA: the latent and the key's RoPE part
             L.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora + m.n_rot, e.n_ctx);
+        } else if (m.giga && !L.recurrent) {                 // MLA: the latent and the key's RoPE part; the indexer's key
+            L.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora + m.n_rot, e.n_ctx);
+            L.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx);
         } else if (m.glm5) {                                 // MLA: the latent; the indexer's key | gate rows, pooled keys
             L.lat_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.kv_lora, e.n_ctx);
             L.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, 2 * m.idx_dim, e.n_ctx);
@@ -2410,7 +2522,7 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         }
         if (L.idx_k && m.mm3) {                              // minimax-m3: the indexer's key per position
             L.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx);
-        } else if (L.idx_k && !m.glm5 && !m.ds41) {
+        } else if (L.idx_k && !m.glm5 && !m.ds41 && !m.giga) {
             L.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx);
             L.idx_pool = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx / m.kpool + 64);
         }
@@ -3686,6 +3798,11 @@ static ggml_tensor * delta_net_layer(Engine & e, ggml_context * c, ggml_cgraph *
     q = l2_norm(c, q, m.rms_eps);
     ggml_set_name(q, "q_conv_predelta");
     k = l2_norm(c, k, m.rms_eps);
+    if (m.giga && nv != nk) {                                // (gigachat4: each key head repeated, not tiled as the op's
+        const int64_t r = nv / nk;                           // broadcast: value head h reads key head h / r)
+        q = ggml_reshape_4d(c, ggml_repeat_4d(c, ggml_reshape_4d(c, q, hk, 1, nk, T), hk, r, nk, T), hk, nv, T, 1);
+        k = ggml_reshape_4d(c, ggml_repeat_4d(c, ggml_reshape_4d(c, k, hk, 1, nk, T), hk, r, nk, T), hk, nv, T, 1);
+    }
     ggml_tensor * s = ggml_reshape_4d(c, L.ssm_state, hv, hv, nv, 1);
     ggml_tensor * r = ggml_gated_delta_net(c, q, k, v, g, beta, s, snap ? T : 1);   // snap: a state per token
     ggml_tensor * out = ggml_view_4d(c, r, hv, nv, T, 1, ggml_row_size(r->type, hv), ggml_row_size(r->type, (int64_t) hv * nv),
@@ -3701,7 +3818,8 @@ static ggml_tensor * delta_net_layer(Engine & e, ggml_context * c, ggml_cgraph *
         ggml_build_forward_expand(gf, ggml_cpy(c, all, ggml_view_2d(c, L.ssm_snap, D, T, L.ssm_snap->nb[1], 0)));
     }
     ggml_tensor * z4 = ggml_reshape_4d(c, z, hv, nv, T, 1);
-    ggml_tensor * o = ggml_mul(c, norm(c, out, L.ssm_norm, m.rms_eps), m.qwen4 ? ggml_sigmoid(c, z4) : ggml_silu(c, z4));
+    ggml_tensor * o = ggml_mul(c, norm(c, out, L.ssm_norm, m.rms_eps), m.qwen4 || m.giga ? ggml_sigmoid(c, z4) : ggml_silu(c, z4));
+    if (m.giga) o = ggml_scale(c, o, 2.0f);                  // (linear_sigmoid_gate_scale)
     o = ggml_reshape_2d(c, o, (int64_t) hv * nv, T);
     return ggml_mul_mat(c, L.ssm_out, o);
 }
@@ -4876,6 +4994,83 @@ static ggml_tensor * ling_mla_layer(Engine & e, ggml_context * c, ggml_cgraph * 
     return ggml_mul_mat(c, L.wo, ggml_reshape_2d(c, o, (int64_t) m.mla_v * nh, T));
 }
 
+// gigachat4's gated RMS norm (build_gated_norm): norm(x) * sigmoid(down silu(up norm(x))) * 2
+static ggml_tensor * gated_norm(const Model & m, ggml_context * c, ggml_tensor * x, ggml_tensor * w, ggml_tensor * up,
+                                ggml_tensor * down) {
+    ggml_tensor * h = norm(c, x, w, m.rms_eps);
+    ggml_tensor * g = ggml_sigmoid(c, ggml_mul_mat(c, down, ggml_silu(c, ggml_mul_mat(c, up, h))));
+    return ggml_scale(c, ggml_mul(c, h, g), 2.0f);
+}
+
+static ggml_tensor * giga_rope(const Model & m, ggml_context * c, ggml_tensor * t, ggml_tensor * pos, int type) {
+    return ggml_rope_ext(c, t, pos, nullptr, m.n_rot, type, m.yarn_ctx_orig, m.rope_base, m.yarn_freq_scale, m.yarn_ext,
+                         m.yarn_attn_factor, m.yarn_beta_fast, m.yarn_beta_slow);
+}
+
+// gigachat4's MLA (its graph's build_layer_attn_mla): the query through q_a (gated norm, scaled) and q_b, split into its
+// NoPE part (wk_b absorbed into it) and its RoPE part; the latent (gated norm, scaled) and the key's RoPE part from
+// kv_a into the cache, one row; attention over the rows (key: the whole row, value: the latent), wv_b after it, gated
+// by sigmoid(attn_gate x).  The lightning indexer (build_indexer_mask: its key RMS-normed, both NeoX-rotated on the
+// first n_rot) writes its key always; past idx_top_k positions it chooses the positions each token attends to
+static ggml_tensor * giga_mla_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, Layer & L, ggml_tensor * x,
+                                    const Inputs & in, int p0, int T, int n_kv) {
+    Model & m = e.m;
+    const int64_t R = m.n_rot, nope = m.mla_k - R, KL = m.kv_lora, nh = m.n_head, D = m.idx_dim, ih = m.idx_heads;
+    ggml_tensor * pos = ggml_view_1d(c, in.pos, T, 0);
+    ggml_tensor * gate = ggml_mul_mat(c, L.wgate, x);                                     // [nh * mla_v, T]
+    ggml_tensor * qr = gated_norm(m, c, ggml_mul_mat(c, L.wq_a, x), L.q_a_norm, L.gn_up[GN_Q_A], L.gn_down[GN_Q_A]);
+    qr = ggml_scale(c, qr, sqrtf((float) m.n_embd / (float) m.q_lora));                    // [q_lora, T]
+    ggml_tensor * qf = ggml_mul_mat(c, L.wq_b, qr);                                       // [nh * mla_k, T]
+    const size_t eq = ggml_element_size(qf), ek = sizeof(float);
+    ggml_tensor * q_nope = ggml_view_3d(c, qf, nope, nh, T, eq * m.mla_k, eq * m.mla_k * nh, 0);
+    ggml_tensor * q_pe = ggml_view_3d(c, qf, R, nh, T, eq * m.mla_k, eq * m.mla_k * nh, eq * nope);
+    ggml_tensor * kva = ggml_mul_mat(c, L.wkv_a, x);                                      // [KL + R, T]
+    ggml_tensor * kv = ggml_view_2d(c, kva, KL, T, ek * (KL + R), 0);
+    ggml_tensor * k_pe = ggml_view_3d(c, kva, R, 1, T, ek * (KL + R), ek * (KL + R), ek * KL);
+    q_pe = giga_rope(m, c, q_pe, pos, GGML_ROPE_TYPE_NORMAL);
+    k_pe = giga_rope(m, c, k_pe, pos, GGML_ROPE_TYPE_NORMAL);
+    kv = gated_norm(m, c, kv, L.kv_a_norm, L.gn_up[GN_KV_A], L.gn_down[GN_KV_A]);
+    kv = ggml_scale(c, kv, sqrtf((float) m.n_embd / (float) KL));
+    ggml_tensor * qa = ggml_permute(c, ggml_mul_mat(c, L.wk_b, ggml_permute(c, q_nope, 0, 2, 1, 3)), 0, 2, 1, 3);   // [KL, nh, T]
+    ggml_tensor * q = ggml_concat(c, qa, q_pe, 0);                                        // [KL + R, nh, T]
+    ggml_tensor * kn = ggml_concat(c, ggml_reshape_2d(c, kv, KL, T), ggml_reshape_2d(c, k_pe, R, T), 0);   // [KL + R, T]
+    const size_t row = L.lat_cache->nb[1];
+    if (in.kv_idx) cache_rows(c, gf, L.lat_cache, kn, KL + R, T, in);
+    else ggml_build_forward_expand(gf, ggml_cpy(c, kn, ggml_view_2d(c, L.lat_cache, KL + R, T, row, row * p0)));
+    // the indexer's key, rotated, into its cache
+    ggml_tensor * ik = ggml_mul(c, ggml_rms_norm(c, ggml_mul_mat(c, L.idx_k, x), 1e-6f), L.idx_k_norm);
+    ik = giga_rope(m, c, ggml_reshape_3d(c, ik, D, 1, T), pos, GGML_ROPE_TYPE_NEOX);
+    const size_t ir = L.idx_raw->nb[1];
+    if (in.kv_idx) cache_rows(c, gf, L.idx_raw, ik, D, T, in);
+    else ggml_build_forward_expand(gf, ggml_cpy(c, ggml_reshape_2d(c, ik, D, T), ggml_view_2d(c, L.idx_raw, D, T, ir, ir * p0)));
+    ggml_tensor * mask = in.mask;
+    const bool sparse = n_kv > m.idx_top_k;                  // (else every position is kept: the causal mask)
+    if (sparse) {
+        ggml_tensor * iq = ggml_reshape_3d(c, ggml_mul_mat(c, L.idx_q, qr), D, ih, T);
+        iq = giga_rope(m, c, iq, pos, GGML_ROPE_TYPE_NEOX);
+        ggml_tensor * keys = ggml_view_3d(c, L.idx_raw, D, 1, n_kv, ir, ir, 0);
+        ggml_tensor * wts = ggml_scale(c, ggml_mul_mat(c, L.idx_proj, x), 1.0f / sqrtf((float) (D * ih)));
+        ggml_tensor * score = ggml_lightning_indexer(c, iq, keys, wts, in.mask);        // [n_kv, T]
+        ggml_tensor * top = ggml_top_k(c, score, m.idx_top_k);                            // [top_k, T]
+        ggml_tensor * all = ggml_fill(c, ggml_new_tensor_4d(c, GGML_TYPE_F16, n_kv, 1, 1, 1), -INFINITY);
+        all = ggml_reshape_3d(c, ggml_repeat_4d(c, all, n_kv, T, 1, 1), 1, n_kv, T);
+        ggml_tensor * zeros = ggml_fill(c, ggml_new_tensor_4d(c, GGML_TYPE_F16, m.idx_top_k, 1, 1, 1), 0.0f);
+        zeros = ggml_reshape_3d(c, ggml_repeat_4d(c, zeros, m.idx_top_k, T, 1, 1), 1, m.idx_top_k, T);
+        ggml_tensor * sel = ggml_set_rows(c, all, zeros, ggml_reshape_3d(c, ggml_cont(c, top), m.idx_top_k, T, 1));
+        mask = ggml_add(c, ggml_view_2d(c, sel, n_kv, T, sel->nb[2], 0), in.mask);
+        ggml_format_name(mask, "kq_mask_dsa-%d", e.cur_layer);
+    }
+    ggml_tensor * lk = ggml_view_3d(c, L.lat_cache, KL + R, 1, n_kv, row, row, 0);
+    ggml_tensor * lv = ggml_view_3d(c, L.lat_cache, KL, 1, n_kv, row, row, 0);
+    ggml_tensor * o = ggml_flash_attn_ext(c, ggml_permute(c, q, 0, 2, 1, 3), ggml_permute(c, lk, 0, 2, 1, 3),
+                                          ggml_permute(c, lv, 0, 2, 1, 3), mask, m.kq_scale, 0.0f, 0.0f);
+    if (sparse) ggml_flash_attn_ext_set_n_kv_max(o, m.idx_top_k);
+    ggml_prec_set_acc(o, GGML_PREC_F32);                                                  // [KL, nh, T]
+    o = ggml_permute(c, ggml_mul_mat(c, L.wv_b, ggml_permute(c, o, 0, 2, 1, 3)), 0, 2, 1, 3);   // [mla_v, nh, T]
+    o = ggml_reshape_2d(c, ggml_cont(c, o), (int64_t) m.mla_v * nh, T);
+    return ggml_mul_mat(c, L.wo, ggml_mul(c, o, ggml_sigmoid(c, gate)));
+}
+
 // DeepSeek's group selection (llama.cpp's build_moe_ffn, n_expert_groups > 1): the biased scores [n_expert, T] with
 // every expert outside the n_group_used groups of the best two-expert sums at -inf
 static ggml_tensor * group_select(const Model & m, ggml_context * c, ggml_tensor * sel) {
@@ -5419,7 +5614,7 @@ static bool decode_cache_ok(const Engine & e, int T, const Out * out) {
     static const bool off = getenv("MOMOE_NO_GRAPH_REUSE") != nullptr;
     // Bolt; flint while its CPU path runs (the copies stop at every layer: no graph to keep)
     // (minimax-m3: not yet - the kept graph has no inputs for its sparse attention)
-    if (off || e.m.mm3 || !e.mailbox || !(e.m.nemo || ((e.m.flint || e.m.gemma4 || e.m.ling) && e.hyb_active)) || T != 1 ||
+    if (off || e.m.mm3 || !e.mailbox || !(e.m.nemo || ((e.m.flint || e.m.gemma4 || e.m.ling || e.m.giga) && e.hyb_active)) || T != 1 ||
         (out && (out->all || out->snap)))
         return false;
     for (const auto & G : e.pool.g)
@@ -5463,7 +5658,7 @@ static int forward_decode(Engine & e, const int32_t * toks, int p0, Out * out) {
             ggml_set_input(in.mask_swa);
             in.kv_idx_swa = D.kv_idx_swa = ggml_new_tensor_1d(c, GGML_TYPE_I64, T);
             ggml_set_input(in.kv_idx_swa);
-        } else if (m.ling) {                                 // its MLA blocks: RoPE, the cache row as an input
+        } else if (m.ling || m.giga) {                       // its MLA blocks: RoPE, the cache row as an input
             in.pos = D.pos = ggml_new_tensor_1d(c, GGML_TYPE_I32, (int64_t) T * 4);
             ggml_set_input(in.pos);
             in.kv_idx = D.kv_idx;
@@ -5490,7 +5685,21 @@ static int forward_decode(Engine & e, const int32_t * toks, int p0, Out * out) {
                 f = glm_moe_layer(e, c, D.gf, il, f, T, nullptr);
             x = ggml_add(c, f, x);
         }
-        for (int il = 0; il < m.n_layer && !m.flint && !m.gemma4 && !m.ling; ++il) {
+        for (int il = 0; il < m.n_layer && m.giga; ++il) {   // gigachat4: as forward's blocks, without the predictions
+            Layer & L = m.layers[il];
+            ggml_tensor * h = gated_norm(m, c, x, L.attn_norm, L.gn_up[GN_ATTN], L.gn_down[GN_ATTN]);
+            e.cur_layer = il;
+            h = L.recurrent ? delta_net_layer(e, c, D.gf, L, h, T, false) : giga_mla_layer(e, c, D.gf, L, h, in, p0, T, n_kv);
+            x = ggml_add(c, x, gated_norm(m, c, h, L.post_norm, L.gn_up[GN_POST_ATTN], L.gn_down[GN_POST_ATTN]));
+            ggml_tensor * f = gated_norm(m, c, x, L.ffn_norm, L.gn_up[GN_FFN], L.gn_down[GN_FFN]);
+            if (il < m.n_dense)
+                f = ggml_mul_mat(c, L.ffn_down, glm_swiglu(c, ggml_mul_mat(c, L.ffn_gate, f), ggml_mul_mat(c, L.ffn_up, f),
+                                                           m.clamp_sh[il]));
+            else
+                f = glm_moe_layer(e, c, D.gf, il, f, T, nullptr);
+            x = ggml_add(c, x, gated_norm(m, c, f, L.post_ffw, L.gn_up[GN_POST_FFN], L.gn_down[GN_POST_FFN]));
+        }
+        for (int il = 0; il < m.n_layer && !m.flint && !m.gemma4 && !m.ling && !m.giga; ++il) {
             Layer & L = m.layers[il];
             ggml_tensor * h = norm(c, x, L.attn_norm, m.rms_eps);
             h = L.kind == 'm' ? mamba2_layer(e, c, D.gf, L, h, D.seq0, T)
@@ -5509,7 +5718,7 @@ static int forward_decode(Engine & e, const int32_t * toks, int p0, Out * out) {
             }
             x = ggml_add(c, x, f);
         }
-        x = norm(c, x, m.out_norm, m.rms_eps);
+        x = m.giga ? gated_norm(m, c, x, m.out_norm, m.out_gn_up, m.out_gn_down) : norm(c, x, m.out_norm, m.rms_eps);
         D.logits = ggml_mul_mat(c, m.output, x);
         if (m.softcap > 0) D.logits = ggml_scale(c, ggml_tanh(c, ggml_scale(c, D.logits, 1.0f / m.softcap)), m.softcap);
         ggml_set_output(D.logits);
@@ -5538,7 +5747,7 @@ static int forward_decode(Engine & e, const int32_t * toks, int p0, Out * out) {
         flint_swa_inputs(e, D.mask_swa, D.kv_idx_swa, p0, 1);
         const int32_t pp[4] = {p0, p0, p0, 0};
         ggml_backend_tensor_set(D.pos, pp, 0, sizeof pp);
-    } else if (m.ling) {                                     // (ling: its MLA blocks' RoPE position)
+    } else if (m.ling || m.giga) {                           // (ling, gigachat4: its MLA blocks' RoPE position)
         const int32_t pp[4] = {p0, p0, p0, 0};
         ggml_backend_tensor_set(D.pos, pp, 0, sizeof pp);
     }
@@ -5927,6 +6136,34 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
             ggml_format_name(x, "l_out-%d", il);
         }
     }
+    if (m.giga) {                                            // gated pre- and post-norms around each sublayer
+        auto gn = [&](ggml_tensor * t, const Layer & L, ggml_tensor * w, int j) {
+            return gated_norm(m, c, t, w, L.gn_up[j], L.gn_down[j]);
+        };
+        for (int il = 0; il < m.n_layer; ++il) {
+            Layer & L = m.layers[il];
+            ggml_tensor * h = gn(x, L, L.attn_norm, GN_ATTN);
+            ggml_format_name(h, "attn_norm-%d", il);
+            e.cur_layer = il;
+            h = L.recurrent ? delta_net_layer(e, c, gf, L, h, T, false) : giga_mla_layer(e, c, gf, L, h, in, p0, T, n_kv);
+            ggml_format_name(h, "attn_out-%d", il);
+            x = ggml_add(c, x, gn(h, L, L.post_norm, GN_POST_ATTN));
+            ggml_tensor * f = gn(x, L, L.ffn_norm, GN_FFN);
+            ggml_format_name(f, "ffn_norm-%d", il);
+            if (il < m.n_dense) {
+                f = ggml_mul_mat(c, L.ffn_down, glm_swiglu(c, ggml_mul_mat(c, L.ffn_gate, f), ggml_mul_mat(c, L.ffn_up, f),
+                                                           m.clamp_sh[il]));
+            } else {                                         // the next blocks' routers on their FFN norm of this residual
+                ggml_tensor * pred = nullptr, * pred2 = nullptr;
+                if (e.predict && il + 1 < m.n_layer) pred = gn(x, m.layers[il + 1], m.layers[il + 1].ffn_norm, GN_FFN);
+                if (pred && e.predict2 && il + 2 < m.n_layer) pred2 = gn(x, m.layers[il + 2], m.layers[il + 2].ffn_norm, GN_FFN);
+                f = glm_moe_layer(e, c, gf, il, f, T, pred, pred2);
+            }
+            ggml_format_name(f, "ffn_out-%d", il);
+            x = ggml_add(c, x, gn(f, L, L.post_ffw, GN_POST_FFN));
+            ggml_format_name(x, "l_out-%d", il);
+        }
+    }
     if (m.qwen4) {                                           // the hyper-connection streams start as hc copies
         ggml_tensor * res = ggml_repeat_4d(c, ggml_reshape_3d(c, x, m.n_embd, 1, T), m.n_embd, m.hc, T, 1);
         for (int il = 0; il < m.n_layer; ++il) {
@@ -5957,7 +6194,7 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
         x = res;                                             // [n_embd, hc, T]
     }
     for (int il = 0; il < m.n_layer && m.gemma4; ++il) x = gemma_block(e, c, gf, il, x, in, p0, T, n_kv);
-    for (int il = 0; il < m.n_layer && !m.qwen4 && !m.nemo && !m.glm5 && !m.lfm && !m.gemma4 && !m.ling && !m.ds41; ++il) {
+    for (int il = 0; il < m.n_layer && !m.qwen4 && !m.nemo && !m.glm5 && !m.lfm && !m.gemma4 && !m.ling && !m.ds41 && !m.giga; ++il) {
         Layer & L = m.layers[il];
         ggml_tensor * h = norm(c, x, L.attn_norm, m.rms_eps);
         ggml_format_name(h, "attn_norm-%d", il);
@@ -6006,6 +6243,9 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
         x = norm(c, ggml_scale(c, acc, 1.0f / m.hc), m.out_norm, m.rms_eps);
     } else if (m.ds41) {                                     // (the streams collapsed above: the wanted positions)
         x = norm(c, x, m.out_norm, m.rms_eps);
+    } else if (m.giga) {                                     // (the gated output norm)
+        if (!(out && out->all)) x = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);
+        x = gated_norm(m, c, x, m.out_norm, m.out_gn_up, m.out_gn_down);
     } else {
         if (!(out && out->all)) x = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);   // the last
         x = hid && out->all ? hid : norm(c, x, m.out_norm, m.rms_eps);
@@ -7971,7 +8211,7 @@ int main(int argc, char ** argv) {
                && e.pool.n_slots < e.m.n_exp_all) {         // (a device pool: the readers' copies would wait behind
         rmb_init(e);                                         // the mailbox's wait, measured: never with one)
         if (!getenv("MOMOE_CUDA_GRAPHS")) setenv("GGML_CUDA_DISABLE_GRAPHS", "1", 0);
-    } else if ((e.m.flint || e.m.gemma4 || e.m.ling) && e.mailbox) {
+    } else if ((e.m.flint || e.m.gemma4 || e.m.ling || e.m.giga) && e.mailbox) {
         // flint through its mailboxes: the kept decode graph (forward_decode) replayed as a CUDA graph (RTX 4070 Ti,
         // UD-IQ3_XXS: 79-82 -> 87 tok/s, the same tokens); the trial's few graphs with stops fit beside it
     } else if (!getenv("MOMOE_CUDA_GRAPHS") && !getenv("GGML_CUDA_DISABLE_GRAPHS")) {   // CUDA graphs for the

@@ -83,6 +83,7 @@ HF_REVISIONS = {
     "unsloth/MiMo-V2.5-GGUF": "f7aff7868d5f79da58b505f84626d7a807393c37",                              # 2026-11-02
     "AesSedai/MiMo-V2.6-Flash-MOPD-GGUF": "b6e95d58c343b59b48a1dcbe98815d19abcae001",                  # 2026-09-29
     "unsloth/MiniMax-M3.1-Flash-GGUF": "b17b7f5459c0b8f127ea12ee774409b282521d6a",                     # 2026-11-03
+    "ai-sage/GigaChat4-37B-A4B-GGUF": "67a25353c47fd2900865916af388a0cc6ff94699",                      # 2026-11-20
     "bartowski/Qwen_Qwen3.6-35B-A3B-GGUF": "5c2410d71524f4f72b023ce8daf7a80528226d5f",   # its mmproj (images)
     "Myric/KAT-Coder-V2.5-Dev-MTP-APEX-GGUF": "e4ae9970325413d582ba2c294122fc5567ec1dd7",
     "unsloth/NVIDIA-Nemotron-3.5-Bolt-74B-A9B-GGUF": "34841e360524d421c564cc3ed247aa04a865473b",   # 2026-10-16
@@ -672,6 +673,17 @@ LING3SANTE_FILES = {
         ("Ling-3.0-flash-Sante-IQ3_XXS/Ling-3.0-flash-Sante-IQ3_XXS-00002-of-00002.gguf", 16195273472,
          "3e086f29e8c0e72f2e78653c41fbbdd4574c2cb978ec67d965711dd812e85966")],
 }
+# GigaChat4-37B-A4B (Giga / SberDevices, 37B-A4B; ai-sage's own GGUFs, one file each in a folder): Gated DeltaNet + MLA
+# blocks with a lightning indexer (DeepSeek's sparse attention) + 192 experts, a shared one.  Momoe's ggml engine runs it
+# as gigachat4 (src/metal: giga; llama.cpp's PR #32767 its reference)
+GIGACHAT4_FILES = {
+    "Q4_K_M": [("GigaChat4-37B-A4B-Q4_K_M/GigaChat4-37B-A4B-Q4_K_M.gguf", 23253070016,
+                "336fd6c4e50494aa24f38efb50bee76a08052e664b691df67bc068eecbf6c80a")],
+    "Q6_K": [("GigaChat4-37B-A4B-Q6_K/GigaChat4-37B-A4B-Q6_K.gguf", 31483633856,
+              "3b0fe6573f2e4051ff10f30e5e5f01c900afc36359f3a31f0694320cee9f51e0")],
+    "Q8_0": [("GigaChat4-37B-A4B-Q8_0/GigaChat4-37B-A4B-Q8_0.gguf", 40737835200,
+              "7ad7fcf484bc02059e553128a99a0233d3a2dd16c93046c7307dd267dc8a1eac")],
+}
 # Flint (Recursive, 40B-A2.5B, for coding agents; Unsloth's GGUFs): GQA attention with sinks (35 sliding-window blocks,
 # 14 full), 256 experts + a shared one.  Momoe's ggml engine runs it as an lfm2moe variant (src/metal: flint)
 FLINT_FILES = {
@@ -821,6 +833,21 @@ GGML_FAMILIES = {
                    # spread over 2.8 tokens a window); on a 12 GB card it is slower (36.7 -> 28.0): not there
                    "mac_args": ["--mtp", "3"],
                    "license": "MIT: https://huggingface.co/inclusionAI/Ling-3.0-flash-Sante"},
+    "gigachat4": {"title": "GigaChat4 37B-A4B", "by": "Giga (SberDevices); ai-sage's GGUFs", "arch": "gigachat4",
+                  "about": "Gated DeltaNet + sparse MLA + 192 experts, 4B active, Russian and English, thinks or not "
+                           "per request; 23-41 GB; non-commercial use by individuals only",
+                  "hf": hf("ai-sage/GigaChat4-37B-A4B-GGUF"), "tag": "gigachat4-", "name": "gigachat4-37b-a4b",
+                  "parts": GIGACHAT4_FILES,
+                  "models": {"Q4_K_M": {"about": "4-bit, measured on a 12 GB card with 62 GB of RAM", "ram_gb": 32},
+                             "Q6_K": {"about": "6-bit, larger (not measured)", "ram_gb": 40},
+                             "Q8_0": {"about": "8-bit, the largest (not measured)", "ram_gb": 48}},
+                  "default": "Q4_K_M",
+                  "context": 65536, "min_vram_gb": 11,               # measured on a 12 GB card
+                  # its prompt chunks (measured on the RTX 4070 Ti, a 9,901-token prompt: 288 / 902 / 1,246 tok/s at
+                  # 512 / 2048 / 4096)
+                  "chunk": 4096,
+                  "license": "Noncommercial License for individuals 1.0 (no commercial use, and no use by any "
+                             "organization): https://huggingface.co/ai-sage/GigaChat4-37B-A4B-GGUF/blob/main/LICENSE.txt"},
     "minimax31": {"title": "MiniMax M3.1 Flash 428B-A23B", "by": "MiniMax; Unsloth's GGUFs",
                   "about": "sparse attention over 128-token blocks, 128 experts + a shared one, 23B active, a model that "
                            "thinks; a 135 GB download, ~140 GB of memory to hold it",
@@ -7370,7 +7397,8 @@ def momoe_title(family: str) -> str:
 
 # the families momoe_setup offers, in its menu's order (NVFP4's packs are Strata's own format: its engine only)
 MOMOE_MENU = ("ornith", "qwen36", "qwen36-bartowski", "kat-coder", "qwen", "swift", "coder", "unsloth", "bolt",
-              "ornith122", "glm53", "ling3", "ling3sante", "minimax31", "mimo26", "mimo25", "flint", "lightning", "gemma4", "lfm25", "lfm25-8b",
+              "ornith122", "glm53", "ling3", "ling3sante", "minimax31", "mimo26", "mimo25", "flint", "lightning", "gemma4",
+              "gigachat4", "lfm25", "lfm25-8b",
               "deepseek41")
 
 
@@ -9233,10 +9261,11 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
 # huggingface.co only (never to the storage hosts its downloads are sent on to) and is never written into a config.
 BYO = "byo"                                            # the family key the made family gets (one per setup run)
 BYO_ARCHS = ("qwen4exp", "qwen35moe", "nemotron_h_moe", "glm5-next", "lfm2moe", "flint", "gemma4", "bailingmoe3",
-             "mimo2", "minimax-m3")                    # the engines' architectures (momoe_metal.cpp) less deepseek41
+             "mimo2", "minimax-m3", "gigachat4")       # the engines' architectures (momoe_metal.cpp) less deepseek41
 BYO_BASE = {"qwen4exp": "unsloth", "qwen35moe": "qwen36",   # Strata's engine (FAMILIES)
             "nemotron_h_moe": "lightning", "glm5-next": "glm53", "lfm2moe": "lfm25", "flint": "flint", "gemma4": "gemma4",
-            "bailingmoe3": "ling3", "mimo2": "mimo26", "minimax-m3": "minimax31"}   # Momoe's ggml engine (GGML_FAMILIES)
+            "bailingmoe3": "ling3", "mimo2": "mimo26", "minimax-m3": "minimax31",
+            "gigachat4": "gigachat4"}                       # Momoe's ggml engine (GGML_FAMILIES)
 # The expert formats Strata's engine has GPU kernels for (ggml type numbers), as src/kernels/cuda/iq_kernels.cu lists
 # them (STRATA_GU_FMTS, STRATA_D_FMTS; tools/test_setup_byo.py checks the two lists still match): gate/up, down
 BYO_GU_TYPES = {16, 17, 18, 21, 22, 23, 29, 42, 12, 13, 14, 6, 2, 3, 8, 11, 10, 20, 39, 30, 40, 144, 145, 147, 148, 149}
