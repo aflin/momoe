@@ -4162,6 +4162,7 @@ def recommended_size(family: str, names: list, ram: float) -> str:
         if m in names and ram >= MODELS[m]["ram_gb"]:
             return m
     fitting = [m for m in names if ram >= MODELS[m]["ram_gb"]]
+    fitting = [m for m in fitting if "Q8" not in size_of(m).upper()] or fitting   # (never a Q8 by default)
     if fitting:
         return max(fitting, key=lambda m: MODELS[m]["download_gb"])
     return "UD-IQ4_XS" if family == "unsloth" and "UD-IQ4_XS" in names else names[0]
@@ -7309,6 +7310,7 @@ def ggml_size(fam: dict, size: str | None, ram: float) -> str:
                 return q
         fail(f"{fam['title']} has no size {size}", "sizes: " + ", ".join(fam["models"]))
     auto = [q for q, d in fam["models"].items() if d.get("auto", True)]   # ("auto": False - only a rule or --model)
+    auto = [q for q in auto if "Q8" not in q.upper()] or auto   # (never a Q8 by default: a 4-bit's speed is worth more)
     fits = [q for q in auto if ram >= fam["models"][q]["ram_gb"]]
     if fam.get("default") in fits:                       # a family's measured pick (GLM on the Spark: UD-IQ3_XXS)
         return fam["default"]
@@ -7443,13 +7445,6 @@ def gemma4_size(ram: float, shared: bool, vram_gb: float) -> str:
     return "UD-Q4_K_XL" if vram_gb >= 20 and ram >= 32 else "UD-IQ3_XXS"
 
 
-def gigachat4_size(ram: float, shared: bool, vram_gb: float) -> str:
-    """GigaChat4's size for this machine.  Measured on the Spark (121 GB shared): Q8_0 48.0 tok/s, Q6_K 51.6, Q4_K_M
-    60.3 (each feeding a KL reference), Q4_K_M's KL against Q8_0 0.028-0.116, Q6_K's 0.008-0.028; Q4_K_M on a 12 GB card
-    and on 32-64 GB Macs.  So Q8_0 where a GPU shares 96 GB or more, else Q4_K_M."""
-    return "Q8_0" if shared and ram >= 96 else "Q4_K_M"
-
-
 def hy4_size(ram: float, shared: bool, vram_gb: float) -> str:
     """Hy4-flash's size for this machine.  Measured on the Spark (121 GB shared, every expert in memory): Maya-M 14.2-15.0
     tok/s (22.7 drafting), Maya-XS 21.9 (28.7), Maya-XS's KL against Maya-M 0.10-0.12 (87-89% the same top token);
@@ -7458,7 +7453,10 @@ def hy4_size(ram: float, shared: bool, vram_gb: float) -> str:
 
 
 SIZE_RULES = {"flint": "flint_size", "lightning": "lightning_size", "gemma4": "gemma4_size",
-              "glm53": "glm53_size", "gigachat4": "gigachat4_size", "hy4flash": "hy4_size"}   # (by name: tests patch them)
+              "glm53": "glm53_size", "hy4flash": "hy4_size"}   # (by name: tests patch them)
+# (GigaChat4: Q4_K_M however much memory - setup never suggests a Q8_0, the speed is worth more; Q6_K and Q8_0 are in the
+# size menu: measured on the Spark, Q8_0 48.0 tok/s and Q6_K 51.6 against Q4_K_M's 60.3, Q4_K_M's KL against Q8_0
+# 0.028-0.116, Q6_K's 0.008-0.028)
 
 
 def ask_momoe_size(a, family: str, q: str, ram: float) -> str:

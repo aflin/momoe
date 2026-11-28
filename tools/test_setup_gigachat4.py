@@ -87,11 +87,10 @@ class GigaChat4Family(unittest.TestCase):
 
 
 class GigaChat4Sizes(unittest.TestCase):
-    def test_the_rule(self):
-        self.assertEqual(setup.SIZE_RULES["gigachat4"], "gigachat4_size")
-        self.assertEqual(setup.gigachat4_size(121, True, 0.0), "Q8_0")       # the Spark
-        self.assertEqual(setup.gigachat4_size(64, True, 0.0), "Q4_K_M")      # the M1 Ultra
-        self.assertEqual(setup.gigachat4_size(128, False, 12.0), "Q4_K_M")   # a 12 GB card, however much RAM
+    def test_never_q8_by_default(self):
+        self.assertNotIn("gigachat4", setup.SIZE_RULES)
+        for ram in (32, 64, 121, 256):                                       # Q8_0 only when asked for
+            self.assertEqual(setup.momoe_size("gigachat4", None, ram), "Q4_K_M")
 
     def test_the_menu(self):
         a = mock.Mock(model=None, yes=False)
