@@ -37,7 +37,7 @@ and Strata is still its base. It has five engines:
 | --- | --- | --- |
 | **Strata's engine** (`momoe`) | Linux + NVIDIA | Qwen3.8-Flash-Next and its variants, the Qwen3.6 family |
 | **Strata's DeepSeek engine** (`strata-dsv41`) | Linux + NVIDIA | DeepSeek-V4.1-Flash on a PC ([docs/DEEPSEEK41.md](docs/DEEPSEEK41.md)) |
-| **Strata's Inkling engine** (`strata-inkling`) | Linux + NVIDIA | Inkling-2-Mini ([docs/INKLING.md](docs/INKLING.md)) |
+| **Strata's Inkling engine** (`strata-inkling`) | Linux + NVIDIA, the DGX Spark, Apple Silicon Macs | Inkling-2-Mini ([docs/INKLING.md](docs/INKLING.md)) |
 | **`momoe-cuda`** (MoMoE's own) | Linux + NVIDIA, the DGX Spark, a Jetson | every family below (DeepSeek-V4.1-Flash on the Spark); on a PC: Nemotron 3.5 Bolt and Lightning, GLM-5.3-Flash, Ornith-1.5-122B, Ling-3.0-flash, MiMo-V2.6 and V2.5, MiniMax M3.1 Flash (two cards), Flint, Gemma 4, LFM2.5 |
 | **`momoe-metal`** (MoMoE's own) | Apple Silicon Macs | every family below |
 
@@ -131,7 +131,7 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
 | LFM2.5-24B-A2B | 75.9 (UD-Q4_K_XL) | 134.0 | 6.9 | 104.3 | 59.0 (11.9 as an 8 GB Mac) |
 | LFM2.5-8B-A1B UD-Q4_K_XL | 305.5 | 161.7 | 16.6 | 185.3 | 43.1 (as an 8 GB Mac) |
 | DeepSeek-V4.1-Flash IST-DAS 2.00 bpw | 3.8 (`strata-dsv41`) | 19.2 (DSpark) | - | 7.4 | - |
-| Inkling-2-Mini UD-IQ4_XS | 45.9 (`strata-inkling`) | - | - | - | - |
+| Inkling-2-Mini UD-IQ4_XS | 46.4 (`strata-inkling`) | 51.5 | - | 41.6 | - |
 | Flash-Next NVFP4 | Strata's own packs: a PC with an NVIDIA card only, not tested in MoMoE | | | | |
 
 - **Engines:** on the PC, Strata's engine runs the Flash-Next and Qwen3.6 families, and `momoe-cuda` runs the rest
@@ -168,8 +168,8 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
 - **DeepSeek-V4.1-Flash** (249 GB of files with its n-gram table): on a PC upstream Strata's DeepSeek engine, on the
   Spark and a Mac MoMoE's; checked against each other, the measurements and the memory it needs:
   [docs/DEEPSEEK41.md](docs/DEEPSEEK41.md).
-- **Inkling-2-Mini** (Thinking Machines, 26B-A3.4B, 9-23 GB files): upstream Strata's Inkling engine on a PC with an
-  NVIDIA card. On the 12 GB card UD-IQ4_XS writes 47 tok/s and UD-Q2_K_XL 80 (less exact: every version's speed and KL
+- **Inkling-2-Mini** (Thinking Machines, 26B-A3.4B, 9-23 GB files): upstream Strata's Inkling engine (CUDA on a PC and the
+  Spark, Metal on a Mac). On the 12 GB card UD-IQ4_XS writes 47 tok/s and UD-Q2_K_XL 80 (less exact: every version's speed and KL
   against the 8-bit file are measured); pictures (opt-in) are read on the CPU, about 6-8 s for 640x400, and not again for
   a follow-up: [docs/INKLING.md](docs/INKLING.md).
 - **Details:** how each column was measured, drafting per model, and the engines' speed-ups:
