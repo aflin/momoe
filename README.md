@@ -38,7 +38,7 @@ and Strata is still its base. It has five engines:
 | **Strata's engine** (`momoe`) | Linux + NVIDIA | Qwen3.8-Flash-Next and its variants, the Qwen3.6 family |
 | **Strata's DeepSeek engine** (`strata-dsv41`) | Linux + NVIDIA | DeepSeek-V4.1-Flash on a PC ([docs/DEEPSEEK41.md](docs/DEEPSEEK41.md)) |
 | **Strata's Inkling engine** (`strata-inkling`) | Linux + NVIDIA, the DGX Spark, Apple Silicon Macs | Inkling-2-Mini ([docs/INKLING.md](docs/INKLING.md)) |
-| **`momoe-cuda`** (MoMoE's own) | Linux + NVIDIA, the DGX Spark, a Jetson | every family below (DeepSeek-V4.1-Flash on the Spark); on a PC: Nemotron 3.5 Bolt and Lightning, GLM-5.3-Flash, Ornith-1.5-122B, Ling-3.0-flash, MiMo-V2.6 and V2.5, MiniMax M3.1 Flash (two cards), Flint, Gemma 4, LFM2.5 |
+| **`momoe-cuda`** (MoMoE's own) | Linux + NVIDIA, the DGX Spark, a Jetson | every family below (DeepSeek-V4.1-Flash on the Spark); on a PC: Nemotron 3.5 Bolt and Lightning, GLM-5.3-Flash, Ornith-1.5-122B, Ling-3.0-flash, MiMo-V2.6 and V2.5, MiniMax M3.1 Flash (two cards), GigaChat4, Hy4-flash, Flint, Gemma 4, LFM2.5 |
 | **`momoe-metal`** (MoMoE's own) | Apple Silicon Macs | every family below |
 
 - **Strata's engine** is Strata's, with MoMoE's additions (the Qwen3.6 family's path began as
@@ -132,14 +132,16 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
 | LFM2.5-8B-A1B UD-Q4_K_XL | 305.5 | 161.7 | 16.6 | 185.3 | 43.1 (as an 8 GB Mac) |
 | DeepSeek-V4.1-Flash IST-DAS 2.00 bpw | 3.8 (`strata-dsv41`) | 19.2 (DSpark) | - | 7.4 | - |
 | Inkling-2-Mini UD-IQ4_XS | 46.4 (`strata-inkling`) | 51.5 | - | 41.6 | 14.8 |
+| GigaChat4 37B-A4B Q4_K_M | 46.3 | 68.2 | - | 68.2 | - |
+| Hy4-flash Maya-XS (IQ2_XXS) | 16.8 | 20.6 | - | 13.3 (a 30 GiB pool) | - |
 | Flash-Next NVFP4 | Strata's own packs: a PC with an NVIDIA card only, not tested in MoMoE | | | | |
 
 - **Engines:** on the PC, Strata's engine runs the Flash-Next and Qwen3.6 families, and `momoe-cuda` runs the rest
   (Ornith-35B on `momoe-cuda` would be 63.9). Elsewhere it's `momoe-cuda` on the Spark and the Jetson, and
   `momoe-metal` on the Macs. Inkling-2-Mini runs on Strata's Inkling engine everywhere (CUDA, or Metal on a Mac).
 - **Checked:** every model's output against llama.cpp's, and the server's chat and tool calls (whole, streamed, after
-  the result). For the newer ports (Ling-3.0-flash, MiMo, MiniMax) the check is the KL of the next-token probabilities on
-  llama.cpp's own answer, in their [bench/results](bench/results) folders.
+  the result). For the newer ports (Ling-3.0-flash, MiMo, MiniMax, GigaChat4, Hy4-flash) the check is the KL of the
+  next-token probabilities on llama.cpp's own answer, in their [bench/results](bench/results) folders.
 - **Reading prompts on the PC** (Strata's engine, 4K / 16K tokens): Flash-Next IQ3_XXS 1,178 / 2,133 tok/s, the
   Coder 1,931 / 2,615, Swift 1,196 / 2,163, Unsloth's UD-IQ4_XS 213 / 265 (88 GB, more than the RAM: with ~52 GB
   free; 108 / 157, writing 14.2, with 36 GB free), the Qwen3.6 family 3,081-3,767 / 3,974-4,521.
@@ -147,6 +149,17 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
   does not hold, and prompts read at 1,189 / 1,494 tok/s (4K / 16K tokens). Its 54-56 GB file has to be in the RAM's
   file cache: the first answer after another large model ran is slow (9-12 tok/s) until it is again. On the M1 Ultra
   setup drafts with its MTP layer (without drafting 16.7 tok/s); the plain model there is not measured yet.
+- **GigaChat4-37B-A4B** (Giga, November 2026; Gated DeltaNet + sparse MLA, 4B active; non-commercial use by
+  individuals only): against llama.cpp's PR built on each machine, KL 0.0008-0.0060 on four prompts up to 9,901 tokens.
+  Prompts read at 1,711 / 1,981 tok/s on the PC (4K / 16K; llama.cpp's PR at its best placement 497-515), 2,032 / 1,761
+  on the Spark, 797 / 641 on the M1 Ultra; llama.cpp's PR wrote 43-45 / 56-58 / 34-35 tok/s there
+  ([bench/results/2026-11-27-gigachat4](bench/results/2026-11-27-gigachat4)).
+- **Hy4-flash** (Tencent, 220B; Project Maya's Maya-XS: a 45 GB model file and the 63 GB FP8 Engram table, read from
+  the SSD as needed): checked against llama.cpp (15fcfc735: later llama.cpp refuses these files) on the PC and the
+  Spark, KL 0.0027-0.0082. Prompts read at 599 / 637 tok/s on the PC (llama.cpp at its best 189, writing 18.0), 578 /
+  579 on the Spark (llama.cpp 521, writing 17-20), 243 / 227 on the M1 Ultra. On the M1 Ultra setup's config holds every
+  expert (~45 GiB of Metal); it was measured with a 30 GiB pool
+  ([bench/results/2026-11-27-hy4](bench/results/2026-11-27-hy4)).
 - **MiMo-V2.6-Flash-MOPD** (Xiaomi, September 2026; V2.5's architecture trained further) and **MiMo-V2.5**
   (310B-A15B, a 97 GB file each): on the PC, with 63 GB of RAM, most of the experts are read from the SSD as tokens
   need them: 5.4-5.9 tok/s writing and 33-35 tok/s reading real text (2048-token chunks read ~66, but leave a 12 GB card

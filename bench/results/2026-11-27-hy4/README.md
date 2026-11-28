@@ -57,3 +57,52 @@ the GLM/QSA pool size, 0 for Hy4 (the engine stopped on the second prompt that r
 - Its thinking levels are the template's: `high` (the default, every level up to high), `max` (xhigh) and `no_think`
   (thinking off). A code answer at medium effort thought for all of its 600 tokens (16.5 tok/s).
 - The agent session's turns reused all but 5 tokens of what the conversation had read before (one run: 68).
+
+## On mo, the DGX Spark (GB10, 121 GB shared memory)
+
+Setup's install (every expert in memory: 35.7 GiB), the model on the local NVMe. Engine runs through run-safe.sh (the
+lowest available memory 72 GB). Against llama.cpp 15fcfc735 built on mo (every layer on the GPU: it went down to 13 GB
+available), MoMoE in 512-token chunks:
+
+| Prompt | KL mean / p99 | Same top token |
+| --- | --- | ---: |
+| code | 0.0047 / 0.0823 | 99.0% |
+| medical | 0.0077 / 0.0977 | 97.0% |
+| a document (1,511 tokens) | 0.0058 / 0.0867 | 96.5% |
+| a longer document (9,070 tokens) | 0.0044 / 0.0318 | 99.0% |
+
+Every expert in memory makes the graph the cost: built for each token it took 13.2 of 60 ms; kept and replayed (the
+second commit, 6d5df911) 0.9 ms, writing 16.0 -> 21.6 tok/s on the code prompt (KL 0.0047 both ways, 0.0052 on the long
+prompt).
+
+The server's benchmark (`server-spark/`), setup's config (32K context, chunk 4096):
+
+| | MoMoE | llama.cpp (its server, the reference runs) |
+| --- | ---: | ---: |
+| short chat, writing (tok/s) | 20.6 | 17.2-20.1 |
+| agent session, writing | 18.7 | |
+| 4K prompt, reading | 578 | |
+| 16K prompt, reading | 579 | 521 (9,070 tokens) |
+| agent session, first token | 5.20 s | |
+
+Answers, tool calls (whole, streamed, after the result, Anthropic) and 4 of 4 arithmetic right.
+
+## On en, the Mac Studio (M1 Ultra, 64 GB)
+
+Setup's install, Unsloth's server stopped (started again afterwards). Setup finds every expert fits (35.7 GiB + 6 GiB of
+other weights, under its 0.75-of-memory Metal limit), about 44-45 GiB of Metal in all; this Mac panicked at ~46 GiB in an
+earlier run, so the runs here used an explicit 30 GiB pool (84% of the experts; ~38 GiB in all) and `--nocache`. Against
+firefly's llama.cpp references (no llama.cpp run on en; across machines the KL reads higher, see GigaChat4's results),
+512-token chunks: code 0.0035 / 99.0%, the 9,070-token prompt 0.0070 / 95.0%.
+
+The server's benchmark (`server-m1ultra/`), setup's config with `--pool-gib 30 --nocache`:
+
+| | MoMoE |
+| --- | ---: |
+| short chat, writing (tok/s) | 13.3 |
+| agent session, writing | 12.6 |
+| 4K prompt, reading | 243 |
+| 16K prompt, reading | 227 |
+| agent session, first token | 15.5 s |
+
+Answers, tool calls (whole, streamed, after the result, Anthropic) and 4 of 4 arithmetic right.

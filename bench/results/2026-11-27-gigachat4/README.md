@@ -93,3 +93,28 @@ The server's benchmark (`server-spark/`), setup's config:
 
 Answers, tool calls (whole, streamed, after the result, Anthropic) and 4 of 4 arithmetic right; a code answer, medium
 effort, 600 tokens: 67.4 tok/s.
+
+## On en, the Mac Studio (M1 Ultra, 64 GB, macOS 15.6.1)
+
+Setup's install from main 47b66e62 with Unsloth's server stopped (every expert in memory, Metal; started again
+afterwards). Against llama.cpp's PR built on en (0541e50, Metal, every layer on the GPU), MoMoE in 512-token chunks:
+
+| Prompt | KL mean / p99 | Same top token |
+| --- | --- | ---: |
+| code | 0.0013 / 0.0537 | 99.0% |
+| medical | 0.0008 / 0.0143 | 99.0% |
+| a document (1,555 tokens) | 0.0021 / 0.0231 | 99.5% |
+| a longer document (9,901 tokens) | 0.0033 / 0.0684 | 98.0% |
+
+The server's benchmark (`server-m1ultra/`), setup's config (64K context, the Mac's default chunks):
+
+| | MoMoE | llama.cpp's PR (its server, the reference runs) |
+| --- | ---: | ---: |
+| short chat, writing (tok/s) | 68.2 | 34.4-35.1 |
+| agent session, writing | 60.1 | |
+| 4K prompt, reading | 797 | |
+| 16K prompt, reading | 641 | 653 (9,901 tokens) |
+| agent session, first token | 5.11 s | |
+
+The engine alone, the 9,901-token prompt: 653 tok/s in chunks of 512, 704 in 2048. Answers, tool calls (whole, streamed,
+after the result, Anthropic) and 4 of 4 arithmetic right; a code answer, medium effort, 600 tokens: 67.6 tok/s.
