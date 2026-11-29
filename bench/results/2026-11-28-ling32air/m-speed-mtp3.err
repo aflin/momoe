@@ -1,0 +1,18 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 11874 MiB):
+  Device 0: NVIDIA GeForce RTX 4070 Ti, compute capability 8.9, VMM: yes, VRAM: 11874 MiB
+momoe-cuda: CUDA device 0: NVIDIA GeForce RTX 4070 Ti
+momoe-metal: dense weights 5.35 GiB loaded
+momoe-metal: expert pool 512 slots = 1.31 GiB of 46.49 GiB (20480 experts in the model, 3%), 4 format groups
+momoe-cuda: 2.23 GiB of VRAM free after the compute buffers: the pool gets 3.04 GiB
+momoe-metal: expert pool 1302 slots = 3.04 GiB of 46.49 GiB (20480 experts in the model, 7%), 4 format groups
+momoe-cuda: mailboxes for 40 MoE layers (56.3 MiB of mapped memory)
+momoe-cuda: expert path: the CPU's experts (trial 1, at load; ms per token: the copies 41.1, the CPU's experts 26.4; 34 tokens each; MOMOE_QWEN_HYBRID=0/1 sets it)
+momoe-cuda: expert path: the CPU's experts (trial 2, 256 tokens after the first; ms per token: the copies 46.4, the CPU's experts 23.4; 26 tokens each; MOMOE_QWEN_HYBRID=0/1 sets it)
+momoe-metal: second half of the answer: 22.1 tok/s
+momoe-metal:   windows of 1: 5, 39.9 ms each
+momoe-metal:   windows of 2: 34, 65.0 ms each
+momoe-metal:   windows of 3: 38, 92.0 ms each
+momoe-metal:   windows of 4: 37, 101.8 ms each
+momoe-metal:   28 windows run again after a failed draft; rollback 17.22 ms per window; MTP 3.88 ms per window; the rest 9.07 ms per window
+momoe-metal: MTP up to 3 drafts (min p 0.50): 114 windows, 221 drafts, 186 accepted, 2.63 tokens per window; MTP layer 3.9 ms per window
+momoe-metal: generated 299 tokens in 13.12 s (22.7 tok/s): expert hit rate 39.7%

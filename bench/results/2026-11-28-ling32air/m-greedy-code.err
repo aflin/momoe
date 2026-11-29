@@ -1,0 +1,15 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 11874 MiB):
+  Device 0: NVIDIA GeForce RTX 4070 Ti, compute capability 8.9, VMM: yes, VRAM: 11874 MiB
+momoe-cuda: CUDA device 0: NVIDIA GeForce RTX 4070 Ti
+momoe-metal: dense weights 3.73 GiB loaded
+momoe-metal: expert pool 512 slots = 1.31 GiB of 46.49 GiB (20480 experts in the model, 3%), 4 format groups
+momoe-cuda: 3.86 GiB of VRAM free after the compute buffers: the pool gets 4.67 GiB
+momoe-metal: expert pool 2026 slots = 4.66 GiB of 46.49 GiB (20480 experts in the model, 10%), 4 format groups
+momoe-cuda: mailboxes for 40 MoE layers (56.3 MiB of mapped memory)
+momoe-cuda: expert path: the CPU's experts (trial 1, at load; ms per token: the copies 51.6, the CPU's experts 26.5; 12 tokens each; MOMOE_QWEN_HYBRID=0/1 sets it)
+momoe-metal: second half of the answer: 33.2 tok/s (30.1 ms per token, 1.1 ms of it in the callback)
+momoe-metal:   per token: graph build + alloc 0.16 ms, compute 29.93 ms (waiting for pauses 0.00 ms); 2 graph splits; 7 graphs built (18.1 ms)
+momoe-metal: prompt 44 tokens in 1.15 s (38.2 tok/s): 5049 expert misses, 11736 MiB read in 1.02 s
+momoe-metal: predictions: 3470 experts read ahead, 2661 of them used (77%), 1761 still being read when needed
+momoe-metal: generated 299 tokens in 8.99 s (33.3 tok/s): hit rate 51.8%, 21652 MiB read in 0.52 s
+momoe-cuda: hybrid: 45023 of 88320 chosen experts computed on the CPU (16 threads), 0 copied in, 4.06 s waited for them, 276 graphs through the mailboxes

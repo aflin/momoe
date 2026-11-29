@@ -260,6 +260,7 @@ struct Model {
     // part in the cache), the query without a LoRA, a sigmoid gate per head; no mHC, no indexer.  The MoE as glm5-next's
     // with DeepSeek's group selection (n_groups groups, the n_group_used best by their two best biased scores)
     bool ling = false;
+    bool ling_mrope = false;     // a Ling VL file (Ling-3.2-air): M-RoPE, which rotates NeoX-style; text: one position
     // gigachat4 (GigaChat4-37B-A4B): Qwen-style Gated DeltaNet blocks (key heads repeated, not tiled, onto the value
     // heads; the output gate 2 sigmoid(z)) and MLA blocks with RoPE on n_rot of the key (YaRN: yarn_*), the q and kv
     // latents through gated norms scaled by sqrt(n_embd / rank), a sigmoid output gate, a lightning indexer keeping the
@@ -1953,7 +1954,10 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         m.mla_v = gguf_int(g, k("attention.value_length_mla"));
         m.n_rot = gguf_int(g, k("rope.dimension_count"));
         m.rope_base = gguf_float(g, k("rope.freq_base"));
-        if (has("rope.dimension_sections")) die("bailingmoe3: the VL file's M-RoPE is not done yet");
+        // a VL file (Ling-3.2-air) carries M-RoPE sections: llama.cpp then rotates with GGML_ROPE_TYPE_MROPE (NeoX pairs:
+        // i with i + n_rot/2) and each section's own position; for text every section has the token's position, so it
+        // is the NeoX rotation at that position (pictures, which would need the other positions, are not read here)
+        m.ling_mrope = has("rope.dimension_sections");
         m.clamp_exp = gguf_per_block_f(g, k("swiglu_clamp_exp"), m.n_layer + nextn, 0.0f);   // (+ the MTP block)
         m.clamp_sh = has("swiglu_clamp_shexp") ? gguf_per_block_f(g, k("swiglu_clamp_shexp"), m.n_layer + nextn, 0.0f)
                                                : m.clamp_exp;
@@ -5214,10 +5218,9 @@ static ggml_tensor * ling_mla_layer(Engine & e, ggml_context * c, ggml_cgraph * 
     ggml_tensor * kv = ggml_view_2d(c, kva, KL, T, ek * (KL + R), 0);
     ggml_tensor * k_pe = ggml_view_3d(c, kva, R, 1, T, ek * (KL + R), ek * (KL + R), ek * KL);
     ggml_tensor * pos = ggml_view_1d(c, in.pos, T, 0);                                    // (the first section: t)
-    q_pe = ggml_rope_ext(c, q_pe, pos, nullptr, (int) R, GGML_ROPE_TYPE_NORMAL, 262144, m.rope_base, 1.0f, 0.0f, 1.0f,
-                         32.0f, 1.0f);
-    k_pe = ggml_rope_ext(c, k_pe, pos, nullptr, (int) R, GGML_ROPE_TYPE_NORMAL, 262144, m.rope_base, 1.0f, 0.0f, 1.0f,
-                         32.0f, 1.0f);
+    const int rt = m.ling_mrope ? GGML_ROPE_TYPE_NEOX : GGML_ROPE_TYPE_NORMAL;
+    q_pe = ggml_rope_ext(c, q_pe, pos, nullptr, (int) R, rt, 262144, m.rope_base, 1.0f, 0.0f, 1.0f, 32.0f, 1.0f);
+    k_pe = ggml_rope_ext(c, k_pe, pos, nullptr, (int) R, rt, 262144, m.rope_base, 1.0f, 0.0f, 1.0f, 32.0f, 1.0f);
     kv = norm(c, kv, L.kv_a_norm, m.rms_eps);
     ggml_tensor * qa = ggml_permute(c, ggml_mul_mat(c, L.wk_b, ggml_permute(c, q_nope, 0, 2, 1, 3)), 0, 2, 1, 3);   // [KL, nh, T]
     ggml_tensor * q = ggml_concat(c, qa, q_pe, 0);                                        // [KL + R, nh, T]
