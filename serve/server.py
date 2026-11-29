@@ -3513,7 +3513,10 @@ def engine_arch_note(cfg: dict, cards: dict[int, int] | None = None, built: dict
             if not isinstance(exe, str):
                 return None
             built = json.loads((Path(exe).parent / "BUILD.json").read_text(encoding="utf-8-sig"))
-        archs = sorted({int(re.sub(r"\D", "", str(a))) for a in built.get("archs") or [] if re.sub(r"\D", "", str(a))})
+        raw = built.get("archs") or []
+        if isinstance(raw, str):                       # Momoe's ggml engine (build-cuda/BUILD.json): CMake's "86;89"
+            raw = raw.split(";")
+        archs = sorted({int(re.sub(r"\D", "", str(a))) for a in raw if re.sub(r"\D", "", str(a))})
         if not archs:
             return None
         if cards is None:

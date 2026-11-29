@@ -20,6 +20,11 @@ class ArchNote(unittest.TestCase):
         self.assertIsNone(server.engine_arch_note({"gpu": [0, 1]}, CARDS, {"archs": [75, 86]}))
         self.assertIsNone(server.engine_arch_note({"gpu": [0, 1]}, CARDS, {"archs": ["sm_75", "sm_86"]}))
 
+    def test_the_ggml_engines_cmake_string(self):            # build-cuda/BUILD.json: "86;89", not a list
+        self.assertIsNone(server.engine_arch_note({"gpu": [0, 1]}, CARDS, {"archs": "75;86"}))
+        self.assertIn("sm_86", server.engine_arch_note({"gpu": [0, 1]}, CARDS, {"archs": "75"}) or "")
+        self.assertIsNone(server.engine_arch_note({"gpu": [1]}, CARDS, {"archs": "86"}))
+
     def test_only_the_cards_the_run_uses_count(self):
         self.assertIsNone(server.engine_arch_note({"gpu": [0]}, CARDS, {"archs": [75]}))
         self.assertIsNotNone(server.engine_arch_note({}, CARDS, {"archs": [75]}))     # no "gpu": every card
