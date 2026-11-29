@@ -120,6 +120,7 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
 | Ornith-1.5-122B-A10B UD-IQ3_XXS | 19.2 | 33.2* | - | 19.8* | 4.5 |
 | GLM-5.3-Flash UD-IQ3_XXS | does not fit a 12 GB card | 19.7* | - | 4.6 (a 25 GiB pool) | 1.4 |
 | GLM-5.3-Flash UD-IQ2_XXS | 4.7 (two cards, from the SSD) | - | - | 5.3 (a 26 GiB pool) | - |
+| Ling-3.2-air IQ3_XXS | 33.0 | - | - | - | - |
 | Ling-3.0-flash IQ3_XXS | 35.6 | - | - | - | - |
 | Ling-3.0-flash Sante IQ3_XXS | 33.5 | - | - | 27.0* | - |
 | MiMo-V2.6-Flash-MOPD BPW2.5 | 5.4 (from the SSD) | TBD | - | 7.0 (a 25 GiB pool) | - |
@@ -149,6 +150,11 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
   does not hold, and prompts read at 1,189 / 1,494 tok/s (4K / 16K tokens). Its 54-56 GB file has to be in the RAM's
   file cache: the first answer after another large model ran is slow (9-12 tok/s) until it is again. On the M1 Ultra
   setup drafts with its MTP layer (without drafting 16.7 tok/s); the plain model there is not measured yet.
+- **Ling-3.2-air** (inclusionAI, November 2026; Ling-3.0-flash's architecture, 5.5B active, stronger at agent work by its
+  card): the same engine. On the PC the server's benchmark gave chat 30.6 / 32.2 tok/s (thinking off / on), 16K prompts
+  1,498, agent sessions 29.7 / 35.1; drafting with its MTP layer is slower there (32-33 -> 27-28 tok/s with two drafts).
+  Its GGUFs come from the vision checkpoint; pictures are not read yet. IQ4_XS and Q4_K_M are in setup's size menu, not
+  measured yet ([bench/results/2026-11-28-ling32air](bench/results/2026-11-28-ling32air)).
 - **GigaChat4-37B-A4B** (Giga, November 2026; Gated DeltaNet + sparse MLA, 4B active; non-commercial use by
   individuals only): against llama.cpp's PR built on each machine, KL 0.0008-0.0060 on four prompts up to 9,901 tokens.
   Prompts read at 1,711 / 1,981 tok/s on the PC (4K / 16K; llama.cpp's PR at its best placement 497-515), 2,032 / 1,761

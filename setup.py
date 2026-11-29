@@ -80,6 +80,7 @@ HF_REVISIONS = {
     "unsloth/gemma-4-26B-A4B-it-GGUF": "c099eb48e663fd284577b04978a94ffccb261841",                     # 2026-10-21
     "bartowski/Ling-3.0-flash-GGUF": "7e1a1243566501d52af98e9aa7a7a61986279c6d",                       # 2026-08-18
     "bartowski/Ling-3.0-flash-Sante-GGUF": "d59f495f375857452f47ee56b1b0a37f4491f93c",                 # 2026-10-25
+    "bartowski/Ling-3.2-air-GGUF": "2073edb5da4296cb37b334584b858aa6141e352f",                          # 2026-11-23
     "unsloth/MiMo-V2.5-GGUF": "f7aff7868d5f79da58b505f84626d7a807393c37",                              # 2026-11-02
     "AesSedai/MiMo-V2.6-Flash-MOPD-GGUF": "b6e95d58c343b59b48a1dcbe98815d19abcae001",                  # 2026-09-29
     "unsloth/MiniMax-M3.1-Flash-GGUF": "b17b7f5459c0b8f127ea12ee774409b282521d6a",                     # 2026-11-03
@@ -676,6 +677,28 @@ LING3SANTE_FILES = {
         ("Ling-3.0-flash-Sante-IQ3_XXS/Ling-3.0-flash-Sante-IQ3_XXS-00002-of-00002.gguf", 16195273472,
          "3e086f29e8c0e72f2e78653c41fbbdd4574c2cb978ec67d965711dd812e85966")],
 }
+# Ling-3.2-air (inclusionAI, 124B-A5.5B; bartowski's GGUFs): Ling-3.0-flash's architecture from the VL checkpoint (its
+# M-RoPE, rotated NeoX-style for text; pictures not read)
+LING32AIR_FILES = {
+    "IQ2_M": [("Ling-3.2-air-IQ2_M.gguf", 47052940608, "00cfc0a9c1560ce54078eb115bc338b94a4234a28cfd831b7331f58c6a53aa13")],
+    "IQ3_XXS": [
+        ("Ling-3.2-air-IQ3_XXS/Ling-3.2-air-IQ3_XXS-00001-of-00002.gguf", 39474012960,
+         "27d38237f31e73f4b0d15fd064f7a54d3a8c7ea671e41390bab7bd32341515c4"),
+        ("Ling-3.2-air-IQ3_XXS/Ling-3.2-air-IQ3_XXS-00002-of-00002.gguf", 16195273472,
+         "c2bb553b4e924aa3af5cad1348e9a11af9109342c610c0fed7c644e2cb3ef05e")],
+    "IQ4_XS": [
+        ("Ling-3.2-air-IQ4_XS/Ling-3.2-air-IQ4_XS-00001-of-00002.gguf", 40000056512,
+         "b95da42626fd27d1b872ff96ee5f5ab21c5db060e9a4eb9536682140fb797050"),
+        ("Ling-3.2-air-IQ4_XS/Ling-3.2-air-IQ4_XS-00002-of-00002.gguf", 31106890048,
+         "268e750401618ef7cabe88fab747f3e61873d235103ddfaa245519a4a0d4330c")],
+    "Q4_K_M": [
+        ("Ling-3.2-air-Q4_K_M/Ling-3.2-air-Q4_K_M-00001-of-00003.gguf", 39487785152,
+         "ff8db6ab125f99429e8b71b2deea8e7f874665bc0ac1d2f433bae0e26d645106"),
+        ("Ling-3.2-air-Q4_K_M/Ling-3.2-air-Q4_K_M-00002-of-00003.gguf", 39759067840,
+         "eb9d2589ed048177effddf9e81e8cdd396626f826871c269e610692b094bf1f5"),
+        ("Ling-3.2-air-Q4_K_M/Ling-3.2-air-Q4_K_M-00003-of-00003.gguf", 1147331328,
+         "a23be9904fc1186cd025801a6ac3877e5a478a93b2d743b4b5040308c6b7774f")],
+}
 # GigaChat4-37B-A4B (Giga / SberDevices, 37B-A4B; ai-sage's own GGUFs, one file each in a folder): Gated DeltaNet + MLA
 # blocks with a lightning indexer (DeepSeek's sparse attention) + 192 experts, a shared one.  Momoe's ggml engine runs it
 # as gigachat4 (src/metal: giga; llama.cpp's PR #32767 its reference)
@@ -855,6 +878,23 @@ GGML_FAMILIES = {
                    # spread over 2.8 tokens a window); on a 12 GB card it is slower (36.7 -> 28.0): not there
                    "mac_args": ["--mtp", "3"],
                    "license": "MIT: https://huggingface.co/inclusionAI/Ling-3.0-flash-Sante"},
+    "ling32air": {"title": "Ling-3.2-air 124B-A5B", "by": "inclusionAI; bartowski's GGUFs",
+                  "about": "Ling-3.0-flash's successor (KDA + MLA + 512 experts, 5.5B active), better at agent work "
+                           "by its card; thinks or not per request; 47-80 GB",
+                  "hf": hf("bartowski/Ling-3.2-air-GGUF"), "tag": "ling32air-", "name": "ling-3.2-air",
+                  "parts": LING32AIR_FILES,
+                  # ram_gb: as Ling-3.0-flash's (its 55.7 GB IQ3_XXS: 60), the file in the RAM's file cache
+                  "models": {"IQ2_M": {"about": "2-bit (imatrix), the smallest; not measured", "ram_gb": 52},
+                             # (measured on an RTX 4070 Ti with 63 GB of RAM: chat 30.6-32.2 tok/s, 16K prompts 1,498,
+                             # agent sessions 29.7-35.1; KL against llama.cpp 0.0011-0.0068)
+                             "IQ3_XXS": {"about": "3-bit (imatrix), measured; close other programs", "ram_gb": 60},
+                             "IQ4_XS": {"about": "4-bit, larger; not measured", "ram_gb": 78},
+                             "Q4_K_M": {"about": "4-bit, the largest offered; not measured", "ram_gb": 88}},
+                  "default": "IQ3_XXS",
+                  # (Ling-3.0-flash's engine settings: the same architecture and shapes; its MTP block measured slower on
+                  # the RTX 4070 Ti here too: 32.2-33.1 tok/s, 26.6-27.9 with --mtp 2, 22.7-23.2 with --mtp 3)
+                  "context": 65536, "min_vram_gb": 11, "chunk": 4096, "mac_args": ["--mtp", "3"],
+                  "license": "MIT: https://huggingface.co/inclusionAI/Ling-3.2-air"},
     "gigachat4": {"title": "GigaChat4 37B-A4B", "by": "Giga (SberDevices); ai-sage's GGUFs", "arch": "gigachat4",
                   "about": "Gated DeltaNet + sparse MLA + 192 experts, 4B active, Russian and English, thinks or not "
                            "per request; 23-41 GB; non-commercial use by individuals only",
@@ -6174,6 +6214,7 @@ SAMPLING_GLM53 = {"temperature": 1.0, "top_p": 0.95}                     # GLM-5
 SAMPLING_FLINT = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}       # Flint: its card's (and the file's)
 SAMPLING_GEMMA4 = {"temperature": 1.0, "top_p": 0.95, "top_k": 64}      # Gemma 4: its card's (and the file's)
 SAMPLING_LING3 = {"temperature": 0.6, "top_p": 0.95, "top_k": 20}       # Ling-3.0-flash: its card's (Sante's too)
+SAMPLING_LING32 = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}      # Ling-3.2-air: its card's
 SAMPLING_MIMO25 = {"temperature": 1.0, "top_p": 0.95}                    # MiMo-V2.5: its card's (and the file's)
 SAMPLING_MINIMAX31 = {"temperature": 1.0, "top_p": 0.95}                 # MiniMax M3.1 Flash: its card's
 SAMPLING_HY4 = {"temperature": 0.9, "top_p": 1.0}                         # Hy4-flash: Tencent's (Maya's card, the file's)
@@ -6199,6 +6240,8 @@ def recommended_sampling(model_name) -> dict | None:
         return dict(SAMPLING_GEMMA4)
     if name.startswith("ling-3.0-"):
         return dict(SAMPLING_LING3)
+    if name.startswith("ling-3.2-"):
+        return dict(SAMPLING_LING32)
     if name.startswith(("mimo-v2.5", "mimo-v2.6")):     # (V2.6-Flash-MOPD: the same, its card's)
         return dict(SAMPLING_MIMO25)
     if name.startswith("minimax-m3"):
@@ -7483,7 +7526,7 @@ def momoe_title(family: str) -> str:
 
 # the families momoe_setup offers, in its menu's order (NVFP4's packs are Strata's own format: its engine only)
 MOMOE_MENU = ("ornith", "qwen36", "qwen36-bartowski", "kat-coder", "qwen", "swift", "coder", "unsloth", "bolt",
-              "ornith122", "glm53", "ling3", "ling3sante", "minimax31", "mimo26", "mimo25", "flint", "lightning", "gemma4",
+              "ornith122", "glm53", "ling32air", "ling3", "ling3sante", "minimax31", "mimo26", "mimo25", "flint", "lightning", "gemma4",
               "gigachat4", "hy4flash", "lfm25", "lfm25-8b",
               "deepseek41")
 

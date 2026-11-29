@@ -1,4 +1,4 @@
-"""tools/test_setup_ling3.py - Momoe: Ling-3.0-flash and its Sante fine-tune on the ggml engine (GGML_FAMILIES["ling3"],
+"""tools/test_setup_ling3.py - Momoe: Ling-3.0-flash, its Sante fine-tune and Ling-3.2-air on the ggml engine (GGML_FAMILIES["ling3"],
 ["ling3sante"], momoe_setup): each one's size pinned with each shard's size and SHA-256 at the pinned revision, the card's sampling, the family in the menu,
 no draft vocabulary (the shipped subsets are Qwen's token ids), and its `bailingmoe2` pre-tokenizer."""
 from __future__ import annotations
@@ -35,6 +35,29 @@ class Ling3Family(unittest.TestCase):
         self.assertTrue(all(p[0] == "Ling-3.0-flash-Sante-IQ3_XXS/" + p[1] for p in parts))
         self.assertEqual(sum(p[2] for p in parts), 39474010144 + 16195273472)
         self.assertTrue(all(len(p[3]) == 64 for p in parts))
+
+    def test_ling32air_sizes_pinned(self):
+        fam = setup.GGML_FAMILIES["ling32air"]
+        self.assertTrue(fam["hf"].endswith("/resolve/" + setup.HF_REVISIONS["bartowski/Ling-3.2-air-GGUF"] + "/"))
+        parts = setup.ggml_parts(fam, "IQ3_XXS")
+        self.assertEqual([p[1] for p in parts], ["Ling-3.2-air-IQ3_XXS-0000%d-of-00002.gguf" % i for i in (1, 2)])
+        self.assertEqual(sum(p[2] for p in parts), 39474012960 + 16195273472)
+        self.assertEqual(setup.ggml_parts(fam, "IQ2_M")[0][1], "Ling-3.2-air-IQ2_M.gguf")      # one file, no folder
+        self.assertEqual(len(setup.ggml_parts(fam, "Q4_K_M")), 3)
+        for q in fam["models"]:
+            self.assertTrue(all(len(p[3]) == 64 and p[2] > 1e9 for p in setup.ggml_parts(fam, q)), q)
+        for k in ("context", "chunk", "min_vram_gb"):                     # Ling-3.0-flash's engine settings
+            self.assertEqual(fam[k], FAM[k], k)
+
+    def test_ling32air_size_by_memory(self):
+        fam = setup.GGML_FAMILIES["ling32air"]
+        self.assertEqual(setup.ggml_size(fam, None, 63), "IQ3_XXS")      # the measured one (firefly)
+        self.assertEqual(setup.ggml_size(fam, None, 121), "IQ3_XXS")     # the larger ones: the menu, until measured
+        self.assertEqual(setup.ggml_size(fam, None, 56), "IQ2_M")
+        self.assertEqual(setup.ggml_size(fam, "q4_k_m", 121), "Q4_K_M")
+        self.assertIn("ling32air", setup.MOMOE_MENU)
+        self.assertEqual(setup.recommended_sampling("ling-3.2-air-iq3_xxs"),
+                         {"temperature": 1.0, "top_p": 0.95, "top_k": 20})
 
     def test_the_cards_sampling(self):
         self.assertEqual(setup.recommended_sampling(FAM["name"] + "-iq3_xxs"),
