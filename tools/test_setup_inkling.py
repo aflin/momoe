@@ -27,6 +27,23 @@ class Inkling(unittest.TestCase):
         self.assertEqual(setup.inkling_recommend(12), "UD-Q2_K_XL")
         self.assertEqual(setup.inkling_recommend(8), "UD-Q2_K_XL")
 
+    def test_drafting_is_opt_in(self):
+        from unittest import mock
+        import json, tempfile
+        self.assertIn(setup.INKLING_DRAFTER_REPO, setup.HF_REVISIONS)
+        self.assertEqual(setup.INKLING_DRAFTER_FILE, "dflash2.safetensors")
+        self.assertEqual(len(setup.INKLING_DRAFTER_PIN[1]), 64)
+        card, mac = {"index": 1}, {"metal": True}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(setup, "warn"):
+            cfg = Path(d) / "strata-inkling.json"
+            A = lambda draft, yes=True: mock.Mock(draft=draft, yes=yes)
+            self.assertFalse(setup.inkling_drafting(A(None), card, [card], cfg))      # default: off
+            self.assertTrue(setup.inkling_drafting(A("on"), card, [card], cfg))
+            self.assertFalse(setup.inkling_drafting(A("on"), mac, [], cfg))           # a Mac: the engine refuses it
+            cfg.write_text(json.dumps({"drafting": "dspark"}))                        # an earlier choice, kept by --yes
+            self.assertTrue(setup.inkling_drafting(A(None), card, [card], cfg))
+            self.assertFalse(setup.inkling_drafting(A("off"), card, [card], cfg))
+
     def test_flag_and_model_names(self):
         self.assertIn("UD-IQ4_XS", setup.model_choices())
         self.assertNotIn("inkling2", setup.FAMILIES)          # its own install path, not the Flash-Next one

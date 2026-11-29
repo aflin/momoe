@@ -85,10 +85,21 @@ answer. A request's own `reasoning_budget_tokens` wins.
 
 ## Drafting
 
-Off. The older draft head (DSpark, `mtp.safetensors`) was slower on the RTX 4070 Ti with 0.1.69: 37.7, 43.9 and 35.5
-tok/s against 45.0, 49.3 and 44.7 without it. 0.1.70's drafter, DFlash 2 (incoai's original `model.safetensors` as
-`dflash2.safetensors` beside the model, 432 MiB of VRAM), gave 46.7 tok/s against 46.6 without it over five kinds of
-answer, each asked twice (UD-IQ4_XS, the server): no gain on this card. `"drafting": "dspark"` in the config turns it on.
+Opt-in: `setup --draft on` (or yes at setup's question) downloads incoai's DFlash 2 drafter (0.99 GB, pinned) as
+`dflash2.safetensors` beside the model and writes `"drafting": "dspark"` in the config. It speeds up chat where every
+expert is on the card(s), and **does not help agent work** (Claude Code, tool calls, code edits): the drafter guesses
+that text less well, and at agent-length contexts each window costs more. The server's benchmark, UD-IQ4_XS
+([bench/results/2026-11-28-inkling-draft](../bench/results/2026-11-28-inkling-draft)):
+
+| Machine | Chat, thinking off | Chat, thinking on | Agent session |
+| --- | ---: | ---: | ---: |
+| RTX 4070 Ti + RTX 3060 (`ep2`, every expert on the cards) | 50.6 -> 71.4 | 51.4 -> 94.6 | 24.0 -> 23.4 |
+| RTX 4070 Ti alone | | 46.9 -> 46.0 | 24.7 -> 23.9 |
+| DGX Spark | 52.6 -> 62.6 | 53.1 -> 78.8 | 47.7 -> 46.6 |
+
+Prompts read 1-12% slower with it. On a Mac it does not run: the Metal engine takes the drafter only beside upstream's
+SQ-20 `.strata` pack, not a GGUF. The older draft head (DSpark, `mtp.safetensors`) was slower on the RTX 4070 Ti with
+0.1.69: 37.7, 43.9 and 35.5 tok/s against 45.0, 49.3 and 44.7 without it.
 
 ## Images
 

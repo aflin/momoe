@@ -95,6 +95,7 @@ HF_REVISIONS = {
     "unsloth/DeepSeek-V4.1-Flash-1017-GGUF": "f924b94f19c1fea02c06a65c8475b0a45e2b88b1",             # 2026-10-20 (upstream's port reference)
     "unsloth/Inkling-2-Mini-GGUF": "8078d149286eec7193795413b9e0643da6d11fa1",                       # 2026-11-23 (every GGUF re-uploaded)
     "strata-engine/Inkling-2-Mini-Strata": "5623ceb47d7a01db827460ce1c23e7818a75661b",               # 2026-11-26 (upstream's picture reader file)
+    "incoai/Inkling-2-Mini-DFlash2": "4f9088ea66c21f2b99ed657d1941c306b03e84d2",                     # its DFlash 2 drafter
     "ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF": "cb02422c900df489cea5833e8a92171224059b3c",    # 2026-10-24 (the final 1.75 / 2.00 / 2.25 sets)
 }
 
@@ -9086,6 +9087,40 @@ INKLING_FILES = {
 INKLING_VISION_REPO = "strata-engine/Inkling-2-Mini-Strata"
 INKLING_VISION_FILE = "Inkling-2-Mini-Vision-v2.strata"     # upstream 0.2.23's: the same 422 tensors as v1, laid out for 16 KiB pages
 INKLING_VISION_PIN = (636_551_168, "34a176505276729b58744fc9ee40a5005bbff9a590d8e1f7dbe82baf33ef07d5")
+# its drafter (opt-in: --draft on, or the question): incoai's DFlash 2 file, read by the engine as dflash2.safetensors
+# beside the model.  Measured (bench/results/2026-11-28-inkling-draft, the server's benchmark, UD-IQ4_XS): chat with
+# thinking on 51.4 -> 94.6 tok/s on an RTX 4070 Ti + RTX 3060 (every expert on the cards), 53.1 -> 78.8 on the Spark;
+# 46.9 -> 46.0 on the 4070 Ti alone; agent sessions 2-4% slower everywhere.  The Metal engine refuses it with a GGUF
+INKLING_DRAFTER_REPO = "incoai/Inkling-2-Mini-DFlash2"
+INKLING_DRAFTER_SRC = "model.safetensors"
+INKLING_DRAFTER_FILE = "dflash2.safetensors"
+INKLING_DRAFTER_PIN = (989_975_616, "217980ab00d116693fa5946df7bbfd967caf5fac1f529afd541fbd470ddb54ee")
+
+
+def inkling_drafting(a, gpu: dict, cards: list, cfg_path: Path) -> bool:
+    """Drafting with the DFlash 2 drafter: --draft on / off, else an earlier config's choice with --yes, else asked (in a
+    terminal), off by default.  Not on a Mac (its engine takes the drafter only beside upstream's .strata pack)."""
+    asked = getattr(a, "draft", None)
+    if gpu.get("metal"):
+        if asked == "on":
+            warn("--draft on: Inkling's Metal engine runs its drafter only with upstream's .strata pack, not a GGUF: not used")
+        return False
+    if asked in ("on", "off"):
+        return asked == "on"
+    prior = None
+    if cfg_path.exists():
+        try:
+            prior = json.loads(cfg_path.read_text(encoding="utf-8-sig")).get("drafting")
+        except (OSError, ValueError, AttributeError):
+            prior = None
+    if getattr(a, "yes", False) or not sys.stdin.isatty():
+        return str(prior or "off").lower() in ("dspark", "on")
+    say()
+    say("  Drafting: a 1 GB drafter guesses the next few words and the model keeps the ones it would have written (the")
+    say("  answer stays the model's). It speeds up chat where every expert is on the card(s): measured +41-84% on two")
+    say("  12 GB cards, +19-48% on the DGX Spark, none on one 12 GB card. It does not help agent work (Claude Code,")
+    say("  tools, code edits: 2-4% slower) and reads prompts 1-12% slower.")
+    return ask("  Use drafting? (y / n)", ["y", "n"], "y" if str(prior).lower() in ("dspark", "on") else "n", False) == "y"
 INKLING_VISION_V1 = ("Inkling-2-Mini-Vision.strata", 636_526_592, "6589eff47f9c20bc3a032faa3d449f10bf4f04a84cc6b2ee8a44d51d2b6fc677")   # an earlier install's: kept and used
 INKLING_FAMILIES = {
     "inkling2": {
@@ -9314,16 +9349,26 @@ def install_inkling(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
         verify_sha256(vis, *vis_pin)
         ok(f"picture reader: {vis}")
 
+    cfg_path = name_config(config_path_for(a.config_name, tag) if a.config_name else
+                           config_dir() / f"strata-{tag.lower()}.json", a)
+    drafting = inkling_drafting(a, gpu, cards, cfg_path)
+    if drafting:                                       # the drafter beside the model, where the engine looks for it
+        dr = folder / INKLING_DRAFTER_FILE
+        if not (dr.exists() and (done(dr) or dr.stat().st_size == INKLING_DRAFTER_PIN[0])):
+            download(hf(INKLING_DRAFTER_REPO) + INKLING_DRAFTER_SRC, dr)
+        verify_sha256(dr, *INKLING_DRAFTER_PIN)
+        ok(f"drafter: {dr} (drafting on; it does not help agent work)")
+    else:
+        ok("drafting: off (setup --draft on: faster chat where every expert is on the card(s), not agent work)")
+
     step(6, "preparing the model for Momoe")
     pack = data / "packs" / tag.lower()
     inkling_tokenizer(exe, f, pack / "tokenizer", lib_dirs)
 
     step(7, "the config")
     args = ["--native", str(f), "--max-context", str(ctx), *(["--vision", str(vis)] if images else [])]
-    cfg_path = name_config(config_path_for(a.config_name, tag) if a.config_name else
-                           config_dir() / f"strata-{tag.lower()}.json", a)
     cfg = {"exe": str(exe), "args": args, "cwd": str(ROOT), "tokenizer": str(pack / "tokenizer"),
-           "model_name": f"{fam['name']}-{model.lower()}", "arch": fam["arch"], "drafting": "off",
+           "model_name": f"{fam['name']}-{model.lower()}", "arch": fam["arch"], "drafting": "dspark" if drafting else "off",
            "log": str(ROOT / "logs" / (cfg_path.stem + ".log")), "lib_dirs": lib_dirs, "port": port, "setup_tag": tag,
            "gpu": [c["index"] for c in cards] if len(cards) > 1 else cards[0]["index"],
            "gpus_asked": True}
@@ -10010,7 +10055,8 @@ def main() -> int:
                          "Volta). 12 also runs with an older driver (Windows 528+, Linux 525+). docs/OLDER_GPUS.md")
     ap.add_argument("--check", action="store_true", help="only check this PC and exit")
     ap.add_argument("--draft", choices=["on", "off"],
-                    help="drafting (Momoe's ggml engine): a draft layer proposes several tokens a step and the model keeps "
+                    help="drafting (Momoe's ggml engine, and Inkling-2-Mini's drafter, opt-in: faster chat, not agent "
+                         "work): a draft layer proposes several tokens a step and the model keeps "
                          "the ones it would have written (the answer stays the model's). Without this setup decides by "
                          "what was measured, or asks; on / off: as you choose, kept in the config for later setup runs")
     ap.add_argument("--draft-vocab", choices=list(DRAFT_VOCABS),
