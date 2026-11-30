@@ -1,0 +1,47 @@
+{
+ "exe": "/usr3/local/src/momoe/engine/momoe",
+ "args": [
+  "--pack",
+  "/usr3/local/src/momoe/packs/swift-iq3_xxs",
+  "--native",
+  "/usr/momoe-models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "--ple-gguf",
+  "/usr/momoe-models/swift-IQ3_XXS/Swift-Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "--expert-profile",
+  "/usr3/local/src/momoe/data/expert-profile.bin",
+  "--expert-cache",
+  "auto",
+  "--prefill",
+  "auto",
+  "--spec",
+  "4",
+  "--spec-min-p",
+  "0.5",
+  "--mtp",
+  "/usr3/local/src/momoe/mtp/rt",
+  "--max-context",
+  "131072",
+  "--kv",
+  "fp16",
+  "--helper-tier"
+ ],
+ "cwd": "/usr3/local/src/momoe",
+ "tokenizer": "/usr3/local/src/momoe/packs/swift-iq3_xxs/tokenizer",
+ "model_name": "swift-1.5-iq3_xxs",
+ "log": "/usr3/local/src/momoe/bench-tools/runs/engine-aider-swift-iq3_xxs.log",
+ "lib_dirs": [
+  "/usr/local/cuda-13.0/bin",
+  "/usr/local/cuda-13.0/lib64"
+ ],
+ "port": 8080,
+ "gpu": [
+  1,
+  0
+ ],
+ "gpus_asked": true,
+ "sampling": {
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 20
+ }
+}

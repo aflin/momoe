@@ -96,6 +96,13 @@ The machines:
 | **M4 Air** | MacBook Air M4, 32 GB ("as an 8 GB Mac": setup's 8 GB config with 10 GiB locked away) |
 | **Mac mini** | Mac mini M1, 8 GB, macOS 11 |
 
+### How well they code
+
+Aider's polyglot benchmark (50 Exercism exercises in six languages, two tries, the tests decide), on the files people
+install, through MoMoE's server: Qwen3.8-Flash-Next IQ3_XXS 82%, Swift 1.5 IQ3_XXS 78% (on about a quarter of the
+tokens), Ornith-1.5-35B IQ4_XS 64%, KAT-Coder-V2.5-Dev IQ4_XS 46%, Inkling-2-Mini UD-IQ4_XS 42%. Tokens used, every
+language and exercise, how it was run: [docs/CODING_BENCHMARK.md](docs/CODING_BENCHMARK.md).
+
 ### Which model runs where
 
 Writing speed in tokens per second, with setup's config on each machine; "-" means not tried. \* = drafting with the

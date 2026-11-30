@@ -1,0 +1,64 @@
+{
+ "cpp": [
+  "all-your-base",
+  "circular-buffer",
+  "dnd-character",
+  "knapsack",
+  "perfect-numbers",
+  "spiral-matrix"
+ ],
+ "go": [
+  "alphametics",
+  "bowling",
+  "dominoes",
+  "hexadecimal",
+  "matrix",
+  "poker",
+  "robot-simulator",
+  "sublist",
+  "variable-length-quantity"
+ ],
+ "java": [
+  "affine-cipher",
+  "bottle-song",
+  "connect",
+  "go-counting",
+  "mazy-mice",
+  "poker",
+  "queen-attack",
+  "satellite",
+  "transpose",
+  "variable-length-quantity"
+ ],
+ "javascript": [
+  "affine-cipher",
+  "book-store",
+  "food-chain",
+  "grep",
+  "meetup",
+  "phone-number",
+  "rational-numbers",
+  "rest-api",
+  "space-age",
+  "transpose",
+  "word-search"
+ ],
+ "python": [
+  "affine-cipher",
+  "connect",
+  "go-counting",
+  "paasio",
+  "pov",
+  "scale-generator",
+  "two-bucket"
+ ],
+ "rust": [
+  "accumulate",
+  "bowling",
+  "forth",
+  "luhn-from",
+  "parallel-letter-frequency",
+  "robot-name",
+  "variable-length-quantity"
+ ]
+}

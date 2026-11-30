@@ -1,0 +1,15 @@
+- name: openai/ornith-1.5-35b-a3b-iq4_xs
+  use_temperature: false
+  edit_format: diff
+- name: openai/inkling-2-mini-ud-iq4_xs
+  use_temperature: false
+  edit_format: diff
+- name: openai/qwen3.8-flash-next-unsloth-ud-iq4_xs
+  use_temperature: false
+  edit_format: diff
+- name: openai/swift-1.5-iq3_xxs
+  use_temperature: false
+  edit_format: diff
+- name: openai/kat-coder-v2.5-dev-iq4_xs
+  use_temperature: false
+  edit_format: diff

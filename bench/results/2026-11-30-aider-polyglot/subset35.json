@@ -1,0 +1,49 @@
+{
+ "cpp": [
+  "circular-buffer",
+  "dnd-character",
+  "perfect-numbers",
+  "spiral-matrix"
+ ],
+ "go": [
+  "bowling",
+  "dominoes",
+  "matrix",
+  "poker",
+  "sublist",
+  "variable-length-quantity"
+ ],
+ "java": [
+  "bottle-song",
+  "connect",
+  "mazy-mice",
+  "poker",
+  "queen-attack",
+  "transpose",
+  "variable-length-quantity"
+ ],
+ "javascript": [
+  "book-store",
+  "food-chain",
+  "grep",
+  "phone-number",
+  "rational-numbers",
+  "space-age",
+  "transpose",
+  "word-search"
+ ],
+ "python": [
+  "connect",
+  "go-counting",
+  "paasio",
+  "scale-generator",
+  "two-bucket"
+ ],
+ "rust": [
+  "bowling",
+  "forth",
+  "luhn-from",
+  "robot-name",
+  "variable-length-quantity"
+ ]
+}

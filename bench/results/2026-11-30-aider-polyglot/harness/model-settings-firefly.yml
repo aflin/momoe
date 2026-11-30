@@ -1,0 +1,6 @@
+- name: openai/qwen3.8-flash-next-iq3_xxs
+  use_temperature: false
+  edit_format: diff
+- name: openai/swift-1.5-iq3_xxs
+  use_temperature: false
+  edit_format: diff

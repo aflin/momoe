@@ -1,0 +1,29 @@
+{
+ "cpp": [
+  "all-your-base",
+  "knapsack"
+ ],
+ "go": [
+  "alphametics",
+  "hexadecimal",
+  "robot-simulator"
+ ],
+ "java": [
+  "affine-cipher",
+  "go-counting",
+  "satellite"
+ ],
+ "javascript": [
+  "affine-cipher",
+  "meetup",
+  "rest-api"
+ ],
+ "python": [
+  "affine-cipher",
+  "pov"
+ ],
+ "rust": [
+  "accumulate",
+  "parallel-letter-frequency"
+ ]
+}
