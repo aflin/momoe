@@ -1,0 +1,23 @@
+{
+ "exe": "/usr/local/src/momoe/build-cuda/momoe-cuda",
+ "args": [
+  "-m",
+  "/usr/local/src/momoe/models/gigachat4-Q4_K_M/GigaChat4-37B-A4B-Q4_K_M.gguf",
+  "--ctx",
+  "131072",
+  "--chunk",
+  "4096"
+ ],
+ "cwd": "/usr/local/src/momoe",
+ "tokenizer": "/usr/local/src/momoe/packs/gigachat4-q4_k_m/tokenizer",
+ "model_name": "gigachat4-37b-a4b-q4_k_m",
+ "log": "/usr/local/src/momoe/bench-tools/runs/engine-gigachat4-q4_k_m.log",
+ "port": 8080,
+ "fit_max_tokens": true,
+ "arch": "gigachat4",
+ "gpu": 0,
+ "sampling": {
+  "temperature": 1.0,
+  "top_p": 0.95
+ }
+}

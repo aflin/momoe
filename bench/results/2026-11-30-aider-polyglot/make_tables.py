@@ -15,7 +15,9 @@ MODELS = [
     ("swift-iq3_xxs", "Swift 1.5", "IQ3_XXS (GSQ-RCO)", "PC, 2 cards"),
     ("ornith15-iq4_xs", "Ornith-1.5-35B-A3B", "IQ4_XS (bartowski)", "DGX Spark"),
     ("kat-coder-iq4_xs", "KAT-Coder-V2.5-Dev", "IQ4_XS (bartowski)", "DGX Spark"),
+    ("qwen36-iq4_xs", "Qwen3.6-35B-A3B", "IQ4_XS (bartowski)", "DGX Spark"),
     ("strata-inkling-2-mini-ud-iq4_xs", "Inkling-2-Mini", "UD-IQ4_XS (Unsloth)", "DGX Spark"),
+    ("gigachat4-q4_k_m", "GigaChat4-37B-A4B", "Q4_K_M (ai-sage)", "DGX Spark"),
 ]
 LANGS = ["cpp", "go", "java", "javascript", "python", "rust"]
 LANG_NAMES = {"cpp": "C++", "go": "Go", "java": "Java", "javascript": "JavaScript", "python": "Python", "rust": "Rust"}
@@ -34,10 +36,11 @@ def k(n):
 
 
 by = {m: [r for r in rows if r["model"] == m] for m, *_ in MODELS}
+MODELS = [m for m in MODELS if len(by[m[0]]) == 50]          # only the finished runs (all 50 exercises)
 
 print("| Model | Quant | Ran on | Passed | First try | Tokens written | Per exercise | Per exercise passed |")
 print("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |")
-for m, name, quant, where in MODELS:
+for m, name, quant, where in sorted(MODELS, key=lambda x: (-sum(map(passed, by[x[0]])), -sum(map(first, by[x[0]])))):
     rs = by[m]
     n, p2, p1 = len(rs), sum(map(passed, rs)), sum(map(first, rs))
     tok = sum(r["tok"] for r in rs)

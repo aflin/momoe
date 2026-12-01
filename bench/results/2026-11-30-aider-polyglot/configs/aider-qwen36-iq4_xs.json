@@ -1,0 +1,28 @@
+{
+ "exe": "/usr/local/src/momoe/build-cuda/momoe-cuda",
+ "args": [
+  "-m",
+  "/usr/local/src/momoe/models/bartowski-qwen36-IQ4_XS/Qwen_Qwen3.6-35B-A3B-IQ4_XS.gguf",
+  "--ctx",
+  "131072",
+  "--chunk",
+  "1024",
+  "--mtp",
+  "4",
+  "--draft-vocab",
+  "/usr/local/src/momoe/data/draft_vocab_en.bin"
+ ],
+ "cwd": "/usr/local/src/momoe",
+ "tokenizer": "/usr/local/src/momoe/packs/bartowski-qwen36-iq4_xs/tokenizer",
+ "model_name": "qwen3.6-35b-a3b-bartowski-iq4_xs",
+ "log": "/usr/local/src/momoe/bench-tools/runs/engine-qwen36-iq4_xs.log",
+ "port": 8080,
+ "fit_max_tokens": true,
+ "gpu": 0,
+ "sampling": {
+  "temperature": 0.6,
+  "top_p": 0.95,
+  "top_k": 20,
+  "presence_penalty": 0.0
+ }
+}

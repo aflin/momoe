@@ -13,3 +13,18 @@
 - name: openai/kat-coder-v2.5-dev-iq4_xs
   use_temperature: false
   edit_format: diff
+- name: openai/qwen3.6-35b-a3b-bartowski-iq4_xs
+  use_temperature: false
+  edit_format: diff
+- name: openai/gigachat4-37b-a4b-q4_k_m
+  use_temperature: false
+  edit_format: diff
+- name: openai/flint-40b-a2.5b-ud-q4_k_xl
+  use_temperature: false
+  edit_format: diff
+- name: openai/nemotron-3.5-lightning-30b-a3b-ud-q4_k_xl
+  use_temperature: false
+  edit_format: diff
+- name: openai/gemma-4-26b-a4b-ud-q4_k_xl
+  use_temperature: false
+  edit_format: diff
