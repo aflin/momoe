@@ -865,7 +865,8 @@ struct Engine {
     bool mb_graph = false;                                   // this graph uses them
     bool mb_stale = false;                                   // a graph without them has moved experts since
                                                              // (the slot tables are rebuilt before the next one uses them)
-    std::vector<ggml_tensor *> force_gpu;                    // ops the scheduler must place on the GPU
+    std::vector<std::pair<ggml_tensor *, int>> force_gpu;    // ops the scheduler must place on the GPU, and their
+                                                             // layer (--layer-split: on that layer's card)
     struct Pending { int il, x, slot; };
     std::vector<Pending> mb_pending;                         // experts being read into the pool (published when read)
     uint64_t mb_fills = 0, mb_graphs = 0;
@@ -960,6 +961,14 @@ static ggml_backend_t card(const Engine & e, int d) {
 }
 
 static int n_cards(const Engine & e) { return std::max(1, (int) e.gpus.size()); }
+#if defined(MOMOE_CUDA)
+// the GPU backend of a layer's card (--layer-split; one card: the GPU backend): where its forced ops (the mailboxes'
+// send and wait) run, beside the rest of the layer - on card 0 a later card's layers sent their hidden state across
+// and back at each of them (Hy4-flash on the RTX 4070 Ti + RTX 3060: ~600 copies between the cards a token)
+static ggml_backend_t layer_gpu(const Engine & e, int il) {
+    return il >= 0 && il < (int) e.m.layers.size() ? card(e, e.m.layers[il].dev) : e.metal;
+}
+#endif
 
 static int gguf_int(gguf_context * g, const std::string & key) {
     int64_t i = gguf_find_key(g, key.c_str());
@@ -4261,7 +4270,7 @@ static ggml_tensor * moe_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, i
                 send = ggml_custom_4d(c, GGML_TYPE_I32, 1, 1, 1, 1, args, 2, momoe_mailbox_cpu_stub, 1, &B.send);
                 ggml_format_name(send, "mbsend-%d", il);
                 ggml_build_forward_expand(gf, send);
-                e.force_gpu.push_back(send);
+                e.force_gpu.push_back({send, il});
                 e.mb_graph = true;
                 e.mb.graph.push_back(il);
             }
@@ -4330,7 +4339,7 @@ static ggml_tensor * moe_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, i
         ggml_tensor * cpu = ggml_custom_4d(c, GGML_TYPE_F32, m.n_embd, m.n_used, T, 1, args, 1, momoe_mailbox_cpu_stub, 1,
                                            &B.wait);
         ggml_format_name(cpu, "mbwait-%d", il);
-        e.force_gpu.push_back(cpu);
+        e.force_gpu.push_back({cpu, il});
         dn = ggml_add(c, dn, cpu);
     } else
 #endif
@@ -4484,7 +4493,7 @@ static ggml_tensor * nemo_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * 
         send = ggml_custom_4d(c, GGML_TYPE_I32, 1, 1, 1, 1, args, 2, momoe_mailbox_cpu_stub, 1, &B.send);
         ggml_format_name(send, "mbsend-%d", il);
         ggml_build_forward_expand(gf, send);
-        e.force_gpu.push_back(send);
+        e.force_gpu.push_back({send, il});
         e.mb_graph = true;
         e.mb.graph.push_back(il);
     }
@@ -4513,7 +4522,7 @@ static ggml_tensor * nemo_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * 
         ggml_tensor * args[1] = {send};
         ggml_tensor * cpu = ggml_custom_4d(c, GGML_TYPE_F32, m.latent, k, T, 1, args, 1, momoe_mailbox_cpu_stub, 1, &B.wait);
         ggml_format_name(cpu, "mbwait-%d", il);
-        e.force_gpu.push_back(cpu);
+        e.force_gpu.push_back({cpu, il});
         dn = ggml_add(c, dn, cpu);
     } else
 #endif
@@ -4772,7 +4781,7 @@ static ggml_tensor * lfm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
         send = ggml_custom_4d(c, GGML_TYPE_I32, 1, 1, 1, 1, args, 2, momoe_mailbox_cpu_stub, 1, &B.send);
         ggml_format_name(send, "mbsend-%d", il);
         ggml_build_forward_expand(gf, send);
-        e.force_gpu.push_back(send);
+        e.force_gpu.push_back({send, il});
         e.mb_graph = true;
         e.mb.graph.push_back(il);
     }
@@ -4790,8 +4799,8 @@ static ggml_tensor * lfm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
         ggml_tensor * wargs[1] = {send};
         slots = ggml_custom_4d(c, GGML_TYPE_I32, k, T, 1, 1, wargs, 1, momoe_mailbox_cpu_stub, 1, &B.wait);
         ggml_format_name(slots, "rmbwait-%d", il);
-        e.force_gpu.push_back(send);
-        e.force_gpu.push_back(slots);
+        e.force_gpu.push_back({send, il});
+        e.force_gpu.push_back({slots, il});
         e.mb_graph = true;
         e.mb.graph.push_back(il);
     } else
@@ -4833,7 +4842,7 @@ static ggml_tensor * lfm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
         ggml_tensor * args[1] = {send};
         ggml_tensor * cpu = ggml_custom_4d(c, GGML_TYPE_F32, m.n_embd, k, T, 1, args, 1, momoe_mailbox_cpu_stub, 1, &B.wait);
         ggml_format_name(cpu, "mbwait-%d", il);
-        e.force_gpu.push_back(cpu);
+        e.force_gpu.push_back({cpu, il});
         dn = ggml_add(c, dn, cpu);
     } else
 #endif
@@ -4964,7 +4973,7 @@ static ggml_tensor * gemma_moe_layer(Engine & e, ggml_context * c, ggml_cgraph *
         send = ggml_custom_4d(c, GGML_TYPE_I32, 1, 1, 1, 1, args, 2, momoe_mailbox_cpu_stub, 1, &B.send);
         ggml_format_name(send, "mbsend-%d", il);
         ggml_build_forward_expand(gf, send);
-        e.force_gpu.push_back(send);
+        e.force_gpu.push_back({send, il});
         e.mb_graph = true;
         e.mb.graph.push_back(il);
     }
@@ -4992,7 +5001,7 @@ static ggml_tensor * gemma_moe_layer(Engine & e, ggml_context * c, ggml_cgraph *
         ggml_tensor * args[1] = {send};
         ggml_tensor * cpu = ggml_custom_4d(c, GGML_TYPE_F32, m.n_embd, k, T, 1, args, 1, momoe_mailbox_cpu_stub, 1, &B.wait);
         ggml_format_name(cpu, "mbwait-%d", il);
-        e.force_gpu.push_back(cpu);
+        e.force_gpu.push_back({cpu, il});
         dn = ggml_add(c, dn, cpu);
     } else
 #endif
@@ -5408,7 +5417,7 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
         send = ggml_custom_4d(c, GGML_TYPE_I32, 1, 1, 1, 1, args, 2, momoe_mailbox_cpu_stub, 1, &B.send);
         ggml_format_name(send, "mbsend-%d", il);
         ggml_build_forward_expand(gf, send);
-        e.force_gpu.push_back(send);
+        e.force_gpu.push_back({send, il});
         e.mb_graph = true;
         e.mb.graph.push_back(il);
     }
@@ -5426,8 +5435,8 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
         ggml_tensor * wargs[1] = {send};
         slots = ggml_custom_4d(c, GGML_TYPE_I32, k, T, 1, 1, wargs, 1, momoe_mailbox_cpu_stub, 1, &B.wait);
         ggml_format_name(slots, "rmbwait-%d", il);
-        e.force_gpu.push_back(send);
-        e.force_gpu.push_back(slots);
+        e.force_gpu.push_back({send, il});
+        e.force_gpu.push_back({slots, il});
         e.mb_graph = true;
         e.mb.graph.push_back(il);
     } else
@@ -5459,7 +5468,7 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
         ggml_tensor * args[1] = {send};
         ggml_tensor * cpu = ggml_custom_4d(c, GGML_TYPE_F32, ne, k, T, 1, args, 1, momoe_mailbox_cpu_stub, 1, &B.wait);
         ggml_format_name(cpu, "mbwait-%d", il);
-        e.force_gpu.push_back(cpu);
+        e.force_gpu.push_back({cpu, il});
         dn = ggml_add(c, dn, cpu);
     } else
 #endif
@@ -5681,7 +5690,9 @@ static ggml_tensor * hy4_attn_layer(Engine & e, ggml_context * c, ggml_cgraph * 
             zeros = ggml_reshape_3d(c, ggml_repeat_4d(c, zeros, n_sel, T, 1, 1), 1, n_sel, T);
             ggml_tensor * idx = ggml_reshape_3d(c, ggml_cast(c, ggml_cont(c, cells), GGML_TYPE_I32), n_sel, T, 1);
             ggml_tensor * sel = ggml_set_rows(c, all, zeros, idx);
-            mask = ggml_add(c, ggml_view_2d(c, sel, n_kv, T, sel->nb[2], 0), in.mask);
+            // the causal mask added in place: no second [n_kv, T] tensor for the sum (1 GiB a card at 128K and
+            // 4096-token chunks: room for the expert pool)
+            mask = ggml_add_inplace(c, ggml_view_2d(c, sel, n_kv, T, sel->nb[2], 0), in.mask);
             ggml_format_name(mask, "kq_mask_dsa-%d", e.cur_layer);
         }
     }
@@ -6162,7 +6173,7 @@ struct DecodeCache {
     ggml_tensor *tokens = nullptr, *mask = nullptr, *kv_idx = nullptr, *seq0 = nullptr, *logits = nullptr, *best = nullptr;
     ggml_tensor *on_cpu = nullptr, *on_gpu = nullptr;
     ggml_tensor *pos = nullptr, *mask_swa = nullptr, *kv_idx_swa = nullptr;   // flint: its RoPE positions, its window's mask, ring rows
-    std::vector<ggml_tensor *> force_gpu;
+    std::vector<std::pair<ggml_tensor *, int>> force_gpu;
     std::vector<int> mb_layers;
     int n_kv = -1;
     uint64_t sched_gen = 0;                                  // the scheduler's allocation it was made with
@@ -6293,7 +6304,7 @@ static int forward_decode(Engine & e, const int32_t * toks, int p0, Out * out) {
             ggml_backend_sched_set_tensor_backend(e.sched, D.on_cpu, e.cpu);
             ggml_backend_sched_set_tensor_backend(e.sched, D.on_gpu, e.metal);
         }
-        for (ggml_tensor * t : D.force_gpu) ggml_backend_sched_set_tensor_backend(e.sched, t, e.metal);
+        for (auto & [t, il] : D.force_gpu) ggml_backend_sched_set_tensor_backend(e.sched, t, layer_gpu(e, il));
         if (!ggml_backend_sched_alloc_graph(e.sched, D.gf)) die("cannot allocate the decode graph");
         D.sched_gen = ++g_sched_gen;
     }
@@ -6456,6 +6467,8 @@ struct Built {
     Inputs in;
     ggml_tensor *seq0 = nullptr, *ple_in = nullptr, *on_cpu = nullptr, *on_gpu = nullptr;
     ggml_tensor *hid = nullptr, *logits = nullptr, *best = nullptr;
+    bool mb_graph = false;                                   // momoe-cuda: it uses the mailboxes, and for these layers
+    std::vector<int> mb_layers;                              // (kept graphs: set again when one is reused)
 };
 
 // the graph of T tokens at p0.. (by_input: the caches' rows as an input, so the graph can be computed again at other
@@ -7057,7 +7070,7 @@ static bool reuse_backend_ok(const Engine & e) {
 // what shapes it: the tokens, the attention window, the outputs read back, and the k-pool's blocks (how many a batch
 // finishes; their rows are inputs).  MOMOE_NO_GRAPH_REUSE=1: built every time.
 struct GraphCache {
-    std::array<int, 14> key{};
+    std::array<int, 15> key{};
     bool ready = false;                                      // built and allocated
     Built b;
     ggml_backend_sched_t sched = nullptr;
@@ -7065,16 +7078,32 @@ struct GraphCache {
 };
 static GraphCache g_gc[16];
 
+// hy_v4_flash with the CPU's experts through the mailboxes (momoe-cuda --hybrid, the trial decided): its graph has no
+// stops and does not change with what the pool holds (the slot tables are inputs), so it is kept as a preloaded one's
+// - across cards too (--layer-split).  Measured on the RTX 4070 Ti + RTX 3060, Maya-XS, 128K: see the commit
+static bool mb_reuse_ok(const Engine & e, int T) {
+#if defined(MOMOE_CUDA)
+    if (!e.m.hy4 || !mb_on(e) || !e.hyb_done || e.ns_graph || e.helper || T > HYB_MAX_T) return false;
+    for (const auto & G : e.pool.g)
+        if (staged(e.m.n_used, G.n_slots, T)) return false;   // (every MoE layer through its mailbox)
+    return true;
+#else
+    (void) e; (void) T;
+    return false;
+#endif
+}
+
 static GraphCache * graph_cache(Engine & e, int T, int p0, int n_kv, const Out * out) {
     static const bool off = getenv("MOMOE_NO_GRAPH_REUSE") || getenv("MOMOE_TOP") || getenv("MOMOE_FORCE_CB");
-    if (off || !e.preloaded || e.pause || e.nostall || e.reserve_only || debug_on() || T > e.max_window + 1 ||
-        !reuse_backend_ok(e)) return nullptr;
+    const bool mbr = !off && !e.preloaded && mb_reuse_ok(e, T);
+    if (off || !(e.preloaded || mbr) || e.pause || e.nostall || e.reserve_only || debug_on() || T > e.max_window + 1 ||
+        !(reuse_backend_ok(e) || mbr)) return nullptr;
     Inputs sh{};
     kpool_shape(e, sh, p0, T);
     if (e.m.hy4) hy4_shape(e, sh, p0, T);                    // (its own pools: the count of new ones, of all, the selection)
-    const std::array<int, 14> key = {T, n_kv, sh.n_new, sh.n_new && e.m.glm5 ? sh.j_first : -1, sh.n_pool, sh.sel, sh.n_sel,
+    const std::array<int, 15> key = {T, n_kv, sh.n_new, sh.n_new && e.m.glm5 ? sh.j_first : -1, sh.n_pool, sh.sel, sh.n_sel,
                                      out && out->logits, out && e.m.has_mtp, out && out->all, out && out->snap,
-                                     e.predict, e.predict2, e.img_now};
+                                     e.predict, e.predict2, e.img_now, mbr};
     static uint64_t clock = 0;
     GraphCache * lru = &g_gc[0];
     for (GraphCache & g : g_gc) {
@@ -7216,6 +7245,13 @@ static int forward_once(Engine & e, const int32_t * toks, int T, int p0, Out * o
     if (!built) {
         build_forward(e, T, p0, n_kv, out, b, gc != nullptr);
         ++g_built;
+#if defined(MOMOE_CUDA)
+        b.mb_graph = e.mb_graph;
+        b.mb_layers = e.mb.graph;
+    } else {                                                 // (a kept graph: the mailboxes as it was built)
+        e.mb_graph = b.mb_graph;
+        e.mb.graph = b.mb_layers;
+#endif
     }
     ggml_context * c = b.c;
     ggml_cgraph * gf = b.gf;
@@ -7233,7 +7269,7 @@ static int forward_once(Engine & e, const int32_t * toks, int T, int p0, Out * o
             ggml_backend_sched_set_tensor_backend(sched, on_gpu, e.metal);
         }
 #if defined(MOMOE_CUDA)
-        for (ggml_tensor * t : e.force_gpu) ggml_backend_sched_set_tensor_backend(sched, t, e.metal);
+        for (auto & [t, il] : e.force_gpu) ggml_backend_sched_set_tensor_backend(sched, t, layer_gpu(e, il));
 #endif
         if (e.reserve_only) {                                // fit_pool: the compute buffers of the largest graph
             if (!ggml_backend_sched_reserve(sched, gf)) die("cannot reserve the compute buffers: too little VRAM free");
@@ -8893,9 +8929,10 @@ int main(int argc, char ** argv) {
                && e.pool.n_slots < e.m.n_exp_all) {         // (a device pool: the readers' copies would wait behind
         rmb_init(e);                                         // the mailbox's wait, measured: never with one)
         if (!getenv("MOMOE_CUDA_GRAPHS")) setenv("GGML_CUDA_DISABLE_GRAPHS", "1", 0);
-    } else if ((e.m.flint || e.m.gemma4 || e.m.ling || e.m.giga) && e.mailbox) {
+    } else if ((e.m.flint || e.m.gemma4 || e.m.ling || e.m.giga || e.m.hy4) && e.mailbox) {
         // flint through its mailboxes: the kept decode graph (forward_decode) replayed as a CUDA graph (RTX 4070 Ti,
         // UD-IQ3_XXS: 79-82 -> 87 tok/s, the same tokens); the trial's few graphs with stops fit beside it
+        // (hy_v4_flash: its kept graphs, mb_reuse_ok; RTX 4070 Ti + RTX 3060, Maya-XS, 128K: 21.6 -> 22.7 tok/s)
     } else if (!getenv("MOMOE_CUDA_GRAPHS") && !getenv("GGML_CUDA_DISABLE_GRAPHS")) {   // CUDA graphs for the
         setenv("GGML_CUDA_DISABLE_GRAPHS", "1", 0);         // mailbox's one-graph token only: with the stops' many
         cuda_graphs_off = true;                             // splits, instantiating them ran out of VRAM (12 GB card;
