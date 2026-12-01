@@ -143,7 +143,7 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
 | DeepSeek-V4.1-Flash IST-DAS 2.00 bpw | 3.8 (`strata-dsv41`) | 19.2 (DSpark) | - | 7.4 | - |
 | Inkling-2-Mini UD-IQ4_XS | 46.4 (`strata-inkling`) | 51.5 | - | 41.6 | 14.8 |
 | GigaChat4 37B-A4B Q4_K_M | 46.3 | 68.2 | - | 68.2 | 18.2 (a 14 GiB pool) |
-| Hy4-flash Maya-XS (IQ2_XXS) | 16.8 | 20.6 | - | 13.3 (a 30 GiB pool) | 3.8 (a 13 GiB pool, from the SSD) |
+| Hy4-flash Maya-XS (IQ2_XXS) | 18.6 (two cards, 128K: 23.5) | 20.6 | - | 13.3 (a 30 GiB pool) | 3.8 (a 13 GiB pool, from the SSD) |
 | Flash-Next NVFP4 | Strata's own packs: a PC with an NVIDIA card only, not tested in MoMoE | | | | |
 
 - **Engines:** on the PC, Strata's engine runs the Flash-Next and Qwen3.6 families, and `momoe-cuda` runs the rest
@@ -175,8 +175,11 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
   0.028-0.116); setup suggests Q4_K_M.
 - **Hy4-flash** (Tencent, 220B; Project Maya's Maya-XS: a 45 GB model file and the 63 GB FP8 Engram table, read from
   the SSD as needed): checked against llama.cpp (15fcfc735: later llama.cpp refuses these files) on the PC and the
-  Spark, KL 0.0027-0.0082. Prompts read at 599 / 637 tok/s on the PC (llama.cpp at its best 189, writing 18.0), 578 /
-  579 on the Spark (llama.cpp 521, writing 17-20), 243 / 227 on the M1 Ultra, 46 / 42 on the M4 Air. On a 64 GB Mac
+  Spark, KL 0.0027-0.0082. Prompts read at 594 / 632 tok/s on the PC (llama.cpp at its best 189, writing 18.0), 578 /
+  579 on the Spark (llama.cpp 521, writing 17-20), 243 / 227 on the M1 Ultra, 46 / 42 on the M4 Air. On the PC's two
+  cards at 128K it writes 23.5 tok/s in chat and 20.5 in an agent session (1024-token chunks; prompts 396 / 388), 19.4
+  / 18.0 with 4096-token chunks (prompts 476 / 472)
+  ([bench/results/2026-12-01-hy4-speed](bench/results/2026-12-01-hy4-speed)). On a 64 GB Mac
   setup keeps a 29-30 GiB pool ([bench/results/2026-11-27-hy4](bench/results/2026-11-27-hy4)). Drafting: Tencent's
   file has no MTP layer; AngelSlim's Q4_K_M_MTP_Q8_0 carries one, read from that file as it is (`setup --draft on`
   where the GPU shares the memory: a 101.5 GB download). On the Spark it took chat from 20.6 to 27.0-28.2 tok/s and the
