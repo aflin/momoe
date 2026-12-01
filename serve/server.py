@@ -8069,6 +8069,9 @@ MODEL_CARD_SAMPLING = {
     # Inkling-2-Mini: its generation_config.json (do_sample, temperature 1.0; no top_p / top_k).  Without it a request
     # with no temperature was greedy (the engine's default), which its card does not ask for
     "inkling2_loop": {"thinking": {"temperature": 1.0}, "instruct": {"temperature": 1.0}},
+    # GigaChat4-37B-A4B: its card names no defaults; ai-sage's own evaluation (the GGUF page) samples with temperature
+    # 1.0, top_p 0.95, and the card's reasoning examples use 1.0.  Without it a request with no temperature was greedy
+    "gigachat4": {"thinking": {"temperature": 1.0, "top_p": 0.95}, "instruct": {"temperature": 1.0, "top_p": 0.95}},
 }
 
 

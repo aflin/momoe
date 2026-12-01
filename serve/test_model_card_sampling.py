@@ -65,6 +65,8 @@ class ModelCardSampling(unittest.TestCase):
         self.assertEqual(model_card_sampling("qwen35moe", True)["presence_penalty"], 1.5)
         self.assertEqual(model_card_sampling("inkling2_loop", True), {"temperature": 1.0})      # not greedy by default
         self.assertEqual(model_card_sampling("inkling2_loop", False), {"temperature": 1.0})
+        self.assertEqual(model_card_sampling("gigachat4", True), {"temperature": 1.0, "top_p": 0.95})   # not greedy either
+        self.assertEqual(model_card_sampling("gigachat4", False), {"temperature": 1.0, "top_p": 0.95})
         self.assertEqual(model_card_sampling(None, True), {})
         self.assertEqual(model_card_sampling("unknown", False), {})
 
