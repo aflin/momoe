@@ -57,5 +57,9 @@ KL against llama.cpp 15fcfc735 (firefly, `--cpu-moe`, `llref.sh` of 2026-11-27-h
 With the CPU's experts the KL moves a little with the pool's size (0.0063 -> 0.0075 on the document): a bigger pool
 leaves different experts to the CPU, whose activations round differently from the GPU's.
 
+The Mac (change 4 is in momoe-metal's graph too): en, M1 Ultra 64 GB, setup's 32K / `--pool-gib 29` / `--nocache`,
+momoe-metal built from main and from the branch, against the same llama.cpp references: the document 0.0070 / p99
+0.0982 / 95.0% both (writing 11.5 tok/s, prompt 174.5 both); the code prompt 0.0035 / 0.1809 / 99.0% both (12.3 / 12.8).
+
 Not measured: other models on two cards (change 1 applies to every model whose CPU experts go through the mailboxes),
-MTP drafting with the CPU's experts, the Macs (change 4 is in their graph too), HIP.
+MTP drafting with the CPU's experts, HIP.
