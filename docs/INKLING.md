@@ -3,7 +3,7 @@
 Thinking Machines' Inkling-2-Mini (Apache-2.0): 26B weights, 3.4B active for each token, and some of its layers run
 three times. MoMoE runs it on a PC with an NVIDIA card, on a GPU that shares the system's memory (the DGX Spark) and on an
 Apple Silicon Mac through upstream Strata's own engine for it, `strata-inkling` (CUDA, or Metal on a Mac)
-0.1.70 (`src/inkling2`, copied from Strata 0.2.23 at 4560d0379, with two changes of MoMoE's: see Long prompts and
+0.1.71 (`src/inkling2`, copied from Strata at 8db8753d5, after 0.2.23, with two changes of MoMoE's: see Long prompts and
 Images), with Unsloth's GGUF files.
 
 ```sh

@@ -407,6 +407,11 @@ if(STRATA_BUILD_TESTS)
   target_include_directories(share_rules_test PRIVATE include)
   add_test(NAME share_rules_test COMMAND share_rules_test)
 
+  # the Turing (sm_75) kernel series is on by default, STRATA_SM75_PERF=0 turns it off (#7041, #7076): header-only rule
+  add_executable(sm75_series_test src/core/sm75_series_test.cpp)
+  target_include_directories(sm75_series_test PRIVATE include)
+  add_test(NAME sm75_series_test COMMAND sm75_series_test)
+
   # which experts the layer-major prompt walk counts and streams: the model's, not the compiled shape's (a 256-expert Coder pack on the 512-expert build, #5104 #6018; header-only, no GPU)
   add_executable(lm_walk_rule_test tests/prefill/lm_walk_rule_test.cpp)
   target_include_directories(lm_walk_rule_test PRIVATE include)
