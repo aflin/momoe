@@ -448,3 +448,153 @@
 {"model": "flint-ud-q4_k_xl", "ex": "rust/luhn-from", "out": [false, false], "tok": 21494, "s": 336.96441864967346, "mal": 0, "to": 0, "part": "s35", "ptok": 5490}
 {"model": "flint-ud-q4_k_xl", "ex": "rust/variable-length-quantity", "out": [true], "tok": 10554, "s": 160.85790300369263, "mal": 0, "to": 0, "part": "s35", "ptok": 2326}
 {"model": "flint-ud-q4_k_xl", "ex": "rust/forth", "out": [false, false], "tok": 58716, "s": 979.8684332370758, "mal": 0, "to": 0, "part": "s35", "ptok": 7844}
+{"model": "gemma4-ud-q4_k_xl", "ex": "go/alphametics", "out": [true], "tok": 15955, "s": 278.19640731811523, "mal": 1, "to": 0, "part": "s15", "ptok": 8603}
+{"model": "gemma4-ud-q4_k_xl", "ex": "go/hexadecimal", "out": [false, false], "tok": 11489, "s": 206.3882439136505, "mal": 0, "to": 0, "part": "s15", "ptok": 5148}
+{"model": "gemma4-ud-q4_k_xl", "ex": "go/robot-simulator", "out": [false, false], "tok": 18628, "s": 335.16413259506226, "mal": 0, "to": 0, "part": "s15", "ptok": 6938}
+{"model": "gemma4-ud-q4_k_xl", "ex": "javascript/rest-api", "out": [false, false], "tok": 20263, "s": 349.3104100227356, "mal": 0, "to": 0, "part": "s15", "ptok": 9263}
+{"model": "gemma4-ud-q4_k_xl", "ex": "javascript/affine-cipher", "out": [false, true], "tok": 9708, "s": 177.04319834709167, "mal": 0, "to": 0, "part": "s15", "ptok": 8417}
+{"model": "gemma4-ud-q4_k_xl", "ex": "javascript/meetup", "out": [false, true], "tok": 18474, "s": 357.964213848114, "mal": 0, "to": 0, "part": "s15", "ptok": 26645}
+{"model": "gemma4-ud-q4_k_xl", "ex": "java/go-counting", "out": [false, false], "tok": 30835, "s": 535.0928626060486, "mal": 0, "to": 0, "part": "s15", "ptok": 9664}
+{"model": "gemma4-ud-q4_k_xl", "ex": "java/affine-cipher", "out": [false, true], "tok": 12884, "s": 233.85593056678772, "mal": 0, "to": 0, "part": "s15", "ptok": 14205}
+{"model": "gemma4-ud-q4_k_xl", "ex": "java/satellite", "out": [false, false], "tok": 13181, "s": 225.7574107646942, "mal": 0, "to": 0, "part": "s15", "ptok": 6115}
+{"model": "gemma4-ud-q4_k_xl", "ex": "cpp/knapsack", "out": [false, true], "tok": 83902, "s": 5911.381546497345, "mal": 0, "to": 0, "part": "s15", "ptok": 116258}
+{"model": "gemma4-ud-q4_k_xl", "ex": "cpp/all-your-base", "out": [false, false], "tok": 225729, "s": 4236.854878664017, "mal": 1, "to": 0, "part": "s15", "ptok": 66118}
+{"model": "gemma4-ud-q4_k_xl", "ex": "rust/accumulate", "out": [false, false], "tok": 10213, "s": 186.1291139125824, "mal": 0, "to": 0, "part": "s15", "ptok": 9863}
+{"model": "gemma4-ud-q4_k_xl", "ex": "rust/parallel-letter-frequency", "out": [false, true], "tok": 16177, "s": 294.80384969711304, "mal": 0, "to": 0, "part": "s15", "ptok": 6672}
+{"model": "gemma4-ud-q4_k_xl", "ex": "python/affine-cipher", "out": [true], "tok": 8856, "s": 175.5371105670929, "mal": 0, "to": 0, "part": "s15", "ptok": 3257}
+{"model": "gemma4-ud-q4_k_xl", "ex": "python/pov", "out": [false, true], "tok": 11131, "s": 193.76635122299194, "mal": 0, "to": 0, "part": "s15", "ptok": 8281}
+{"model": "gemma4-ud-q4_k_xl", "ex": "go/poker", "out": [false, false], "tok": 20389, "s": 358.3068354129791, "mal": 0, "to": 0, "part": "s35", "ptok": 12240}
+{"model": "gemma4-ud-q4_k_xl", "ex": "go/sublist", "out": [false, false], "tok": 12800, "s": 226.51986813545227, "mal": 0, "to": 0, "part": "s35", "ptok": 5997}
+{"model": "gemma4-ud-q4_k_xl", "ex": "go/variable-length-quantity", "out": [true], "tok": 11346, "s": 186.6857452392578, "mal": 0, "to": 0, "part": "s35", "ptok": 2616}
+{"model": "gemma4-ud-q4_k_xl", "ex": "go/matrix", "out": [false, true], "tok": 15366, "s": 258.23115158081055, "mal": 0, "to": 0, "part": "s35", "ptok": 6669}
+{"model": "gemma4-ud-q4_k_xl", "ex": "go/dominoes", "out": [true], "tok": 11619, "s": 198.78122115135193, "mal": 0, "to": 0, "part": "s35", "ptok": 2663}
+{"model": "gemma4-ud-q4_k_xl", "ex": "go/bowling", "out": [false, false], "tok": 35417, "s": 635.4629149436951, "mal": 0, "to": 0, "part": "s35", "ptok": 7917}
+{"model": "gemma4-ud-q4_k_xl", "ex": "javascript/book-store", "out": [true], "tok": 8607, "s": 153.58345127105713, "mal": 0, "to": 0, "part": "s35", "ptok": 2873}
+{"model": "gemma4-ud-q4_k_xl", "ex": "javascript/word-search", "out": [false, false], "tok": 6523, "s": 119.47686767578125, "mal": 0, "to": 0, "part": "s35", "ptok": 14551}
+{"model": "gemma4-ud-q4_k_xl", "ex": "javascript/rational-numbers", "out": [false, false], "tok": 27688, "s": 546.9300148487091, "mal": 0, "to": 0, "part": "s35", "ptok": 9683}
+{"model": "gemma4-ud-q4_k_xl", "ex": "javascript/space-age", "out": [false, false], "tok": 10168, "s": 193.82472395896912, "mal": 0, "to": 0, "part": "s35", "ptok": 7572}
+{"model": "gemma4-ud-q4_k_xl", "ex": "javascript/food-chain", "out": [false, false], "tok": 112535, "s": 2127.705694913864, "mal": 0, "to": 0, "part": "s35", "ptok": 9512}
+{"model": "gemma4-ud-q4_k_xl", "ex": "javascript/grep", "out": [false, true], "tok": 21920, "s": 380.9630637168884, "mal": 0, "to": 0, "part": "s35", "ptok": 8411}
+{"model": "gemma4-ud-q4_k_xl", "ex": "javascript/phone-number", "out": [false, true], "tok": 8915, "s": 167.70173454284668, "mal": 0, "to": 0, "part": "s35", "ptok": 7888}
+{"model": "gemma4-ud-q4_k_xl", "ex": "javascript/transpose", "out": [false, false], "tok": 113705, "s": 2054.8937952518463, "mal": 0, "to": 0, "part": "s35", "ptok": 7376}
+{"model": "gemma4-ud-q4_k_xl", "ex": "java/poker", "out": [true], "tok": 15636, "s": 266.3293957710266, "mal": 0, "to": 0, "part": "s35", "ptok": 2227}
+{"model": "gemma4-ud-q4_k_xl", "ex": "java/bottle-song", "out": [false, false], "tok": 23054, "s": 423.30820059776306, "mal": 0, "to": 0, "part": "s35", "ptok": 9167}
+{"model": "gemma4-ud-q4_k_xl", "ex": "java/queen-attack", "out": [false, false], "tok": 5039, "s": 94.0039975643158, "mal": 0, "to": 0, "part": "s35", "ptok": 6362}
+{"model": "gemma4-ud-q4_k_xl", "ex": "java/variable-length-quantity", "out": [false, false], "tok": 27395, "s": 478.93926906585693, "mal": 1, "to": 0, "part": "s35", "ptok": 16072}
+{"model": "gemma4-ud-q4_k_xl", "ex": "java/mazy-mice", "out": [false, true], "tok": 31607, "s": 563.2095935344696, "mal": 0, "to": 0, "part": "s35", "ptok": 10098}
+{"model": "gemma4-ud-q4_k_xl", "ex": "java/connect", "out": [false, false], "tok": 20364, "s": 356.85033535957336, "mal": 0, "to": 0, "part": "s35", "ptok": 7242}
+{"model": "gemma4-ud-q4_k_xl", "ex": "java/transpose", "out": [false, false], "tok": 38770, "s": 686.8822047710419, "mal": 0, "to": 0, "part": "s35", "ptok": 6806}
+{"model": "gemma4-ud-q4_k_xl", "ex": "cpp/spiral-matrix", "out": [false, false], "tok": 220952, "s": 4027.905474424362, "mal": 0, "to": 0, "part": "s35", "ptok": 49009}
+{"model": "gemma4-ud-q4_k_xl", "ex": "cpp/circular-buffer", "out": [false, true], "tok": 316353, "s": 5792.344570159912, "mal": 0, "to": 0, "part": "s35", "ptok": 59750}
+{"model": "gemma4-ud-q4_k_xl", "ex": "cpp/dnd-character", "out": [false, true], "tok": 109524, "s": 2022.3827970027924, "mal": 0, "to": 0, "part": "s35", "ptok": 16863}
+{"model": "gemma4-ud-q4_k_xl", "ex": "cpp/perfect-numbers", "out": [false, false], "tok": 36951, "s": 687.1003587245941, "mal": 0, "to": 0, "part": "s35", "ptok": 45178}
+{"model": "gemma4-ud-q4_k_xl", "ex": "rust/luhn-from", "out": [false, false], "tok": 13267, "s": 228.24296736717224, "mal": 0, "to": 0, "part": "s35", "ptok": 7573}
+{"model": "gemma4-ud-q4_k_xl", "ex": "rust/forth", "out": [false, false], "tok": 25629, "s": 425.1728801727295, "mal": 0, "to": 0, "part": "s35", "ptok": 8451}
+{"model": "gemma4-ud-q4_k_xl", "ex": "rust/variable-length-quantity", "out": [true], "tok": 9793, "s": 166.01874780654907, "mal": 0, "to": 0, "part": "s35", "ptok": 2686}
+{"model": "gemma4-ud-q4_k_xl", "ex": "rust/robot-name", "out": [true], "tok": 10545, "s": 177.80744457244873, "mal": 0, "to": 0, "part": "s35", "ptok": 2404}
+{"model": "gemma4-ud-q4_k_xl", "ex": "rust/bowling", "out": [false, true], "tok": 45983, "s": 842.4529428482056, "mal": 0, "to": 0, "part": "s35", "ptok": 9447}
+{"model": "gemma4-ud-q4_k_xl", "ex": "python/two-bucket", "out": [false, true], "tok": 18455, "s": 335.65352845191956, "mal": 0, "to": 0, "part": "s35", "ptok": 10582}
+{"model": "gemma4-ud-q4_k_xl", "ex": "python/go-counting", "out": [false, false], "tok": 22708, "s": 396.49936962127686, "mal": 0, "to": 0, "part": "s35", "ptok": 7595}
+{"model": "gemma4-ud-q4_k_xl", "ex": "python/paasio", "out": [false, false], "tok": 26215, "s": 445.7097020149231, "mal": 0, "to": 0, "part": "s35", "ptok": 11359}
+{"model": "gemma4-ud-q4_k_xl", "ex": "python/connect", "out": [false, true], "tok": 37679, "s": 653.4345290660858, "mal": 0, "to": 0, "part": "s35", "ptok": 8777}
+{"model": "gemma4-ud-q4_k_xl", "ex": "python/scale-generator", "out": [false, true], "tok": 46630, "s": 837.0916349887848, "mal": 0, "to": 0, "part": "s35", "ptok": 10871}
+{"model": "lightning-ud-q4_k_xl", "ex": "go/robot-simulator", "out": [false, false], "tok": 10692, "s": 177.09762024879456, "mal": 3, "to": 0, "part": "s15", "ptok": 31578}
+{"model": "lightning-ud-q4_k_xl", "ex": "go/hexadecimal", "out": [false, false], "tok": 9074, "s": 141.5873098373413, "mal": 0, "to": 0, "part": "s15", "ptok": 5061}
+{"model": "lightning-ud-q4_k_xl", "ex": "go/alphametics", "out": [true], "tok": 7951, "s": 123.37621116638184, "mal": 0, "to": 0, "part": "s15", "ptok": 2567}
+{"model": "lightning-ud-q4_k_xl", "ex": "java/affine-cipher", "out": [false, false], "tok": 14877, "s": 238.37574577331543, "mal": 1, "to": 0, "part": "s15", "ptok": 17715}
+{"model": "lightning-ud-q4_k_xl", "ex": "java/go-counting", "out": [false, false], "tok": 10027, "s": 157.70903611183167, "mal": 0, "to": 0, "part": "s15", "ptok": 8233}
+{"model": "lightning-ud-q4_k_xl", "ex": "java/satellite", "out": [false, false], "tok": 16913, "s": 262.7987334728241, "mal": 0, "to": 0, "part": "s15", "ptok": 5800}
+{"model": "lightning-ud-q4_k_xl", "ex": "cpp/all-your-base", "out": [false, false], "tok": 16144, "s": 257.0248005390167, "mal": 0, "to": 0, "part": "s15", "ptok": 20497}
+{"model": "lightning-ud-q4_k_xl", "ex": "cpp/knapsack", "out": [false, false], "tok": 40558, "s": 647.4307196140289, "mal": 4, "to": 0, "part": "s15", "ptok": 46873}
+{"model": "lightning-ud-q4_k_xl", "ex": "javascript/rest-api", "out": [false, false], "tok": 7522, "s": 121.04103589057922, "mal": 1, "to": 0, "part": "s15", "ptok": 13193}
+{"model": "lightning-ud-q4_k_xl", "ex": "javascript/affine-cipher", "out": [false, false], "tok": 4723, "s": 76.32999038696289, "mal": 0, "to": 0, "part": "s15", "ptok": 9326}
+{"model": "lightning-ud-q4_k_xl", "ex": "javascript/meetup", "out": [false, false], "tok": 9304, "s": 150.76841402053833, "mal": 0, "to": 0, "part": "s15", "ptok": 18049}
+{"model": "lightning-ud-q4_k_xl", "ex": "python/affine-cipher", "out": [false, true], "tok": 9020, "s": 143.23438143730164, "mal": 0, "to": 0, "part": "s15", "ptok": 10117}
+{"model": "lightning-ud-q4_k_xl", "ex": "python/pov", "out": [false, true], "tok": 20501, "s": 320.0486216545105, "mal": 0, "to": 0, "part": "s15", "ptok": 7929}
+{"model": "lightning-ud-q4_k_xl", "ex": "rust/accumulate", "out": [false, false], "tok": 5847, "s": 96.53129291534424, "mal": 1, "to": 0, "part": "s15", "ptok": 17151}
+{"model": "lightning-ud-q4_k_xl", "ex": "rust/parallel-letter-frequency", "out": [false, false], "tok": 6371, "s": 122.41988515853882, "mal": 8, "to": 0, "part": "s15", "ptok": 68374}
+{"model": "lightning-ud-q4_k_xl", "ex": "go/bowling", "out": [false, false], "tok": 37348, "s": 626.7184660434723, "mal": 5, "to": 0, "part": "s35", "ptok": 101751}
+{"model": "lightning-ud-q4_k_xl", "ex": "go/sublist", "out": [false, false], "tok": 6666, "s": 202.79411625862122, "mal": 0, "to": 0, "part": "s35", "ptok": 6540}
+{"model": "lightning-ud-q4_k_xl", "ex": "go/variable-length-quantity", "out": [true], "tok": 12126, "s": 187.86982345581055, "mal": 0, "to": 0, "part": "s35", "ptok": 2595}
+{"model": "lightning-ud-q4_k_xl", "ex": "go/matrix", "out": [false, false], "tok": 9479, "s": 150.85441255569458, "mal": 1, "to": 0, "part": "s35", "ptok": 11745}
+{"model": "lightning-ud-q4_k_xl", "ex": "go/dominoes", "out": [false, false], "tok": 22570, "s": 353.0155041217804, "mal": 1, "to": 0, "part": "s35", "ptok": 12397}
+{"model": "lightning-ud-q4_k_xl", "ex": "go/poker", "out": [false, false], "tok": 91791, "s": 1444.4649040699005, "mal": 1, "to": 0, "part": "s35", "ptok": 51381}
+{"model": "lightning-ud-q4_k_xl", "ex": "java/variable-length-quantity", "out": [false, false], "tok": 42976, "s": 1659.238344669342, "mal": 1, "to": 0, "part": "s35", "ptok": 20292}
+{"model": "lightning-ud-q4_k_xl", "ex": "java/connect", "out": [false, false], "tok": 54205, "s": 1340.1458106040955, "mal": 6, "to": 0, "part": "s35", "ptok": 112874}
+{"model": "lightning-ud-q4_k_xl", "ex": "java/transpose", "out": [false, false], "tok": 21160, "s": 331.4421136379242, "mal": 1, "to": 0, "part": "s35", "ptok": 11321}
+{"model": "lightning-ud-q4_k_xl", "ex": "java/queen-attack", "out": [false, false], "tok": 3480, "s": 57.823347091674805, "mal": 1, "to": 0, "part": "s35", "ptok": 11305}
+{"model": "lightning-ud-q4_k_xl", "ex": "java/bottle-song", "out": [false, false], "tok": 21669, "s": 340.2065980434418, "mal": 0, "to": 0, "part": "s35", "ptok": 9234}
+{"model": "lightning-ud-q4_k_xl", "ex": "java/poker", "out": [false, false], "tok": 23081, "s": 360.9021625518799, "mal": 0, "to": 0, "part": "s35", "ptok": 7088}
+{"model": "lightning-ud-q4_k_xl", "ex": "java/mazy-mice", "out": [false, false], "tok": 54491, "s": 860.3728137016296, "mal": 1, "to": 0, "part": "s35", "ptok": 16718}
+{"model": "lightning-ud-q4_k_xl", "ex": "cpp/perfect-numbers", "out": [false, false], "tok": 23207, "s": 374.72736167907715, "mal": 3, "to": 0, "part": "s35", "ptok": 44268}
+{"model": "lightning-ud-q4_k_xl", "ex": "cpp/spiral-matrix", "out": [false, false], "tok": 56267, "s": 885.7230260372162, "mal": 0, "to": 0, "part": "s35", "ptok": 42074}
+{"model": "lightning-ud-q4_k_xl", "ex": "cpp/circular-buffer", "out": [false, false], "tok": 47509, "s": 1529.89404296875, "mal": 0, "to": 0, "part": "s35", "ptok": 62353}
+{"model": "lightning-ud-q4_k_xl", "ex": "cpp/dnd-character", "out": [false, false], "tok": 8709, "s": 141.45253896713257, "mal": 1, "to": 0, "part": "s35", "ptok": 19083}
+{"model": "lightning-ud-q4_k_xl", "ex": "javascript/phone-number", "out": [false, true], "tok": 15666, "s": 244.87383460998535, "mal": 0, "to": 0, "part": "s35", "ptok": 7601}
+{"model": "lightning-ud-q4_k_xl", "ex": "javascript/food-chain", "out": [false, false], "tok": 19443, "s": 304.3248691558838, "mal": 0, "to": 0, "part": "s35", "ptok": 10122}
+{"model": "lightning-ud-q4_k_xl", "ex": "javascript/word-search", "out": [false, false], "tok": 5524, "s": 88.65013027191162, "mal": 0, "to": 0, "part": "s35", "ptok": 9537}
+{"model": "lightning-ud-q4_k_xl", "ex": "javascript/grep", "out": [false, false], "tok": 9981, "s": 181.05490589141846, "mal": 4, "to": 0, "part": "s35", "ptok": 67937}
+{"model": "lightning-ud-q4_k_xl", "ex": "javascript/rational-numbers", "out": [false, false], "tok": 11305, "s": 186.9059133529663, "mal": 3, "to": 0, "part": "s35", "ptok": 32365}
+{"model": "lightning-ud-q4_k_xl", "ex": "javascript/book-store", "out": [true], "tok": 10643, "s": 165.12268829345703, "mal": 0, "to": 0, "part": "s35", "ptok": 2836}
+{"model": "lightning-ud-q4_k_xl", "ex": "javascript/transpose", "out": [false, false], "tok": 35693, "s": 569.1711075305939, "mal": 8, "to": 0, "part": "s35", "ptok": 40764}
+{"model": "lightning-ud-q4_k_xl", "ex": "javascript/space-age", "out": [false, true], "tok": 6731, "s": 106.66087055206299, "mal": 0, "to": 0, "part": "s35", "ptok": 8039}
+{"model": "lightning-ud-q4_k_xl", "ex": "python/paasio", "out": [false, false], "tok": 19536, "s": 344.38814210891724, "mal": 3, "to": 0, "part": "s35", "ptok": 73257}
+{"model": "lightning-ud-q4_k_xl", "ex": "python/two-bucket", "out": [false, false], "tok": 44160, "s": 702.5306258201599, "mal": 0, "to": 0, "part": "s35", "ptok": 8022}
+{"model": "lightning-ud-q4_k_xl", "ex": "python/scale-generator", "out": [false, false], "tok": 70401, "s": 1116.5737838745117, "mal": 0, "to": 0, "part": "s35", "ptok": 12575}
+{"model": "lightning-ud-q4_k_xl", "ex": "python/connect", "out": [false, false], "tok": 81714, "s": 1337.1789424419403, "mal": 1, "to": 0, "part": "s35", "ptok": 71275}
+{"model": "lightning-ud-q4_k_xl", "ex": "python/go-counting", "out": [false, false], "tok": 16583, "s": 342.91366744041443, "mal": 0, "to": 0, "part": "s35", "ptok": 7989}
+{"model": "lightning-ud-q4_k_xl", "ex": "rust/robot-name", "out": [false, false], "tok": 36866, "s": 584.2429955005646, "mal": 4, "to": 0, "part": "s35", "ptok": 33603}
+{"model": "lightning-ud-q4_k_xl", "ex": "rust/bowling", "out": [false, false], "tok": 44787, "s": 706.585394859314, "mal": 1, "to": 0, "part": "s35", "ptok": 18768}
+{"model": "lightning-ud-q4_k_xl", "ex": "rust/luhn-from", "out": [false, true], "tok": 13223, "s": 208.28195762634277, "mal": 0, "to": 0, "part": "s35", "ptok": 7859}
+{"model": "lightning-ud-q4_k_xl", "ex": "rust/variable-length-quantity", "out": [false, true], "tok": 28960, "s": 463.10647654533386, "mal": 6, "to": 0, "part": "s35", "ptok": 41632}
+{"model": "lightning-ud-q4_k_xl", "ex": "rust/forth", "out": [false, false], "tok": 36726, "s": 711.475594997406, "mal": 0, "to": 0, "part": "s35", "ptok": 7513}
+{"model": "hy4-maya-m", "ex": "go/robot-simulator", "out": [false, false], "tok": 32157, "s": 1769.0812690258026, "mal": 0, "to": 1, "part": "s15", "ptok": 13836}
+{"model": "hy4-maya-m", "ex": "go/hexadecimal", "out": [false, false], "tok": 26658, "s": 1450.3530762195587, "mal": 0, "to": 0, "part": "s15", "ptok": 5044}
+{"model": "hy4-maya-m", "ex": "go/alphametics", "out": [false, true], "tok": 16016, "s": 903.0086596012115, "mal": 0, "to": 0, "part": "s15", "ptok": 9024}
+{"model": "hy4-maya-m", "ex": "java/affine-cipher", "out": [false, true], "tok": 6108, "s": 336.6902892589569, "mal": 0, "to": 0, "part": "s15", "ptok": 12463}
+{"model": "hy4-maya-m", "ex": "java/go-counting", "out": [false, false], "tok": 9722, "s": 660.5402171611786, "mal": 0, "to": 0, "part": "s15", "ptok": 7488}
+{"model": "hy4-maya-m", "ex": "java/satellite", "out": [false, false], "tok": 42229, "s": 2184.726368665695, "mal": 0, "to": 0, "part": "s15", "ptok": 14638}
+{"model": "hy4-maya-m", "ex": "cpp/all-your-base", "out": [false, false], "tok": 46101, "s": 2722.9108657836914, "mal": 0, "to": 0, "part": "s15", "ptok": 48053}
+{"model": "hy4-maya-m", "ex": "cpp/knapsack", "out": [true], "tok": 19703, "s": 1102.3349649906158, "mal": 0, "to": 0, "part": "s15", "ptok": 12316}
+{"model": "hy4-maya-m", "ex": "javascript/rest-api", "out": [false, true], "tok": 16262, "s": 843.9416995048523, "mal": 0, "to": 0, "part": "s15", "ptok": 9807}
+{"model": "hy4-maya-m", "ex": "javascript/affine-cipher", "out": [true], "tok": 4079, "s": 224.52598881721497, "mal": 0, "to": 0, "part": "s15", "ptok": 2906}
+{"model": "hy4-maya-m", "ex": "javascript/meetup", "out": [false, true], "tok": 3707, "s": 220.80271887779236, "mal": 0, "to": 0, "part": "s15", "ptok": 22790}
+{"model": "hy4-maya-m", "ex": "python/affine-cipher", "out": [true], "tok": 2063, "s": 109.82847547531128, "mal": 0, "to": 0, "part": "s15", "ptok": 3109}
+{"model": "hy4-maya-m", "ex": "python/pov", "out": [false, true], "tok": 6454, "s": 345.00565910339355, "mal": 0, "to": 0, "part": "s15", "ptok": 7341}
+{"model": "hy4-maya-m", "ex": "rust/accumulate", "out": [true], "tok": 2178, "s": 121.3991436958313, "mal": 0, "to": 0, "part": "s15", "ptok": 2280}
+{"model": "hy4-maya-m", "ex": "rust/parallel-letter-frequency", "out": [true], "tok": 3409, "s": 178.85624361038208, "mal": 0, "to": 0, "part": "s15", "ptok": 2400}
+{"model": "hy4-maya-m", "ex": "go/bowling", "out": [true], "tok": 9293, "s": 491.9195327758789, "mal": 0, "to": 0, "part": "s35", "ptok": 2652}
+{"model": "hy4-maya-m", "ex": "go/sublist", "out": [false, false], "tok": 12607, "s": 700.9441962242126, "mal": 0, "to": 0, "part": "s35", "ptok": 6010}
+{"model": "hy4-maya-m", "ex": "go/variable-length-quantity", "out": [false, true], "tok": 9564, "s": 534.0943477153778, "mal": 0, "to": 0, "part": "s35", "ptok": 7548}
+{"model": "hy4-maya-m", "ex": "go/matrix", "out": [false, true], "tok": 4581, "s": 251.5303099155426, "mal": 0, "to": 0, "part": "s35", "ptok": 6201}
+{"model": "hy4-maya-m", "ex": "go/dominoes", "out": [true], "tok": 6425, "s": 358.7164397239685, "mal": 0, "to": 0, "part": "s35", "ptok": 2564}
+{"model": "hy4-maya-m", "ex": "go/poker", "out": [false, false], "tok": 10350, "s": 557.7179567813873, "mal": 0, "to": 0, "part": "s35", "ptok": 7860}
+{"model": "hy4-maya-m", "ex": "java/variable-length-quantity", "out": [false, true], "tok": 11278, "s": 623.0566022396088, "mal": 0, "to": 0, "part": "s35", "ptok": 14176}
+{"model": "hy4-maya-m", "ex": "java/connect", "out": [false, true], "tok": 14380, "s": 753.2738797664642, "mal": 0, "to": 0, "part": "s35", "ptok": 6500}
+{"model": "hy4-maya-m", "ex": "java/transpose", "out": [true], "tok": 4883, "s": 270.5914316177368, "mal": 0, "to": 0, "part": "s35", "ptok": 2273}
+{"model": "hy4-maya-m", "ex": "java/queen-attack", "out": [false, true], "tok": 6021, "s": 340.75481128692627, "mal": 0, "to": 0, "part": "s35", "ptok": 19169}
+{"model": "hy4-maya-m", "ex": "java/bottle-song", "out": [false, true], "tok": 5981, "s": 326.3883652687073, "mal": 0, "to": 0, "part": "s35", "ptok": 8244}
+{"model": "hy4-maya-m", "ex": "java/poker", "out": [true], "tok": 9050, "s": 454.7357053756714, "mal": 0, "to": 0, "part": "s35", "ptok": 2143}
+{"model": "hy4-maya-m", "ex": "java/mazy-mice", "out": [true], "tok": 11814, "s": 648.2802290916443, "mal": 0, "to": 0, "part": "s35", "ptok": 2826}
+{"model": "hy4-maya-m", "ex": "cpp/perfect-numbers", "out": [false, true], "tok": 14356, "s": 828.7098381519318, "mal": 0, "to": 0, "part": "s35", "ptok": 19461}
+{"model": "hy4-maya-m", "ex": "cpp/spiral-matrix", "out": [false, false], "tok": 41826, "s": 2548.8532948493958, "mal": 0, "to": 0, "part": "s35", "ptok": 40260}
+{"model": "hy4-maya-m", "ex": "cpp/circular-buffer", "out": [false, true], "tok": 64435, "s": 5589.038030385971, "mal": 0, "to": 0, "part": "s35", "ptok": 302668}
+{"model": "hy4-maya-m", "ex": "cpp/dnd-character", "out": [true], "tok": 3519, "s": 188.05416083335876, "mal": 0, "to": 0, "part": "s35", "ptok": 2791}
+{"model": "hy4-maya-m", "ex": "javascript/phone-number", "out": [false, true], "tok": 6783, "s": 368.6811492443085, "mal": 0, "to": 0, "part": "s35", "ptok": 8610}
+{"model": "hy4-maya-m", "ex": "javascript/food-chain", "out": [false, false], "tok": 5954, "s": 328.9560499191284, "mal": 0, "to": 0, "part": "s35", "ptok": 8278}
+{"model": "hy4-maya-m", "ex": "javascript/word-search", "out": [false, true], "tok": 9344, "s": 523.7789354324341, "mal": 0, "to": 0, "part": "s35", "ptok": 9506}
+{"model": "hy4-maya-m", "ex": "javascript/grep", "out": [false, true], "tok": 7400, "s": 419.4650068283081, "mal": 0, "to": 0, "part": "s35", "ptok": 7946}
+{"model": "hy4-maya-m", "ex": "javascript/rational-numbers", "out": [false, false], "tok": 19586, "s": 1355.9096167087555, "mal": 0, "to": 0, "part": "s35", "ptok": 8973}
+{"model": "hy4-maya-m", "ex": "javascript/book-store", "out": [true], "tok": 2413, "s": 128.01105427742004, "mal": 0, "to": 0, "part": "s35", "ptok": 2730}
+{"model": "hy4-maya-m", "ex": "javascript/transpose", "out": [false, true], "tok": 7897, "s": 453.95853781700134, "mal": 0, "to": 0, "part": "s35", "ptok": 6920}
+{"model": "hy4-maya-m", "ex": "javascript/space-age", "out": [false, true], "tok": 3000, "s": 164.8223443031311, "mal": 0, "to": 0, "part": "s35", "ptok": 7194}
+{"model": "hy4-maya-m", "ex": "python/paasio", "out": [false, true], "tok": 20027, "s": 1109.0227007865906, "mal": 0, "to": 0, "part": "s35", "ptok": 8654}
+{"model": "hy4-maya-m", "ex": "python/two-bucket", "out": [true], "tok": 12262, "s": 652.4518024921417, "mal": 0, "to": 0, "part": "s35", "ptok": 2808}
+{"model": "hy4-maya-m", "ex": "python/scale-generator", "out": [true], "tok": 10366, "s": 670.578775882721, "mal": 0, "to": 0, "part": "s35", "ptok": 2991}
+{"model": "hy4-maya-m", "ex": "python/connect", "out": [true], "tok": 4196, "s": 229.84124207496643, "mal": 0, "to": 0, "part": "s35", "ptok": 2327}
+{"model": "hy4-maya-m", "ex": "python/go-counting", "out": [false, false], "tok": 9289, "s": 530.8730170726776, "mal": 0, "to": 0, "part": "s35", "ptok": 7039}
+{"model": "hy4-maya-m", "ex": "rust/robot-name", "out": [true], "tok": 10957, "s": 576.008407831192, "mal": 0, "to": 0, "part": "s35", "ptok": 2309}
+{"model": "hy4-maya-m", "ex": "rust/bowling", "out": [true], "tok": 6806, "s": 350.63158917427063, "mal": 0, "to": 0, "part": "s35", "ptok": 2698}
+{"model": "hy4-maya-m", "ex": "rust/luhn-from", "out": [true], "tok": 5882, "s": 325.13248801231384, "mal": 0, "to": 0, "part": "s35", "ptok": 2298}
+{"model": "hy4-maya-m", "ex": "rust/variable-length-quantity", "out": [false, true], "tok": 6945, "s": 374.73137497901917, "mal": 0, "to": 0, "part": "s35", "ptok": 7526}
+{"model": "hy4-maya-m", "ex": "rust/forth", "out": [false, false], "tok": 27275, "s": 1487.3193607330322, "mal": 0, "to": 2, "part": "s35", "ptok": 7986}

@@ -18,8 +18,11 @@ MODELS = [
     ("qwen36-iq4_xs", "Qwen3.6-35B-A3B", "IQ4_XS (bartowski)", "DGX Spark"),
     ("strata-inkling-2-mini-ud-iq4_xs", "Inkling-2-Mini", "UD-IQ4_XS (Unsloth)", "DGX Spark"),
     ("gigachat4-q4_k_m", "GigaChat4-37B-A4B", "Q4_K_M (ai-sage)", "DGX Spark"),
-    ("hy4-maya-xs", "Hy4-flash", "Maya-XS IQ2_XXS", "PC, 2 cards"),
+    ("hy4-maya-xs", "Hy4-flash Maya-XS", "IQ2_XXS", "PC, 2 cards"),
     ("flint-ud-q4_k_xl", "Flint-40B-A2.5B", "UD-Q4_K_XL (Unsloth)", "DGX Spark"),
+    ("hy4-maya-m", "Hy4-flash Maya-M", "IQ3_XXS", "DGX Spark"),
+    ("gemma4-ud-q4_k_xl", "Gemma 4 26B-A4B", "UD-Q4_K_XL (Unsloth)", "PC, 1 card"),
+    ("lightning-ud-q4_k_xl", "Nemotron 3.5 Lightning", "UD-Q4_K_XL (Unsloth)", "DGX Spark"),
 ]
 LANGS = ["cpp", "go", "java", "javascript", "python", "rust"]
 LANG_NAMES = {"cpp": "C++", "go": "Go", "java": "Java", "javascript": "JavaScript", "python": "Python", "rust": "Rust"}

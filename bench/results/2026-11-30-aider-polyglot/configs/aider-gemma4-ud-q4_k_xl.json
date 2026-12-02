@@ -1,0 +1,25 @@
+{
+ "exe": "/usr3/local/src/momoe/build-cuda/momoe-cuda",
+ "args": [
+  "-m",
+  "/usr/momoe-models/gemma4-UD-Q4_K_XL/gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf",
+  "--ctx",
+  "131072",
+  "--chunk",
+  "1024"
+ ],
+ "cwd": "/usr3/local/src/momoe",
+ "tokenizer": "/usr3/local/src/momoe/packs/gemma4-ud-q4_k_xl/tokenizer",
+ "model_name": "gemma-4-26b-a4b-ud-q4_k_xl",
+ "log": "/usr3/local/src/momoe/bench-tools/runs/engine-aider-gemma4.log",
+ "port": 8080,
+ "fit_max_tokens": true,
+ "gpu": 1,
+ "gpus_asked": true,
+ "sampling": {
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 64
+ },
+ "reasoning_effort": "high"
+}
