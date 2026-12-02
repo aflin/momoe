@@ -359,6 +359,7 @@ or AMD card; nemotron_h_moe, glm5-next, lfm2moe, flint, gemma4, bailingmoe3, mim
 ```sh
 momoe list                            # the configs in config/
 momoe start ornith-8gb                # start one (.json can be left off)
+momoe start                           # asks which one, when there are several
 momoe status                          # what is running, and where
 momoe log                             # follow the server's and the engine's logs (Ctrl+C ends)
 momoe run claude                      # Claude Code, connected to it (also: codex, opencode)
@@ -371,6 +372,8 @@ momoe remove ornith-8gb               # delete a model: its GGUF, its pack, the 
 
 - **`momoe run`** starts a server if none runs, asking which config if there are several. It gives the tool its
   settings for that run only and installs nothing: a missing tool is named, with how to install it.
+- **`momoe start`** with no config asks the same question (Enter: the one started last). With only one config it
+  starts that one, and without a terminal it takes the one started last.
 - **`momoe remove`** (or `delete`) lists what it will delete and asks first (`-y`: no question; `--dry-run`: only the
   list).
   - A model or pack that other configs also use stays, and it asks whether those go too (`--wipe`: they do, without

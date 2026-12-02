@@ -232,6 +232,48 @@ class Momoe(unittest.TestCase):
             self.assertEqual(momoe.cmd_log(["engine", "--no-follow"]), 0)
         self.assertEqual(out[1:], ["e1", "e2", "partial"])          # one log: no tags
 
+    def test_start_without_a_config(self):
+        """`momoe start` with no config asks as `momoe run` does, and passes its options on; a named config is
+        started as before; with a server running it says so and asks nothing."""
+        self.three()
+        c = self.t / "config"
+        started, out = [], []
+
+        def start(cfg, extra=(), foreground=False):
+            started.append((cfg, list(extra), foreground))
+            return 0
+        with mock.patch.object(momoe, "start_config", start), mock.patch.object(momoe, "say", out.append), \
+                mock.patch.object(momoe, "running", lambda: None), \
+                mock.patch.object(momoe.sys.stdin, "isatty", lambda: True), \
+                mock.patch("builtins.input", side_effect=["2", ""]):
+            self.assertEqual(momoe.cmd_start([]), 0)                          # asked: the second in the list
+            self.assertIn("Which config should momoe start?", out)
+            self.assertEqual(momoe.cmd_start(["--host", "0.0.0.0", "--foreground"]), 0)   # Enter: the one started last
+            self.assertEqual(momoe.cmd_start(["a", "--api-key", "K"]), 0)     # named: not asked (no input left)
+        self.assertIn(started[0][0], (c / "a.json", c / "c.json"))
+        self.assertEqual(started[0][1:], ([], False))
+        self.assertEqual(started[1], (c / "b.json", ["--host", "0.0.0.0"], True))
+        self.assertEqual(started[2], ((c / "a.json").resolve(), ["--api-key", "K"], False))
+        self.assertIn(f"Starting {started[0][0].name} ...", out)
+
+        started.clear()
+        out.clear()
+        with mock.patch.object(momoe, "start_config", start), mock.patch.object(momoe, "say", out.append), \
+                mock.patch.object(momoe, "running", lambda: None), \
+                mock.patch.object(momoe.sys.stdin, "isatty", lambda: False):
+            self.assertEqual(momoe.cmd_start([]), 0)                          # no terminal: the one started last
+        self.assertEqual(started, [(c / "b.json", [], False)])
+
+        started.clear()
+        out.clear()
+        up = {"pid": 1, "config": str(c / "b.json"), "model": "b", "port": 8080}
+        with mock.patch.object(momoe, "start_config", start), mock.patch.object(momoe, "say", out.append), \
+                mock.patch.object(momoe, "running", lambda: up), \
+                mock.patch("builtins.input", side_effect=AssertionError("asked")):
+            self.assertEqual(momoe.cmd_start([]), 0)                          # one runs: said, not asked
+        self.assertEqual(started, [])
+        self.assertTrue(out and "is already running" in out[0])
+
     def test_pick_config(self):
         self.three()
         c = self.t / "config"

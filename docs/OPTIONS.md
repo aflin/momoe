@@ -15,7 +15,7 @@ Jetson. Where an option is for one of them only, the tables say so.
 | Command | What it does |
 | --- | --- |
 | `momoe setup [setup options]` | install a model or change its settings, then start it ([setup's options](#setup-momoe-setup)); a running server is stopped first |
-| `momoe start CONFIG [options]` | start the server from `config/CONFIG.json`, in the background (`.json` and `strata-` can be left off, or give a path) |
+| `momoe start [CONFIG] [options]` | start the server from `config/CONFIG.json`, in the background (`.json` and `strata-` can be left off, or give a path); with no `CONFIG` it asks which one when there are several, as `momoe run` does |
 | `momoe stop` | stop it |
 | `momoe status` | whether it runs, which model, on which port |
 | `momoe list` | the configs in `config/` |

@@ -2,7 +2,7 @@
 """MoMoE: more MoEs, built on Strata (https://github.com/Niko1221/Strata).
 
     momoe setup [setup options]          install a model or change its settings (setup.py --setup), then start it
-    momoe start CONFIG [setup options]   start the server from a config, in the background; --host, --api-key,
+    momoe start [CONFIG] [setup options] start the server from a config, in the background; --host, --api-key,
                                          --draft-vocab, --vram-reserve-mib apply to this start, --save keeps them
     momoe stop                           stop it
     momoe status                         is it running, which model, where
@@ -25,6 +25,9 @@
 one started last; without a terminal it takes that one).  --config goes right after the tool's name (or before it):
 later arguments are the tool's own.  With a server running it is used; a --config naming another one is refused
 (momoe stop first).
+
+`momoe start` with no CONFIG asks the same way (the only config is started without asking).  The config's name comes
+first when one is given: `momoe start --host 0.0.0.0` asks, and passes the option on.
 
 Nothing is installed by `momoe run`: a tool that is missing is named with how to install it.  The agents get their
 settings for that run only (environment variables and command-line overrides): your own configs stay as they are.
@@ -234,11 +237,18 @@ def move_log(cfg: Path) -> None:
 
 
 def cmd_start(args) -> int:
-    if not args or args[0].startswith("-"):
-        have = configs()
-        die("which config? momoe start CONFIG" + (f" (here: {', '.join(p.name for p in have)})" if have else
-                                                  " (none yet: momoe setup)"))
     fg = "--foreground" in args
+    if not args or args[0].startswith("-"):
+        # No config named (a name comes first; what is here are options and their values, passed on): the question
+        # `momoe run` asks, answered the same way - the only config, else a list.
+        s = running()
+        if s:                                         # nothing to choose: say so, rather than ask and then refuse
+            say(f"{s.get('model') or Path(s.get('config', '')).name} is already running: {base_url(s)}/v1 "
+                "(momoe stop ends it)")
+            return 0
+        cfg = pick_config("Which config should momoe start?")
+        say(f"Starting {cfg.name} ...")
+        return start_config(cfg, [a for a in args if a != "--foreground"], fg)
     rest = [a for a in args[1:] if a != "--foreground"]
     return start_config(find_config(args[0]), rest, fg)
 
@@ -616,9 +626,9 @@ def cmd_remove(args) -> int:
 
 
 # ------------------------------------------------------------------------------------------------ run <tool>
-def pick_config() -> Path:
-    """The config `momoe run` starts when none was named: the only one, else asked (Enter: the one started last, or
-    the newest); without a terminal, that default."""
+def pick_config(heading: str = "No momoe server is running. Which config?") -> Path:
+    """The config `momoe run` and `momoe start` start when none was named: the only one, else asked under `heading`
+    (Enter: the one started last, or the newest); without a terminal, that default."""
     have = configs()
     if not have:
         die("no model is set up yet: momoe setup")
@@ -627,7 +637,7 @@ def pick_config() -> Path:
     if len(have) == 1 or not sys.stdin.isatty():
         return default
     have = [default, *(p for p in have if p != default)]
-    say("No momoe server is running. Which config?")
+    say(heading)
     for i, p in enumerate(have, 1):
         c = read_json(p) or {}
         say(f"  {i}) {p.name:36} {c.get('model_name', '')}" + ("   (started last)" if p == default and last else ""))
