@@ -5440,6 +5440,60 @@ class SilentEngine(unittest.TestCase):
             engine.proc.poll.return_value = -6
             self.assertIn("a hang it caught", engine.death_note())
 
+    def test_a_crash_the_system_reports_is_not_blamed_on_ram(self):
+        # upstream #7245: a crash code, a signal that is a crash, and an exit nobody can read on Windows are not RAM
+        import tempfile
+        engine = self.bare(0.3)
+        with tempfile.TemporaryDirectory() as d:
+            engine.log_path = os.path.join(d, "e.log")
+            with open(engine.log_path, "w", encoding="utf-8") as f:
+                f.write("strata prefill: layer-major (layers 0..48): 6440 tokens in 1 super-chunk(s)\n")
+            for rc, words in ((0xC0000005, "access violation"), (0xC0000409, "stack buffer overrun"), (0xC000001D, "illegal instruction"),
+                              (-11, "SIGSEGV"), (-4, "SIGILL")):
+                engine.proc.poll.return_value = rc
+                note = engine.death_note()
+                with self.subTest(rc=rc):
+                    self.assertIn("The engine crashed", note)
+                    self.assertIn(words, note)
+                    self.assertIn("not a lack of memory", note)
+                    self.assertNotIn("running out of RAM", note)
+                    self.assertNotIn("dmesg", note)
+            engine.proc.poll.return_value = 0xC0000005          # a Windows crash code also says where the system keeps the proof
+            self.assertIn("Event Viewer", self._on_windows(engine))
+
+    def _on_windows(self, engine):
+        with mock.patch.object(sys, "platform", "win32"):
+            return engine.death_note()
+
+    def test_an_exit_nobody_can_read_is_not_called_ram_on_windows(self):
+        import tempfile
+        engine = self.bare(0.3)
+        with tempfile.TemporaryDirectory() as d:
+            engine.log_path = os.path.join(d, "e.log")
+            open(engine.log_path, "w").close()
+            engine.proc.poll.return_value = None
+            win = self._on_windows(engine)
+            self.assertIn("not known to be a memory problem", win)
+            self.assertNotIn("running out of RAM", win)
+            with mock.patch.object(sys, "platform", "linux"):
+                self.assertIn("running out of RAM", engine.death_note())   # Linux keeps its hint
+
+    def test_ram_is_still_named_when_the_log_or_the_kill_says_so(self):
+        import tempfile
+        engine = self.bare(0.3)
+        with tempfile.TemporaryDirectory() as d:
+            engine.log_path = os.path.join(d, "e.log")
+            with open(engine.log_path, "w", encoding="utf-8") as f:
+                f.write("terminate called after throwing an instance of 'std::bad_alloc'\n")
+            for rc in (0xC0000005, -11, None):
+                engine.proc.poll.return_value = rc
+                with self.subTest(rc=rc):
+                    self.assertIn("running out of RAM", self._on_windows(engine))   # the engine's own log says bad_alloc
+            open(engine.log_path, "w").close()
+            engine.proc.poll.return_value = -9                   # the kernel's kill (the OOM killer) stays the RAM story
+            with mock.patch.object(sys, "platform", "linux"):
+                self.assertIn("running out of RAM", engine.death_note())
+
     def test_prompt_chunks_set_the_wait(self):
         # a PP line every second, at 100 tok/s: far over a 0.3 s silence, but each chunk is on time for its size
         engine = self.bare(0.3)
