@@ -39,10 +39,11 @@ def k(n):
 
 by = {m: [r for r in rows if r["model"] == m] for m, *_ in MODELS}
 MODELS = [m for m in MODELS if len(by[m[0]]) == 50]          # only the finished runs (all 50 exercises)
+MODELS.sort(key=lambda x: (-sum(map(passed, by[x[0]])), -sum(map(first, by[x[0]]))))   # every table: best first
 
 print("| Model | Quant | Ran on | Passed | First try | Tokens written | Per exercise | Per exercise passed |")
 print("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |")
-for m, name, quant, where in sorted(MODELS, key=lambda x: (-sum(map(passed, by[x[0]])), -sum(map(first, by[x[0]])))):
+for m, name, quant, where in MODELS:
     rs = by[m]
     n, p2, p1 = len(rs), sum(map(passed, rs)), sum(map(first, rs))
     tok = sum(r["tok"] for r in rs)

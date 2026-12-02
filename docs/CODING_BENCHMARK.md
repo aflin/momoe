@@ -60,14 +60,14 @@ was stopped after 4 exercises (2 passed, one reply a single word repeated for 80
 
 ### By language
 
-| Language (exercises) | Qwen3.8-Flash-Next | Swift 1.5 | Ornith-1.5-35B-A3B | KAT-Coder-V2.5-Dev | Qwen3.6-35B-A3B | Inkling-2-Mini | GigaChat4-37B-A4B | Hy4-flash | Flint-40B-A2.5B |
+| Language (exercises) | Qwen3.8-Flash-Next | Hy4-flash | Swift 1.5 | Ornith-1.5-35B-A3B | Qwen3.6-35B-A3B | KAT-Coder-V2.5-Dev | Flint-40B-A2.5B | Inkling-2-Mini | GigaChat4-37B-A4B |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| C++ (6) | 4 | 4 | 5 | 4 | 4 | 2 | 3 | 6 | 3 |
-| Go (9) | 7 | 6 | 4 | 2 | 4 | 4 | 2 | 5 | 3 |
-| Java (10) | 7 | 7 | 5 | 2 | 5 | 3 | 1 | 7 | 3 |
-| JavaScript (11) | 10 | 9 | 8 | 7 | 9 | 5 | 3 | 10 | 6 |
-| Python (7) | 6 | 7 | 5 | 4 | 3 | 4 | 2 | 6 | 4 |
-| Rust (7) | 7 | 6 | 5 | 4 | 5 | 3 | 0 | 5 | 3 |
+| C++ (6) | 4 | 6 | 4 | 5 | 4 | 4 | 3 | 2 | 3 |
+| Go (9) | 7 | 5 | 6 | 4 | 4 | 2 | 3 | 4 | 2 |
+| Java (10) | 7 | 7 | 7 | 5 | 5 | 2 | 3 | 3 | 1 |
+| JavaScript (11) | 10 | 10 | 9 | 8 | 9 | 7 | 6 | 5 | 3 |
+| Python (7) | 6 | 6 | 7 | 5 | 3 | 4 | 4 | 4 | 2 |
+| Rust (7) | 7 | 5 | 6 | 5 | 5 | 4 | 3 | 3 | 0 |
 
 ### Every exercise
 
@@ -76,58 +76,58 @@ was stopped after 4 exercises (2 passed, one reply a single word repeated for 80
 <details>
 <summary>50 exercises x 9 models</summary>
 
-| Exercise | Qwen3.8-Flash-Next | Swift 1.5 | Ornith-1.5-35B-A3B | KAT-Coder-V2.5-Dev | Qwen3.6-35B-A3B | Inkling-2-Mini | GigaChat4-37B-A4B | Hy4-flash | Flint-40B-A2.5B |
+| Exercise | Qwen3.8-Flash-Next | Hy4-flash | Swift 1.5 | Ornith-1.5-35B-A3B | Qwen3.6-35B-A3B | KAT-Coder-V2.5-Dev | Flint-40B-A2.5B | Inkling-2-Mini | GigaChat4-37B-A4B |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| cpp/all-your-base | 2nd (87.8K) | fail (22.8K) | 1st (63.2K) | fail (15.3K) | fail (13.1K) | fail (2.6K) | fail (9.1K) | 2nd (24.8K) | fail (140.2K) |
-| cpp/circular-buffer | fail (241.9K) | fail (24.7K) | 2nd (100.4K) | 1st (3.2K) | 1st (31.3K) | 2nd (4.6K) | 2nd (92.6K) | 1st (33.9K) | 2nd (155.7K) |
-| cpp/dnd-character | 1st (3.6K) | 2nd (10.9K) | 2nd (99.9K) | fail (6.0K) | fail (10.7K) | fail (1.2K) | fail (7.1K) | 2nd (3.7K) | fail (123.5K) |
-| cpp/knapsack | 1st (80.7K) | 1st (23.3K) | 2nd (14.5K) | 1st (1.1K) | 2nd (107.5K) | 2nd (6.3K) | 2nd (6.9K) | 1st (33.1K) | 2nd (110.5K) |
-| cpp/perfect-numbers | 1st (12.4K) | 1st (1.8K) | 2nd (13.3K) | 1st (2.3K) | 1st (9.4K) | fail (5.3K) | 2nd (10.3K) | 2nd (25.0K) | 2nd (123.7K) |
-| cpp/spiral-matrix | fail (149.1K) | 2nd (21.6K) | fail (72.0K) | 2nd (4.4K) | 2nd (25.8K) | fail (4.2K) | fail (10.4K) | 2nd (47.0K) | fail (100.9K) |
-| go/alphametics | 1st (31.0K) | 1st (22.6K) | fail (15.5K) | 1st (3.1K) | 1st (9.6K) | 1st (3.0K) | fail (7.5K) | 1st (12.6K) | 1st (45.8K) |
-| go/bowling | 1st (23.5K) | 2nd (23.2K) | 1st (30.8K) | fail (42.0K) | fail (18.6K) | 2nd (13.8K) | fail (9.1K) | 1st (6.9K) | fail (32.2K) |
-| go/dominoes | 2nd (53.2K) | 1st (4.1K) | 1st (6.8K) | fail (98.2K) | 1st (8.5K) | 1st (7.2K) | 2nd (29.7K) | 1st (16.2K) | 1st (22.1K) |
-| go/hexadecimal | fail (89.3K) | fail (17.4K) | fail (126.9K) | fail (2.5K) | fail (8.1K) | fail (1.9K) | fail (11.9K) | fail (18.9K) | fail (42.9K) |
-| go/matrix | 1st (8.0K) | 1st (3.9K) | 2nd (5.6K) | 1st (0.8K) | 2nd (9.0K) | fail (3.2K) | fail (4.5K) | 2nd (6.6K) | fail (39.5K) |
-| go/poker | 2nd (62.0K) | fail (17.3K) | fail (10.4K) | fail (5.5K) | fail (18.9K) | fail (4.7K) | fail (47.6K) | fail (16.3K) | fail (26.4K) |
-| go/robot-simulator | fail (125.7K) | fail (46.2K) | fail (96.9K) | fail (0.0K) | fail (73.2K) | fail (0.4K) | fail (59.5K) | fail (38.6K) | fail (73.3K) |
-| go/sublist | 2nd (56.5K) | 2nd (13.3K) | fail (3.5K) | fail (3.7K) | fail (12.6K) | fail (0.3K) | fail (11.5K) | fail (7.7K) | fail (61.3K) |
-| go/variable-length-quantity | 1st (27.5K) | 1st (4.5K) | 2nd (23.2K) | fail (21.2K) | 1st (5.4K) | 1st (12.0K) | 2nd (31.7K) | 1st (6.2K) | 1st (14.7K) |
-| java/affine-cipher | 2nd (13.9K) | 2nd (6.1K) | 2nd (4.2K) | 2nd (2.1K) | 2nd (9.9K) | 2nd (3.4K) | 2nd (27.6K) | 2nd (4.5K) | fail (24.0K) |
-| java/bottle-song | 2nd (25.3K) | 1st (3.7K) | 2nd (5.3K) | fail (1.6K) | 2nd (7.9K) | fail (3.0K) | fail (25.9K) | 2nd (4.5K) | 2nd (30.9K) |
-| java/connect | fail (103.2K) | fail (17.0K) | fail (110.8K) | fail (117.1K) | fail (12.7K) | fail (8.7K) | fail (24.2K) | 2nd (20.2K) | fail (47.0K) |
-| java/go-counting | 2nd (59.9K) | fail (17.5K) | 2nd (100.9K) | fail (11.6K) | fail (10.4K) | fail (0.5K) | fail (28.0K) | fail (19.6K) | fail (19.9K) |
-| java/mazy-mice | 2nd (116.6K) | 1st (31.2K) | fail (175.6K) | fail (101.1K) | 2nd (22.1K) | 2nd (9.6K) | fail (124.4K) | 1st (12.7K) | 1st (38.9K) |
-| java/poker | 1st (16.5K) | 1st (5.9K) | fail (14.8K) | fail (10.8K) | 1st (13.1K) | fail (0.8K) | fail (17.2K) | 1st (7.9K) | fail (44.6K) |
-| java/queen-attack | fail (8.7K) | 2nd (2.8K) | fail (2.0K) | fail (1.5K) | fail (7.1K) | fail (1.3K) | fail (2.0K) | fail (6.0K) | fail (17.2K) |
-| java/satellite | fail (117.7K) | fail (4.8K) | fail (15.6K) | fail (1.4K) | fail (14.1K) | fail (0.4K) | fail (7.2K) | fail (5.1K) | fail (28.4K) |
-| java/transpose | 1st (9.2K) | 1st (4.0K) | 1st (4.9K) | 1st (1.8K) | 1st (9.0K) | 1st (7.6K) | fail (56.2K) | 1st (4.6K) | 2nd (28.1K) |
-| java/variable-length-quantity | 2nd (33.4K) | 2nd (17.2K) | 2nd (19.1K) | fail (1.9K) | fail (15.0K) | fail (7.5K) | fail (14.8K) | 2nd (12.1K) | fail (67.0K) |
-| javascript/affine-cipher | 1st (3.4K) | 1st (3.9K) | 1st (2.1K) | 1st (0.9K) | 1st (5.7K) | 2nd (2.5K) | fail (23.3K) | 2nd (6.8K) | 2nd (7.3K) |
-| javascript/book-store | 1st (63.0K) | 2nd (13.0K) | 1st (2.5K) | fail (18.9K) | 1st (7.0K) | 1st (2.5K) | 1st (7.3K) | 1st (5.7K) | 1st (12.3K) |
-| javascript/food-chain | 2nd (56.1K) | 2nd (4.1K) | 2nd (7.1K) | fail (1.8K) | 1st (7.2K) | 2nd (11.3K) | fail (10.5K) | 2nd (7.1K) | fail (60.2K) |
-| javascript/grep | 1st (17.3K) | 1st (5.1K) | 1st (4.4K) | 1st (0.8K) | 1st (9.5K) | 1st (4.1K) | 1st (8.2K) | fail (11.3K) | 1st (20.3K) |
-| javascript/meetup | 1st (11.5K) | 1st (2.3K) | fail (2.2K) | 2nd (2.9K) | 2nd (13.4K) | fail (2.2K) | fail (8.8K) | 1st (3.6K) | 2nd (22.7K) |
-| javascript/phone-number | 2nd (7.3K) | 2nd (8.0K) | 2nd (11.6K) | 2nd (1.0K) | 2nd (8.2K) | 2nd (2.4K) | 2nd (13.4K) | 2nd (15.8K) | 2nd (18.0K) |
-| javascript/rational-numbers | 2nd (80.8K) | fail (13.1K) | fail (114.8K) | fail (3.1K) | fail (101.1K) | fail (4.4K) | fail (13.6K) | 2nd (16.3K) | fail (31.9K) |
-| javascript/rest-api | 1st (24.4K) | 2nd (14.1K) | 2nd (150.2K) | fail (12.4K) | fail (33.4K) | fail (4.7K) | fail (37.4K) | 1st (13.2K) | fail (63.0K) |
-| javascript/space-age | 2nd (7.4K) | 1st (1.1K) | 2nd (2.1K) | 1st (0.5K) | 1st (2.9K) | fail (1.2K) | fail (2.9K) | 1st (1.7K) | 2nd (23.2K) |
-| javascript/transpose | fail (18.8K) | fail (9.4K) | fail (2.6K) | 1st (2.6K) | 1st (7.5K) | fail (4.8K) | fail (13.3K) | 2nd (5.8K) | fail (26.1K) |
-| javascript/word-search | 2nd (39.2K) | 2nd (26.5K) | 2nd (3.2K) | 2nd (0.9K) | 2nd (10.4K) | fail (0.5K) | fail (10.0K) | 2nd (6.4K) | fail (47.4K) |
-| python/affine-cipher | 1st (4.0K) | 1st (2.3K) | 1st (1.2K) | 1st (0.8K) | 1st (4.9K) | 2nd (2.3K) | 2nd (13.4K) | 2nd (8.2K) | 1st (21.3K) |
-| python/connect | 2nd (33.7K) | 1st (3.6K) | 2nd (40.3K) | fail (5.2K) | fail (16.8K) | 2nd (8.5K) | fail (68.6K) | 1st (7.5K) | 2nd (35.2K) |
-| python/go-counting | fail (54.5K) | 2nd (14.9K) | fail (4.9K) | fail (1.4K) | fail (9.0K) | fail (3.1K) | fail (12.3K) | fail (11.3K) | fail (39.8K) |
-| python/paasio | 2nd (99.6K) | 2nd (11.5K) | fail (44.6K) | 2nd (2.7K) | fail (12.0K) | fail (6.2K) | fail (18.1K) | 2nd (16.7K) | fail (32.3K) |
-| python/pov | 2nd (23.2K) | 2nd (9.6K) | 2nd (17.2K) | fail (13.7K) | fail (16.3K) | fail (12.2K) | 2nd (39.3K) | 2nd (14.3K) | fail (49.9K) |
-| python/scale-generator | 2nd (69.0K) | 2nd (16.4K) | 1st (15.9K) | 1st (7.4K) | 2nd (16.8K) | 2nd (9.2K) | fail (164.8K) | 1st (13.0K) | 2nd (64.1K) |
-| python/two-bucket | 1st (11.1K) | 2nd (41.5K) | 2nd (21.1K) | 1st (1.5K) | 1st (7.1K) | 2nd (3.7K) | fail (18.4K) | 1st (6.0K) | 2nd (31.6K) |
-| rust/accumulate | 2nd (4.7K) | 2nd (2.3K) | 2nd (2.2K) | 1st (0.2K) | fail (8.5K) | fail (1.1K) | fail (3.5K) | 2nd (5.1K) | fail (22.4K) |
-| rust/bowling | 1st (33.1K) | 1st (22.3K) | 2nd (43.5K) | fail (25.0K) | 2nd (27.9K) | fail (18.0K) | fail (45.2K) | 1st (6.6K) | 2nd (67.7K) |
-| rust/forth | 1st (48.4K) | fail (21.5K) | fail (93.5K) | fail (15.1K) | fail (17.1K) | fail (6.6K) | fail (34.1K) | fail (40.0K) | fail (58.7K) |
-| rust/luhn-from | 1st (19.0K) | 1st (3.9K) | 1st (5.5K) | fail (1.2K) | 1st (7.8K) | fail (3.3K) | fail (5.9K) | 1st (8.6K) | fail (21.5K) |
-| rust/parallel-letter-frequency | 1st (18.7K) | 2nd (7.5K) | fail (3.8K) | 2nd (4.5K) | 2nd (10.0K) | 2nd (1.4K) | fail (23.0K) | 1st (5.2K) | 1st (24.3K) |
-| rust/robot-name | 1st (15.0K) | 2nd (10.5K) | 1st (13.9K) | 2nd (11.9K) | 2nd (14.3K) | 2nd (5.4K) | fail (14.0K) | 1st (10.7K) | fail (31.6K) |
-| rust/variable-length-quantity | 1st (23.4K) | 1st (5.2K) | 2nd (12.9K) | 2nd (1.4K) | 1st (7.9K) | 1st (6.0K) | fail (12.3K) | fail (7.2K) | 1st (10.6K) |
+| cpp/all-your-base | 2nd (87.8K) | 2nd (24.8K) | fail (22.8K) | 1st (63.2K) | fail (13.1K) | fail (15.3K) | fail (140.2K) | fail (2.6K) | fail (9.1K) |
+| cpp/circular-buffer | fail (241.9K) | 1st (33.9K) | fail (24.7K) | 2nd (100.4K) | 1st (31.3K) | 1st (3.2K) | 2nd (155.7K) | 2nd (4.6K) | 2nd (92.6K) |
+| cpp/dnd-character | 1st (3.6K) | 2nd (3.7K) | 2nd (10.9K) | 2nd (99.9K) | fail (10.7K) | fail (6.0K) | fail (123.5K) | fail (1.2K) | fail (7.1K) |
+| cpp/knapsack | 1st (80.7K) | 1st (33.1K) | 1st (23.3K) | 2nd (14.5K) | 2nd (107.5K) | 1st (1.1K) | 2nd (110.5K) | 2nd (6.3K) | 2nd (6.9K) |
+| cpp/perfect-numbers | 1st (12.4K) | 2nd (25.0K) | 1st (1.8K) | 2nd (13.3K) | 1st (9.4K) | 1st (2.3K) | 2nd (123.7K) | fail (5.3K) | 2nd (10.3K) |
+| cpp/spiral-matrix | fail (149.1K) | 2nd (47.0K) | 2nd (21.6K) | fail (72.0K) | 2nd (25.8K) | 2nd (4.4K) | fail (100.9K) | fail (4.2K) | fail (10.4K) |
+| go/alphametics | 1st (31.0K) | 1st (12.6K) | 1st (22.6K) | fail (15.5K) | 1st (9.6K) | 1st (3.1K) | 1st (45.8K) | 1st (3.0K) | fail (7.5K) |
+| go/bowling | 1st (23.5K) | 1st (6.9K) | 2nd (23.2K) | 1st (30.8K) | fail (18.6K) | fail (42.0K) | fail (32.2K) | 2nd (13.8K) | fail (9.1K) |
+| go/dominoes | 2nd (53.2K) | 1st (16.2K) | 1st (4.1K) | 1st (6.8K) | 1st (8.5K) | fail (98.2K) | 1st (22.1K) | 1st (7.2K) | 2nd (29.7K) |
+| go/hexadecimal | fail (89.3K) | fail (18.9K) | fail (17.4K) | fail (126.9K) | fail (8.1K) | fail (2.5K) | fail (42.9K) | fail (1.9K) | fail (11.9K) |
+| go/matrix | 1st (8.0K) | 2nd (6.6K) | 1st (3.9K) | 2nd (5.6K) | 2nd (9.0K) | 1st (0.8K) | fail (39.5K) | fail (3.2K) | fail (4.5K) |
+| go/poker | 2nd (62.0K) | fail (16.3K) | fail (17.3K) | fail (10.4K) | fail (18.9K) | fail (5.5K) | fail (26.4K) | fail (4.7K) | fail (47.6K) |
+| go/robot-simulator | fail (125.7K) | fail (38.6K) | fail (46.2K) | fail (96.9K) | fail (73.2K) | fail (0.0K) | fail (73.3K) | fail (0.4K) | fail (59.5K) |
+| go/sublist | 2nd (56.5K) | fail (7.7K) | 2nd (13.3K) | fail (3.5K) | fail (12.6K) | fail (3.7K) | fail (61.3K) | fail (0.3K) | fail (11.5K) |
+| go/variable-length-quantity | 1st (27.5K) | 1st (6.2K) | 1st (4.5K) | 2nd (23.2K) | 1st (5.4K) | fail (21.2K) | 1st (14.7K) | 1st (12.0K) | 2nd (31.7K) |
+| java/affine-cipher | 2nd (13.9K) | 2nd (4.5K) | 2nd (6.1K) | 2nd (4.2K) | 2nd (9.9K) | 2nd (2.1K) | fail (24.0K) | 2nd (3.4K) | 2nd (27.6K) |
+| java/bottle-song | 2nd (25.3K) | 2nd (4.5K) | 1st (3.7K) | 2nd (5.3K) | 2nd (7.9K) | fail (1.6K) | 2nd (30.9K) | fail (3.0K) | fail (25.9K) |
+| java/connect | fail (103.2K) | 2nd (20.2K) | fail (17.0K) | fail (110.8K) | fail (12.7K) | fail (117.1K) | fail (47.0K) | fail (8.7K) | fail (24.2K) |
+| java/go-counting | 2nd (59.9K) | fail (19.6K) | fail (17.5K) | 2nd (100.9K) | fail (10.4K) | fail (11.6K) | fail (19.9K) | fail (0.5K) | fail (28.0K) |
+| java/mazy-mice | 2nd (116.6K) | 1st (12.7K) | 1st (31.2K) | fail (175.6K) | 2nd (22.1K) | fail (101.1K) | 1st (38.9K) | 2nd (9.6K) | fail (124.4K) |
+| java/poker | 1st (16.5K) | 1st (7.9K) | 1st (5.9K) | fail (14.8K) | 1st (13.1K) | fail (10.8K) | fail (44.6K) | fail (0.8K) | fail (17.2K) |
+| java/queen-attack | fail (8.7K) | fail (6.0K) | 2nd (2.8K) | fail (2.0K) | fail (7.1K) | fail (1.5K) | fail (17.2K) | fail (1.3K) | fail (2.0K) |
+| java/satellite | fail (117.7K) | fail (5.1K) | fail (4.8K) | fail (15.6K) | fail (14.1K) | fail (1.4K) | fail (28.4K) | fail (0.4K) | fail (7.2K) |
+| java/transpose | 1st (9.2K) | 1st (4.6K) | 1st (4.0K) | 1st (4.9K) | 1st (9.0K) | 1st (1.8K) | 2nd (28.1K) | 1st (7.6K) | fail (56.2K) |
+| java/variable-length-quantity | 2nd (33.4K) | 2nd (12.1K) | 2nd (17.2K) | 2nd (19.1K) | fail (15.0K) | fail (1.9K) | fail (67.0K) | fail (7.5K) | fail (14.8K) |
+| javascript/affine-cipher | 1st (3.4K) | 2nd (6.8K) | 1st (3.9K) | 1st (2.1K) | 1st (5.7K) | 1st (0.9K) | 2nd (7.3K) | 2nd (2.5K) | fail (23.3K) |
+| javascript/book-store | 1st (63.0K) | 1st (5.7K) | 2nd (13.0K) | 1st (2.5K) | 1st (7.0K) | fail (18.9K) | 1st (12.3K) | 1st (2.5K) | 1st (7.3K) |
+| javascript/food-chain | 2nd (56.1K) | 2nd (7.1K) | 2nd (4.1K) | 2nd (7.1K) | 1st (7.2K) | fail (1.8K) | fail (60.2K) | 2nd (11.3K) | fail (10.5K) |
+| javascript/grep | 1st (17.3K) | fail (11.3K) | 1st (5.1K) | 1st (4.4K) | 1st (9.5K) | 1st (0.8K) | 1st (20.3K) | 1st (4.1K) | 1st (8.2K) |
+| javascript/meetup | 1st (11.5K) | 1st (3.6K) | 1st (2.3K) | fail (2.2K) | 2nd (13.4K) | 2nd (2.9K) | 2nd (22.7K) | fail (2.2K) | fail (8.8K) |
+| javascript/phone-number | 2nd (7.3K) | 2nd (15.8K) | 2nd (8.0K) | 2nd (11.6K) | 2nd (8.2K) | 2nd (1.0K) | 2nd (18.0K) | 2nd (2.4K) | 2nd (13.4K) |
+| javascript/rational-numbers | 2nd (80.8K) | 2nd (16.3K) | fail (13.1K) | fail (114.8K) | fail (101.1K) | fail (3.1K) | fail (31.9K) | fail (4.4K) | fail (13.6K) |
+| javascript/rest-api | 1st (24.4K) | 1st (13.2K) | 2nd (14.1K) | 2nd (150.2K) | fail (33.4K) | fail (12.4K) | fail (63.0K) | fail (4.7K) | fail (37.4K) |
+| javascript/space-age | 2nd (7.4K) | 1st (1.7K) | 1st (1.1K) | 2nd (2.1K) | 1st (2.9K) | 1st (0.5K) | 2nd (23.2K) | fail (1.2K) | fail (2.9K) |
+| javascript/transpose | fail (18.8K) | 2nd (5.8K) | fail (9.4K) | fail (2.6K) | 1st (7.5K) | 1st (2.6K) | fail (26.1K) | fail (4.8K) | fail (13.3K) |
+| javascript/word-search | 2nd (39.2K) | 2nd (6.4K) | 2nd (26.5K) | 2nd (3.2K) | 2nd (10.4K) | 2nd (0.9K) | fail (47.4K) | fail (0.5K) | fail (10.0K) |
+| python/affine-cipher | 1st (4.0K) | 2nd (8.2K) | 1st (2.3K) | 1st (1.2K) | 1st (4.9K) | 1st (0.8K) | 1st (21.3K) | 2nd (2.3K) | 2nd (13.4K) |
+| python/connect | 2nd (33.7K) | 1st (7.5K) | 1st (3.6K) | 2nd (40.3K) | fail (16.8K) | fail (5.2K) | 2nd (35.2K) | 2nd (8.5K) | fail (68.6K) |
+| python/go-counting | fail (54.5K) | fail (11.3K) | 2nd (14.9K) | fail (4.9K) | fail (9.0K) | fail (1.4K) | fail (39.8K) | fail (3.1K) | fail (12.3K) |
+| python/paasio | 2nd (99.6K) | 2nd (16.7K) | 2nd (11.5K) | fail (44.6K) | fail (12.0K) | 2nd (2.7K) | fail (32.3K) | fail (6.2K) | fail (18.1K) |
+| python/pov | 2nd (23.2K) | 2nd (14.3K) | 2nd (9.6K) | 2nd (17.2K) | fail (16.3K) | fail (13.7K) | fail (49.9K) | fail (12.2K) | 2nd (39.3K) |
+| python/scale-generator | 2nd (69.0K) | 1st (13.0K) | 2nd (16.4K) | 1st (15.9K) | 2nd (16.8K) | 1st (7.4K) | 2nd (64.1K) | 2nd (9.2K) | fail (164.8K) |
+| python/two-bucket | 1st (11.1K) | 1st (6.0K) | 2nd (41.5K) | 2nd (21.1K) | 1st (7.1K) | 1st (1.5K) | 2nd (31.6K) | 2nd (3.7K) | fail (18.4K) |
+| rust/accumulate | 2nd (4.7K) | 2nd (5.1K) | 2nd (2.3K) | 2nd (2.2K) | fail (8.5K) | 1st (0.2K) | fail (22.4K) | fail (1.1K) | fail (3.5K) |
+| rust/bowling | 1st (33.1K) | 1st (6.6K) | 1st (22.3K) | 2nd (43.5K) | 2nd (27.9K) | fail (25.0K) | 2nd (67.7K) | fail (18.0K) | fail (45.2K) |
+| rust/forth | 1st (48.4K) | fail (40.0K) | fail (21.5K) | fail (93.5K) | fail (17.1K) | fail (15.1K) | fail (58.7K) | fail (6.6K) | fail (34.1K) |
+| rust/luhn-from | 1st (19.0K) | 1st (8.6K) | 1st (3.9K) | 1st (5.5K) | 1st (7.8K) | fail (1.2K) | fail (21.5K) | fail (3.3K) | fail (5.9K) |
+| rust/parallel-letter-frequency | 1st (18.7K) | 1st (5.2K) | 2nd (7.5K) | fail (3.8K) | 2nd (10.0K) | 2nd (4.5K) | 1st (24.3K) | 2nd (1.4K) | fail (23.0K) |
+| rust/robot-name | 1st (15.0K) | 1st (10.7K) | 2nd (10.5K) | 1st (13.9K) | 2nd (14.3K) | 2nd (11.9K) | fail (31.6K) | 2nd (5.4K) | fail (14.0K) |
+| rust/variable-length-quantity | 1st (23.4K) | fail (7.2K) | 1st (5.2K) | 2nd (12.9K) | 1st (7.9K) | 2nd (1.4K) | 1st (10.6K) | 1st (6.0K) | fail (12.3K) |
 
 \* KAT-Coder's first try here wrote the exercise's starting file over and over until the 128K limit (about 128K
 tokens); Aider gets no token count for a reply cut off at the limit, so it records none.
