@@ -143,7 +143,7 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
 | DeepSeek-V4.1-Flash IST-DAS 2.00 bpw | 3.8 (`strata-dsv41`) | 19.2 (DSpark) | - | 7.4 | - |
 | Inkling-2-Mini UD-IQ4_XS | 46.4 (`strata-inkling`) | 51.5 | - | 41.6 | 14.8 |
 | GigaChat4 37B-A4B Q4_K_M | 46.3 | 68.2 | - | 68.2 | 18.2 (a 14 GiB pool) |
-| Hy4-flash Maya-XS (IQ2_XXS) | 18.6 (two cards, 128K: 23.5) | 20.6 | - | 13.3 (a 30 GiB pool) | 3.8 (a 13 GiB pool, from the SSD) |
+| Hy4-flash Maya-XS (IQ2_XXS) | 18.6 (two cards, 128K: 23.5) | 29.7* | - | 13.3 (a 30 GiB pool) | 3.8 (a 13 GiB pool, from the SSD) |
 | Flash-Next NVFP4 | Strata's own packs: a PC with an NVIDIA card only, not tested in MoMoE | | | | |
 
 - **Engines:** on the PC, Strata's engine runs the Flash-Next and Qwen3.6 families, and `momoe-cuda` runs the rest
@@ -183,7 +183,8 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
   setup keeps a 29-30 GiB pool ([bench/results/2026-11-27-hy4](bench/results/2026-11-27-hy4)). Drafting: Tencent's
   file has no MTP layer; AngelSlim's Q4_K_M_MTP_Q8_0 carries one, read from that file as it is (`setup --draft on`
   where the GPU shares the memory: a 101.5 GB download). On the Spark it took chat from 20.6 to 27.0-28.2 tok/s and the
-  agent session from 18.5-18.7 to 20.0-22.4 ([bench/results/2026-11-28-hy4-mtp](bench/results/2026-11-28-hy4-mtp)).
+  agent session from 18.5-18.7 to 20.0-22.4 ([bench/results/2026-11-28-hy4-mtp](bench/results/2026-11-28-hy4-mtp));
+  measured again 2026-12-01: 29.7 / 22.6 at setup's 32K, 27.8 / 23.9 at 128K (22.1 / 20.3 without drafting).
   Where a GPU shares 96 GB or more setup suggests Maya-M (3-bit: 14-15 tok/s on the Spark, 22.7 drafting; Maya-XS's KL
   against it 0.10-0.12).
 - **MiMo-V2.6-Flash-MOPD** (Xiaomi, September 2026; V2.5's architecture trained further) and **MiMo-V2.5**
