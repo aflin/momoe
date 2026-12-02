@@ -73,6 +73,13 @@ call (whole and streamed) and answered after the tool's result; Lightning and Ge
   3.10 / 3.52 / 3.19 / 2.64 tok/s, the lowest available memory 107 / 59 / 43 / 27 / 21 / 12 GB: the best in the middle
   (more experts on the GPU leaves less page cache for the CPU's). MoMoE reads the experts it lacks from the SSD past the
   page cache (`--direct-io`): 9.3 tok/s, 11.7 drafting. The table's earlier 2.3 / 2.5 was the older cold check.
+- **Swift 1.5 IQ3_XXS on the Spark** (2026-12-02; llama.cpp 15fcfc735, every layer on the GPU, flash attention, under
+  a watchdog that kills it under 8 GB available: the lowest was 42 GB). `llama-bench` pp4096 / pp16384 / tg128: 1,135 /
+  1,081 / 36.0 tok/s; its server wrote 34.2 / 33.0 on a short and a 9,830-token prompt. MoMoE with setup's config
+  (32K, chunk 1024, every expert in memory, no drafting) through its server: 35.2 tok/s chat, 31.8 agent session,
+  prompts 1,085 / 1,064 (4K / 16K). Fed llama.cpp's greedy tokens, 199 steps: KL 0.0005 / p99 0.0069 / the same top
+  token 99.5% on the code prompt, 0.0036 / 0.0208 / 97.0% on the document
+  ([bench/results/2026-12-02-swift-spark-llamacpp](../bench/results/2026-12-02-swift-spark-llamacpp)).
 - **Ling-3.0-flash Sante IQ3_XXS** (2026-10-26; llama.cpp 7182ef7, its server at 32K context, greedy, the same 300-token
   code prompt as MoMoE's engine, three runs, the first one warming its cache): `--cpu-moe --moe-cache-mib 6144`
   27.1-27.4 tok/s (8192 does not fit), `--n-cpu-moe` 38 / 40 26.0-26.7 / 24.9-25.7 (36 does not fit at 32K;

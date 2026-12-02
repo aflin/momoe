@@ -254,6 +254,7 @@ the PC's Flash-Next wrote 65.5-76.7 here against 57.9 above).
 | GLM-5.3-Flash UD-IQ3_XXS | 19.7* (13.3 without) | 10.85 (5 on CPU; `--no-host 1 --repack 0 -lm mmap`) |
 | GLM-5.3-Flash UD-IQ4_XS | 11.7* (9.3 without) | 3.52 (20 on CPU, the same settings; larger than the memory) |
 | Flint / Gemma 4 / Lightning UD-Q4_K_XL | 73.2 / 59.3 / 66.9 | 76.0 / 57.5 / 69.6 |
+| Swift 1.5 IQ3_XXS | 35.2 (prompts 1,085 / 1,064) | 36.0 (every layer on the GPU; prompts 1,135 / 1,081) |
 | **Jetson** (8 GB shared) | | |
 | LFM2.5-24B-A2B UD-IQ3_XXS | 6.9 | 4.8 (16 layers' experts on the GPU, the most that fit) |
 | LFM2.5-8B-A1B UD-Q4_K_XL / UD-IQ3_XXS | 16.6 / 20.3 | 17.2 / 20.5 |
@@ -282,8 +283,8 @@ In short:
   cache: Flash-Next 3x, Ornith-35B 2x, Ornith-122B 4x, Ling-3.0-flash 1.2x. MoMoE is also ahead with GLM on the Spark (13.3 against
   10.85 without drafting, 19.7 with it), LFM2.5-24B on the
   Jetson, and the three larger models on the Mac mini.
-- **Where every expert fits in memory, the two are level.** That's Flint, Gemma 4 and Lightning on the Spark and the
-  Macs, LFM2.5 on the Jetson, the M1 Ultra and the M4 Air, LFM2.5-8B on the PC, and Qwen3.6 on the M1 Ultra without
+- **Where every expert fits in memory, the two are level.** That's Flint, Gemma 4, Lightning and Swift on the Spark,
+  Flint, Gemma 4 and Lightning on the Macs, LFM2.5 on the Jetson, the M1 Ultra and the M4 Air, LFM2.5-8B on the PC, and Qwen3.6 on the M1 Ultra without
   drafting.
 - **Where the model is larger than the RAM too, the two are level.** MiMo on the PC (97 GB against 63 GB of RAM):
   both wait for the SSD (MoMoE 5.4-5.9, llama.cpp 5.1-6.4).

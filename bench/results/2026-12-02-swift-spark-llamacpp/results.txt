@@ -1,0 +1,17 @@
+10:34:21 build llama-bench
+10:35:37 llama-server ready: 44 GB available
+10:36:04 references done; lowest MemAvailable 42 GB
+10:38:45 llama-bench done; lowest MemAvailable 44 GB
+| model                          |       size |     params | backend    | ngl |  fa |            test |                  t/s |
+| ------------------------------ | ---------: | ---------: | ---------- | --: | --: | --------------: | -------------------: |
+| qwen4exp A3B IQ3_XXS - 3.0625 bpw |  70.74 GiB |   176.94 B | CUDA       | 999 |   1 |          pp4096 |       1135.10 ± 1.06 |
+| qwen4exp A3B IQ3_XXS - 3.0625 bpw |  70.74 GiB |   176.94 B | CUDA       | 999 |   1 |         pp16384 |       1081.15 ± 2.37 |
+| qwen4exp A3B IQ3_XXS - 3.0625 bpw |  70.74 GiB |   176.94 B | CUDA       | 999 |   1 |           tg128 |         36.04 ± 0.22 |
+
+build: 15fcfc73 (1104)
+10:39:01 momoe KL code: KL against the reference over 199 steps: mean 0.0005, median 0.0000, p99 0.0069, max 0.0122; top-1 agreement 99.5%
+10:39:01 momoe code: second half of the answer: 29.3 tok/s (34.1 ms per token, 0.0 ms of it in the callback) prompt 76 tokens in 0.59 s (128.3 tok/s): 0 expert misses, 0 MiB read in 0.00 s 
+10:39:29 momoe KL long: KL against the reference over 199 steps: mean 0.0036, median 0.0016, p99 0.0208, max 0.0453; top-1 agreement 97.0%
+10:39:29 momoe long: second half of the answer: 27.8 tok/s (36.0 ms per token, 0.0 ms of it in the callback) prompt 9830 tokens in 12.60 s (779.9 tok/s): 0 expert misses, 0 MiB read in 0.00 s 
+10:42:31 momoe server bench:  short chat : 35.2 (33.6-35.5) | 4K prompt, fresh : 1084.8 (1079.2-1111.8) | 16K prompt, fresh : 1064.1 (1041.1-1069.8) | agent session, follow-up turns : see below 31.8 (30.5-35.2) | 
+10:42:31 ALL-DONE
