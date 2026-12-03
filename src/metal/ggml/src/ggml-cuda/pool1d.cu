@@ -49,6 +49,27 @@ static __global__ void pool1d_nchw_kernel(
     o_ptr[cur_ow] = res;
 }
 
+// Momoe: a pool over the whole row (one output a row, kernel = stride = the row, no padding: flint's max |x| per expert
+// and token) as one block a row reducing in parallel, not one thread walking the row: the same values (a maximum or a
+// sum in the block's order; MAX is exact in any order)
+static __global__ void pool1d_row_kernel(const int iw, const float * src, float * dst, const enum ggml_op_pool op) {
+    const float * i_ptr = src + (int64_t) blockIdx.x * iw;
+    float res = op == GGML_OP_POOL_MAX ? -FLT_MAX : 0.0f;
+    for (int i = threadIdx.x; i < iw; i += blockDim.x) {
+        const float cur = __ldg(i_ptr + i);
+        res = op == GGML_OP_POOL_MAX ? max(res, cur) : res + cur;
+    }
+    __shared__ float part[32];
+    res = op == GGML_OP_POOL_MAX ? warp_reduce_max<32>(res) : warp_reduce_sum<32>(res);
+    if ((threadIdx.x & 31) == 0) part[threadIdx.x >> 5] = res;
+    __syncthreads();
+    if (threadIdx.x < 32) {
+        res = threadIdx.x < (blockDim.x >> 5) ? part[threadIdx.x] : (op == GGML_OP_POOL_MAX ? -FLT_MAX : 0.0f);
+        res = op == GGML_OP_POOL_MAX ? warp_reduce_max<32>(res) : warp_reduce_sum<32>(res);
+        if (threadIdx.x == 0) dst[blockIdx.x] = op == GGML_OP_POOL_AVG ? res / iw : res;
+    }
+}
+
 static void pool1d_nchw_kernel_f32_f32_cuda(
         const int iw, const int ow,
         const int kw, const int sw, const int pw,
@@ -80,6 +101,10 @@ void ggml_cuda_op_pool1d(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
     const int64_t nr = ggml_nrows(src0);
 
     const int parallel_elements = (int)(nr * OW);
+    if (OW == 1 && k0 == IW && s0 == IW && p0 == 0 && op == GGML_OP_POOL_MAX) {   // Momoe: a row's max, in parallel
+        pool1d_row_kernel<<<(int) nr, 256, 0, stream>>>((int) IW, src0_d, dst_d, op);
+        return;
+    }
 
     pool1d_nchw_kernel_f32_f32_cuda(IW, OW, k0, s0, p0, parallel_elements, src0_d, dst_d, op, stream);
 }

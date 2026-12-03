@@ -26,7 +26,9 @@ extern "C" {
 
 enum momoe_mailbox_kind {
     MOMOE_MAILBOX_SEND = 1, // src[0] (F32, n_f32) and src[1] (I32, n_i32) into the mailbox, then *flag := *epoch
-    MOMOE_MAILBOX_WAIT = 2, // spin until *flag == *epoch, then n_f32 32-bit words from the mailbox into dst (F32 or I32)
+    MOMOE_MAILBOX_WAIT = 2, // spin until *flag == *epoch, then n_f32 32-bit words from the mailbox into dst (F32 or I32);
+                            // with n_i32 > 0: dst is n_i32 slots, each copied where the int at dev_i32[slot] is set and
+                            // zeroed where it is not (F32, a slot a multiple of 4 words)
 };
 
 struct momoe_mailbox_op {
@@ -38,6 +40,16 @@ struct momoe_mailbox_op {
     volatile uint32_t * dev_flag;
     const volatile uint32_t * dev_epoch;
     volatile uint32_t * dev_timeout;   // WAIT: set to 1 when it gave up (the CPU never answered: ~20 s)
+};
+
+// Momoe: flint's down-projection factor in one op (another GGML_OP_CUSTOM with the same stub, CUDA only): for each row
+// of src[0] (F32, contiguous), 2^clamp(ceil(log2(max|x| * inv_limit)), 0, max_exp) into dst (F32, one value a row),
+// with the same float operations as ggml's abs, pool_1d max, scale, log, scale, ceil, clamp, scale, exp in a row
+#define MOMOE_ROWSCALE_MAGIC 0x4d4d5253u // "MMRS"
+struct momoe_rowscale_op {
+    uint32_t magic;                    // MOMOE_ROWSCALE_MAGIC
+    float    inv_limit;                // 1/1024 for flint
+    float    max_exp;                  // 127
 };
 
 GGML_API void momoe_mailbox_cpu_stub(struct ggml_tensor * dst, int ith, int nth, void * userdata);

@@ -2,6 +2,7 @@
 #include "quantize.cuh"
 #include "unary.cuh"
 #include "vecdotq.cuh"
+#include "ggml-momoe-mailbox.h"   // Momoe: MOMOE_MMID_REPEATS
 
 #include <cstdint>
 #include <type_traits>
@@ -665,6 +666,20 @@ static __global__ void mul_mat_vec_q(
     channel_y  = ncols_dst == 1 && ids ? fastmodulo(channel_dst, nchannels_y) : channel_dst;
     sample_dst = blockIdx.z;
 
+    // Momoe: a missing expert's slot of zeros (the CPU computes it): its output is 0 without reading the slot
+    if (ncols_dst == 1 && ids && !shared_expert && (int32_t) channel_x == fusion.skip_channel) {
+        if (threadIdx.y == 0) {
+            float * d = dst + sample_dst*stride_sample_dst + channel_dst*stride_channel_dst + row0;
+#pragma unroll
+            for (int i = 0; i < rows_per_cuda_block; ++i) {
+                if (threadIdx.x == i && (rows_per_cuda_block == 1 || uint32_t(row0 + i) < stride_col_dst)) {
+                    d[i] = 0.0f;
+                }
+            }
+        }
+        return;
+    }
+
     const uint32_t sample_x    = fastdiv(sample_dst, sample_ratio);
     const uint32_t sample_y    = sample_dst;
 
@@ -1163,8 +1178,13 @@ static void mul_mat_vec_q_switch_ncols_dst(
         const bool is_nvidia_turing_plus  = GGML_CUDA_CC_IS_NVIDIA(cc) && cc >= GGML_CUDA_CC_TURING;
         const bool is_nvidia_pascal_older = GGML_CUDA_CC_IS_NVIDIA(cc) && cc < GGML_CUDA_CC_VOLTA;
 
+        // Momoe: those types keep it where a row is at most two blocks a warp's loop takes (flint's expert down
+        // projection, IQ3_XXS of 512 values: one row a 128-thread block left most of its threads idle).
+        // MOMOE_MMVQ_IQ3_SMALLK=0 / 1: never / always (a test)
+        static const int iq3_smallk = getenv("MOMOE_MMVQ_IQ3_SMALLK") ? atoi(getenv("MOMOE_MMVQ_IQ3_SMALLK")) : -1;
+        const bool iq_short_row = iq3_smallk == 1 || (iq3_smallk != 0 && blocks_per_row_x <= blocks_per_iter_1warp);
         if (is_nvidia_turing_plus) {
-            if (ncols_dst == 1 &&
+            if (ncols_dst == 1 && !iq_short_row &&
                     std::find(iq_slow_turing.begin(), iq_slow_turing.end(), type) != iq_slow_turing.end()) {
                 use = false;
             }
@@ -1536,6 +1556,17 @@ void ggml_cuda_mul_mat_vec_q(
         }
         fusion_local.glu_op = fusion->glu_op;
         fusion_local.glu_limit = fusion->glu_limit;
+    }
+
+    // Momoe: the slot of zeros of a MOMOE_MMID_REPEATS matmul (the pool's last; momoe-cuda --hybrid / --helper-tier)
+    // is skipped, not multiplied (its output is zeros either way; not with a bias, which it would add).
+    // MOMOE_NO_ZERO_SKIP=1 multiplies it as before (a test)
+    static const bool no_zero_skip = getenv("MOMOE_NO_ZERO_SKIP") != nullptr;
+    const ggml_tensor * mmid = dst->op == GGML_OP_MUL_MAT_ID ? dst :                // (fused: dst is the GLU, its
+        dst->op == GGML_OP_GLU && dst->src[0] && dst->src[0]->op == GGML_OP_MUL_MAT_ID ? dst->src[0] : nullptr;   // gate the matmul)
+    if (ids && !no_zero_skip && mmid && ggml_get_op_params_i32(mmid, 0) == (int32_t) MOMOE_MMID_REPEATS &&
+            !fusion_local.x_bias && !fusion_local.gate_bias) {
+        fusion_local.skip_channel = (int32_t) (src0->ne[2] - 1);
     }
 
     // If src0 is a temporary compute buffer, clear any potential padding.
