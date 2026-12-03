@@ -1,0 +1,27 @@
+{
+ "exe": "/usr/local/src/momoe/build-cuda/momoe-cuda",
+ "args": [
+  "-m",
+  "/usr/local/src/momoe/models/ornith122-UD-IQ3_XXS/Ornith-1.5-122B-UD-IQ3_XXS.gguf",
+  "--ctx",
+  "131072",
+  "--chunk",
+  "1024",
+  "--mtp",
+  "3"
+ ],
+ "cwd": "/usr/local/src/momoe",
+ "tokenizer": "/usr/local/src/momoe/packs/ornith122-ud-iq3_xxs/tokenizer",
+ "model_name": "ornith-1.5-122b-a10b-ud-iq3_xxs",
+ "log": "/usr/local/src/momoe/bench-tools/runs/engine-aider-ornith122.log",
+ "port": 8080,
+ "setup_tag": "ornith122-UD-IQ3_XXS",
+ "fit_max_tokens": true,
+ "gpu": 0,
+ "sampling": {
+  "temperature": 0.6,
+  "top_p": 0.95,
+  "top_k": 20,
+  "presence_penalty": 0.0
+ }
+}

@@ -14,6 +14,7 @@ MODELS = [
     ("fn-iq3_xxs", "Qwen3.8-Flash-Next", "IQ3_XXS (ISTA GSQ-RCO)", "PC, 2 cards"),
     ("swift-iq3_xxs", "Swift 1.5", "IQ3_XXS (GSQ-RCO)", "PC, 2 cards"),
     ("ornith15-iq4_xs", "Ornith-1.5-35B-A3B", "IQ4_XS (bartowski)", "DGX Spark"),
+    ("ornith122", "Ornith-1.5-122B-A10B", "UD-IQ3_XXS (Unsloth)", "DGX Spark"),
     ("kat-coder-iq4_xs", "KAT-Coder-V2.5-Dev", "IQ4_XS (bartowski)", "DGX Spark"),
     ("qwen36-iq4_xs", "Qwen3.6-35B-A3B", "IQ4_XS (bartowski)", "DGX Spark"),
     ("strata-inkling-2-mini-ud-iq4_xs", "Inkling-2-Mini", "UD-IQ4_XS (Unsloth)", "DGX Spark"),

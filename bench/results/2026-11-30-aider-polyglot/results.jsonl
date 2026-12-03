@@ -598,3 +598,53 @@
 {"model": "hy4-maya-m", "ex": "rust/luhn-from", "out": [true], "tok": 5882, "s": 325.13248801231384, "mal": 0, "to": 0, "part": "s35", "ptok": 2298}
 {"model": "hy4-maya-m", "ex": "rust/variable-length-quantity", "out": [false, true], "tok": 6945, "s": 374.73137497901917, "mal": 0, "to": 0, "part": "s35", "ptok": 7526}
 {"model": "hy4-maya-m", "ex": "rust/forth", "out": [false, false], "tok": 27275, "s": 1487.3193607330322, "mal": 0, "to": 2, "part": "s35", "ptok": 7986}
+{"model": "ornith122", "ex": "go/robot-simulator", "out": [false, false], "tok": 115247, "s": 4275.0235683918, "mal": 1, "to": 0, "part": "s15", "ptok": 18188}
+{"model": "ornith122", "ex": "go/hexadecimal", "out": [false, false], "tok": 17093, "s": 536.6718006134033, "mal": 0, "to": 0, "part": "s15", "ptok": 4942}
+{"model": "ornith122", "ex": "go/alphametics", "out": [true], "tok": 10442, "s": 337.60257720947266, "mal": 0, "to": 0, "part": "s15", "ptok": 2544}
+{"model": "ornith122", "ex": "java/affine-cipher", "out": [false, true], "tok": 5433, "s": 172.1035521030426, "mal": 0, "to": 0, "part": "s15", "ptok": 12441}
+{"model": "ornith122", "ex": "java/go-counting", "out": [false, true], "tok": 11769, "s": 380.60256242752075, "mal": 0, "to": 0, "part": "s15", "ptok": 7861}
+{"model": "ornith122", "ex": "java/satellite", "out": [false, false], "tok": 7331, "s": 234.14144945144653, "mal": 0, "to": 0, "part": "s15", "ptok": 5563}
+{"model": "ornith122", "ex": "cpp/all-your-base", "out": [false, false], "tok": 133245, "s": 4427.20725440979, "mal": 0, "to": 0, "part": "s15", "ptok": 35795}
+{"model": "ornith122", "ex": "cpp/knapsack", "out": [true], "tok": 27098, "s": 888.6298887729645, "mal": 0, "to": 0, "part": "s15", "ptok": 13305}
+{"model": "ornith122", "ex": "javascript/rest-api", "out": [false, true], "tok": 17621, "s": 577.9193689823151, "mal": 0, "to": 0, "part": "s15", "ptok": 7975}
+{"model": "ornith122", "ex": "javascript/affine-cipher", "out": [true], "tok": 3939, "s": 125.31129193305969, "mal": 0, "to": 0, "part": "s15", "ptok": 2996}
+{"model": "ornith122", "ex": "javascript/meetup", "out": [true], "tok": 4037, "s": 129.67735481262207, "mal": 0, "to": 0, "part": "s15", "ptok": 2953}
+{"model": "ornith122", "ex": "python/affine-cipher", "out": [true], "tok": 1854, "s": 59.20979428291321, "mal": 0, "to": 0, "part": "s15", "ptok": 3197}
+{"model": "ornith122", "ex": "python/pov", "out": [false, true], "tok": 16905, "s": 546.3086507320404, "mal": 0, "to": 0, "part": "s15", "ptok": 7550}
+{"model": "ornith122", "ex": "rust/accumulate", "out": [false, true], "tok": 10052, "s": 337.72176575660706, "mal": 0, "to": 0, "part": "s15", "ptok": 5198}
+{"model": "ornith122", "ex": "rust/parallel-letter-frequency", "out": [false, false], "tok": 6433, "s": 203.08000683784485, "mal": 0, "to": 0, "part": "s15", "ptok": 6184}
+{"model": "ornith122", "ex": "go/bowling", "out": [true], "tok": 11171, "s": 403.15052342414856, "mal": 1, "to": 0, "part": "s35", "ptok": 6977}
+{"model": "ornith122", "ex": "go/sublist", "out": [true], "tok": 2051, "s": 66.30057334899902, "mal": 0, "to": 0, "part": "s35", "ptok": 2697}
+{"model": "ornith122", "ex": "go/variable-length-quantity", "out": [true], "tok": 12580, "s": 404.5236418247223, "mal": 0, "to": 0, "part": "s35", "ptok": 2572}
+{"model": "ornith122", "ex": "go/matrix", "out": [true], "tok": 4171, "s": 173.73172879219055, "mal": 0, "to": 0, "part": "s35", "ptok": 2507}
+{"model": "ornith122", "ex": "go/dominoes", "out": [true], "tok": 8171, "s": 261.2164969444275, "mal": 0, "to": 0, "part": "s35", "ptok": 2624}
+{"model": "ornith122", "ex": "go/poker", "out": [false, false], "tok": 16384, "s": 529.4765894412994, "mal": 0, "to": 0, "part": "s35", "ptok": 7635}
+{"model": "ornith122", "ex": "java/variable-length-quantity", "out": [false, true], "tok": 16674, "s": 538.9444496631622, "mal": 0, "to": 0, "part": "s35", "ptok": 14618}
+{"model": "ornith122", "ex": "java/connect", "out": [false, false], "tok": 11026, "s": 5149.746490955353, "mal": 0, "to": 0, "part": "s35", "ptok": 2407}
+{"model": "ornith122", "ex": "java/transpose", "out": [true], "tok": 3605, "s": 111.25415968894958, "mal": 0, "to": 0, "part": "s35", "ptok": 2325}
+{"model": "ornith122", "ex": "java/queen-attack", "out": [false, false], "tok": 99851, "s": 3732.41015958786, "mal": 0, "to": 0, "part": "s35", "ptok": 15161}
+{"model": "ornith122", "ex": "java/bottle-song", "out": [false, true], "tok": 5574, "s": 203.93788266181946, "mal": 0, "to": 0, "part": "s35", "ptok": 8736}
+{"model": "ornith122", "ex": "java/poker", "out": [true], "tok": 10427, "s": 329.2205579280853, "mal": 0, "to": 0, "part": "s35", "ptok": 2179}
+{"model": "ornith122", "ex": "java/mazy-mice", "out": [false, false], "tok": 113912, "s": 4436.527611017227, "mal": 0, "to": 0, "part": "s35", "ptok": 12716}
+{"model": "ornith122", "ex": "cpp/perfect-numbers", "out": [false, true], "tok": 14233, "s": 475.6925389766693, "mal": 0, "to": 0, "part": "s35", "ptok": 15495}
+{"model": "ornith122", "ex": "cpp/spiral-matrix", "out": [false, true], "tok": 38602, "s": 2830.8906829357147, "mal": 0, "to": 0, "part": "s35", "ptok": 478117}
+{"model": "ornith122", "ex": "cpp/circular-buffer", "out": [false, true], "tok": 120034, "s": 4351.875834941864, "mal": 1, "to": 0, "part": "s35", "ptok": 42981}
+{"model": "ornith122", "ex": "cpp/dnd-character", "out": [false, false], "tok": 5685, "s": 184.21668696403503, "mal": 0, "to": 0, "part": "s35", "ptok": 7781}
+{"model": "ornith122", "ex": "javascript/phone-number", "out": [false, true], "tok": 10683, "s": 342.1110689640045, "mal": 0, "to": 0, "part": "s35", "ptok": 9387}
+{"model": "ornith122", "ex": "javascript/food-chain", "out": [false, true], "tok": 8476, "s": 272.22096943855286, "mal": 0, "to": 0, "part": "s35", "ptok": 7283}
+{"model": "ornith122", "ex": "javascript/word-search", "out": [false, true], "tok": 22071, "s": 706.4357047080994, "mal": 0, "to": 0, "part": "s35", "ptok": 10335}
+{"model": "ornith122", "ex": "javascript/grep", "out": [true], "tok": 4127, "s": 125.05850863456726, "mal": 0, "to": 0, "part": "s35", "ptok": 3184}
+{"model": "ornith122", "ex": "javascript/rational-numbers", "out": [false, false], "tok": 7796, "s": 256.5768280029297, "mal": 0, "to": 0, "part": "s35", "ptok": 8224}
+{"model": "ornith122", "ex": "javascript/book-store", "out": [true], "tok": 4904, "s": 155.67212557792664, "mal": 0, "to": 0, "part": "s35", "ptok": 2838}
+{"model": "ornith122", "ex": "javascript/transpose", "out": [true], "tok": 7242, "s": 229.6270318031311, "mal": 0, "to": 0, "part": "s35", "ptok": 2351}
+{"model": "ornith122", "ex": "javascript/space-age", "out": [false, true], "tok": 2115, "s": 79.9971935749054, "mal": 0, "to": 0, "part": "s35", "ptok": 7531}
+{"model": "ornith122", "ex": "python/paasio", "out": [false, false], "tok": 54496, "s": 1868.3284194469452, "mal": 0, "to": 0, "part": "s35", "ptok": 19952}
+{"model": "ornith122", "ex": "python/two-bucket", "out": [true], "tok": 7748, "s": 258.34284567832947, "mal": 0, "to": 0, "part": "s35", "ptok": 2875}
+{"model": "ornith122", "ex": "python/scale-generator", "out": [true], "tok": 7687, "s": 242.68452048301697, "mal": 0, "to": 0, "part": "s35", "ptok": 3065}
+{"model": "ornith122", "ex": "python/connect", "out": [true], "tok": 8482, "s": 274.45505023002625, "mal": 0, "to": 0, "part": "s35", "ptok": 2386}
+{"model": "ornith122", "ex": "python/go-counting", "out": [false, true], "tok": 4864, "s": 159.31727528572083, "mal": 0, "to": 0, "part": "s35", "ptok": 7436}
+{"model": "ornith122", "ex": "rust/robot-name", "out": [false, true], "tok": 8250, "s": 261.8626697063446, "mal": 0, "to": 0, "part": "s35", "ptok": 6169}
+{"model": "ornith122", "ex": "rust/bowling", "out": [false, false], "tok": 15789, "s": 531.157393693924, "mal": 0, "to": 0, "part": "s35", "ptok": 8614}
+{"model": "ornith122", "ex": "rust/luhn-from", "out": [true], "tok": 7110, "s": 236.3802626132965, "mal": 0, "to": 0, "part": "s35", "ptok": 2347}
+{"model": "ornith122", "ex": "rust/variable-length-quantity", "out": [true], "tok": 6065, "s": 185.12574362754822, "mal": 0, "to": 0, "part": "s35", "ptok": 2642}
+{"model": "ornith122", "ex": "rust/forth", "out": [false, true], "tok": 26863, "s": 855.800722360611, "mal": 0, "to": 0, "part": "s35", "ptok": 8526}

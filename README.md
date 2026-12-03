@@ -99,11 +99,11 @@ The machines:
 ### How well they code
 
 Aider's polyglot benchmark (50 Exercism exercises in six languages, two tries, the tests decide), on the files people
-install, through MoMoE's server: Qwen3.8-Flash-Next IQ3_XXS 82%, Hy4-flash Maya-XS IQ2_XXS 78%, Swift 1.5 IQ3_XXS
-78% (both on about a quarter of Flash-Next's tokens), Hy4-flash Maya-M IQ3_XXS 76%, Ornith-1.5-35B IQ4_XS 64%,
-Qwen3.6-35B-A3B IQ4_XS 60%, Gemma 4 26B-A4B UD-Q4_K_XL 48% (thinking on), KAT-Coder-V2.5-Dev IQ4_XS 46%,
-Flint-40B-A2.5B UD-Q4_K_XL 44%, Inkling-2-Mini UD-IQ4_XS 42%, GigaChat4-37B-A4B Q4_K_M 22%, Nemotron 3.5 Lightning
-UD-Q4_K_XL 18%. Tokens used, every language and exercise, how it was run:
+install, through MoMoE's server: Qwen3.8-Flash-Next IQ3_XXS 82%, Hy4-flash Maya-XS IQ2_XXS 78%, Swift 1.5 IQ3_XXS 78%
+(both on about a quarter of Flash-Next's tokens), Hy4-flash Maya-M IQ3_XXS 76%, Ornith-1.5-122B UD-IQ3_XXS 74%,
+Ornith-1.5-35B IQ4_XS 64%, Qwen3.6-35B-A3B IQ4_XS 60%, Gemma 4 26B-A4B UD-Q4_K_XL 48% (thinking on), KAT-Coder-V2.5-Dev
+IQ4_XS 46%, Flint-40B-A2.5B UD-Q4_K_XL 44%, Inkling-2-Mini UD-IQ4_XS 42%, GigaChat4-37B-A4B Q4_K_M 22%, Nemotron 3.5
+Lightning UD-Q4_K_XL 18%. Tokens used, every language and exercise, how it was run:
 [docs/CODING_BENCHMARK.md](docs/CODING_BENCHMARK.md).
 
 ### Which model runs where
