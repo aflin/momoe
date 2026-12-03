@@ -38,6 +38,31 @@ std::vector<std::pair<std::string, std::string>> nv_default_env(int major, int m
             {"STRATA_QSA_ROWS", "1"},            // -0.5, -1.2
             {"STRATA_B6_MMVQ_ROWS", "1"},        // A4000 0, 3060 -1.7
         };
+    } else if (mj == 8 && mn == 9) {
+        // RTX 40 / Ada (sm_89): upstream Strata's sm_89 table (a2ca43e53), its exact switches only.  Left out: the CPU share
+        // up to 6,144-token chunks (PREFILL_CPU_SHARE_MAX; the 4K-prompt gain, 1153 -> 1740 tok/s on an RTX 4070 Ti with
+        // Flash-Next IQ3_XXS, but it changes the output: quant_quality's prompt set, mean KL 0.016 against the share off,
+        // 19 of 20 top tokens the same - kept opt-in until measured against a Q8_0), PF_FUSED_KQ (K-quant packs only, not
+        // measured here; upstream's register marks it rollback) and the three this engine does not have (Q80_ROWS1,
+        // PREFILL_CPU_SHARE_NT, ADAPT_FETCH).  Checked on that card: quant_quality's 20 prompts and its 4,995 decode
+        // positions give the table-off output bit for bit (KL 0, perplexity 4.146 both).  STRATA_SM89_PERF=0 and
+        // STRATA_DEFAULTS=026 leave it out
+        if (off("STRATA_SM89_PERF") || defaults026) return t;
+        t = {
+            {"STRATA_ADAPT_LAG", "2"},
+            {"STRATA_ATTN_DAILY", "1"},
+            {"STRATA_GR_UP75", "1"},
+            {"STRATA_GU_SWIGLU", "1"},
+            {"STRATA_QSA_ROWS", "1"},
+            {"STRATA_B6_MMVQ_ROWS", "1"},
+            {"STRATA_HC_UPMIX", "1"},
+            {"STRATA_EXP_MODE", "8"},
+            {"STRATA_SIDE_MIXER", "2"},
+            {"STRATA_DEQUANT_SIDE", "1"},
+            {"STRATA_LFUSE", "1"},
+            {"STRATA_PLE_COMPACT", "1"},
+            {"STRATA_PLE_COPY_STREAM", "1"},
+        };
     } else if (mj == 6 && mn == 0) {
         if (off("STRATA_SM60_PERF")) return t;
         t = {
@@ -92,14 +117,16 @@ std::vector<std::string> apply_nv_defaults(int major, int minor) {
         set.push_back(kv.first);
     }
     if (!set.empty()) {
-        const bool sm86 = mj == 8;
+        const bool sm89 = mj == 8 && mn == 9;
+        const bool sm86 = mj == 8 && !sm89;
         const bool sm121 = mj == 12 && mn == 1;
         // sm_86 / sm_60: bit-exact switches.  sm_121: the fused prompt path and the FP4-activation NVFP4 prompt round differently from the
         // paths they replace (24 of 24 greedy answers were identical on the Spark; no KL run), so the line does not say "exact".
         std::fprintf(stderr, "momoe: %s: %zu %sspeed switches on by default (%s=0 turns them off%s; a switch you set is kept): ",
-                     sm86 ? "sm_86 (Ampere)" : sm121 ? "sm_121 (GB10)" : "sm_60 (Pascal)", set.size(), sm121 ? "" : "exact ",
-                     sm86 ? "STRATA_SM86_PERF" : sm121 ? "STRATA_SM121_PERF" : "STRATA_SM60_PERF",
-                     sm121 ? ", as does STRATA_DEFAULTS=026" : "");
+                     sm89 ? "sm_89 (Ada)" : sm86 ? "sm_86 (Ampere)" : sm121 ? "sm_121 (GB10)" : "sm_60 (Pascal)", set.size(),
+                     sm121 ? "" : "exact ",
+                     sm89 ? "STRATA_SM89_PERF" : sm86 ? "STRATA_SM86_PERF" : sm121 ? "STRATA_SM121_PERF" : "STRATA_SM60_PERF",
+                     sm121 || sm89 ? ", as does STRATA_DEFAULTS=026" : "");
         for (size_t i = 0; i < set.size(); ++i) std::fprintf(stderr, "%s%s", i ? " " : "", set[i].c_str() + 7);
         std::fprintf(stderr, "\n");
     }

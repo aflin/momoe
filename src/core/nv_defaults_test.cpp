@@ -56,7 +56,14 @@ int main() {
     // the other cards: sm_120 (RTX 50) and sm_100 get nothing from this file; the sm_86 / sm_60 tables are unchanged by the flag
     CHECK(nv_default_env(12, 0, false).empty());
     CHECK(nv_default_env(10, 0, false).empty());
-    CHECK(nv_default_env(8, 9, false).empty());
+    {                                              // sm_89: upstream's table, its exact switches; out under 026 and STRATA_SM89_PERF=0
+        const auto a = nv_default_env(8, 9, false);
+        CHECK(a.size() == 13 && !find(a, "STRATA_PREFILL_CPU_SHARE_MAX") && !find(a, "STRATA_PF_FUSED_KQ") && find(a, "STRATA_GR_UP75"));
+        CHECK(nv_default_env(8, 9, true).empty());
+        put("STRATA_SM89_PERF", "0");
+        CHECK(nv_default_env(8, 9, false).empty());
+        unset("STRATA_SM89_PERF");
+    }
     CHECK(nv_default_env(7, 5, false).empty());
     {
         const auto a = nv_default_env(8, 6, false), b = nv_default_env(8, 6, true);
