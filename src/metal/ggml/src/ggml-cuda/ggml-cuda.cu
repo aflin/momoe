@@ -2537,8 +2537,8 @@ static void ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * 
 
 static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct ggml_tensor * dst) {
     switch (dst->op) {
-        case GGML_OP_CUSTOM:                                 // Momoe: the mailbox ops, the only custom ops CUDA runs
-            return ggml_cuda_momoe_mailbox(ctx, dst);
+        case GGML_OP_CUSTOM:                                 // Momoe: the mailbox ops and flint's row factor, the only
+            return ggml_cuda_momoe_mailbox(ctx, dst) || ggml_cuda_momoe_rowscale(ctx, dst);   // custom ops CUDA runs
         case GGML_OP_ARGMAX:
             ggml_cuda_argmax(ctx, dst);
             break;
@@ -6000,8 +6000,8 @@ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const g
     }
 
     switch (op->op) {
-        case GGML_OP_CUSTOM:                                 // Momoe: the mailbox ops
-            return ggml_cuda_momoe_mailbox_supported(op);
+        case GGML_OP_CUSTOM:                                 // Momoe: the mailbox ops, flint's row factor
+            return ggml_cuda_momoe_mailbox_supported(op) || ggml_cuda_momoe_rowscale_supported(op);
         case GGML_OP_UNARY:
             switch (ggml_get_unary_op(op)) {
                 case GGML_UNARY_OP_ABS:

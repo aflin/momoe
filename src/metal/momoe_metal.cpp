@@ -122,6 +122,7 @@ struct Layer {
     ggml_tensor *slot_map = nullptr;                         // [1, n_expert] i32: expert -> slot, for this layer's
                                                              // chosen experts (looked up on the GPU: a real dependency)
     int grp = 0;                                             // the pool group of this layer's experts (their formats)
+    int sbuf = 0;                                            // momoe-cuda stage-ahead: its staging buffer (0 stage, 1 stage2)
     int dev = 0;                                             // momoe-cuda --layer-split: the card it runs on
     int exp_fd[3] = {-1, -1, -1};                            // the file (shard) each expert tensor is in (a split
     const char * exp_map[3] = {};                            // model may put a layer's up and down in two); momoe-cuda: mapped
@@ -327,6 +328,8 @@ struct Group {
     int n_all = 0;                                           // the experts of its layers
     ggml_tensor *t[3] = {nullptr, nullptr, nullptr};          // gate / up / down: [ne0, ne1, n_slots]
     ggml_tensor *stage[3] = {nullptr, nullptr, nullptr};      // [ne0, ne1, n_expert]: one layer's experts, a big batch
+    ggml_tensor *stage2[3] = {nullptr, nullptr, nullptr};     // momoe-cuda: the second staging buffer (stage-ahead): the
+                                                             // MoE layers of a card take the two in turn (Layer::sbuf)
     size_t stage_pad[3] = {0, 0, 0};                         // after each expert's part there: zeros (see stage_pads)
     std::vector<int> owner;                                  // slot -> layer * n_expert + expert, -1
     std::vector<uint64_t> used;                              // slot -> last use (a clock)
@@ -338,7 +341,8 @@ struct Group {
 
 struct Pool {
     std::vector<Group> g;
-    int stage_zeroed[8] = {-1, -1, -1, -1, -1, -1, -1, -1};  // a card's staging buffer: the group whose pads are zeros
+    int stage_zeroed[16] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};   // a card's staging
+                                                             // buffers (card * 2 + buffer): the group whose pads are zeros
     int n_slots = 0;                                         // all groups
     size_t all_bytes = 0, pool_bytes = 0;                    // every expert; the pool's slots
     ggml_backend_buffer_t buf = nullptr;                     // the slots' memory (rebuilt by fit_pool)
@@ -551,6 +555,8 @@ struct Readers {
 // experts could crowd a small pool (a group keeps at least 16 tokens' worth of slots)
 static const int STAGE_MIN_TOKENS = 32;
 static bool staged(int n_used, int n_slots, int T) { return T >= STAGE_MIN_TOKENS || 3 * n_used * T > n_slots; }
+static const int STAGE_AHEAD_MIN = 1024;                     // stage-ahead from this many tokens a batch (every expert)
+static ggml_tensor ** stage_of(Group & G, const Layer & L) { return L.sbuf && G.stage2[2] ? G.stage2 : G.stage; }
 
 // momoe-cuda --hybrid: the routed experts the GPU's pool does not hold are computed on the CPU, straight from the
 // mapped model file, while the GPU computes the ones it holds (llama.cpp's and Strata's split): a missing expert costs
@@ -592,9 +598,23 @@ struct CpuExperts {
     uint64_t experts = 0;
     double t_launch = 0, prof_read = 0, prof[5] = {0, 0, 0, 0, 0};   // (prof_read: the pre-read of the missed experts)          // MOMOE_CPU_PROF: wake, up, to down's format, down, the
     std::atomic<int> started{0};                             // last thread's finish (thread 0's view)
+    // the workers spin this long after a job before they sleep on the condition variable: a decode token posts a layer
+    // every ~0.2 ms, and waking 16 sleeping threads through it took ~45 us a layer (flint UD-IQ3_XXS, RTX 4070 Ti +
+    // Ryzen 9 5950X: 0.63 ms a token).  MOMOE_CPU_SPIN_US=N (0: sleep at once, as before)
+    std::atomic<uint64_t> ajob{0};                           // job, read without the lock
+    std::atomic<int> sleepers{0};
+    double spin_s = 2e-3;                                    // (300 us: Gemma 4's layers, ~0.4 ms apart, slept; 2 ms +2.6%)
+    // the pre-read below, once per expert where the model's files fit in RAM with room to spare (what was read stays in
+    // the page cache; touching it again each layer cost flint UD-IQ3_XXS ~0.5 ms a token); always where they do not.
+    // MOMOE_PREREAD_ALWAYS=1: every time, as before
+    bool read_once = false;
+    std::vector<uint8_t> read_marks;                         // [layer][expert]: read once
+    uint8_t * marks = nullptr;                               // this layer's (cpu_parts)
+    std::vector<int> pre;                                    // the job's misses to pre-read
 
     void start(int n) {
         n_threads = n;
+        if (const char * v = getenv("MOMOE_CPU_SPIN_US")) spin_s = atof(v) * 1e-6;
         for (int i = 0; i < n; ++i) th.emplace_back([this, i] { work(i); });
     }
     void stop() {
@@ -615,9 +635,24 @@ struct CpuExperts {
     void work(int tid) {
         uint64_t seen = 0;
         for (;;) {
+            if (spin_s > 0 && ajob.load(std::memory_order_acquire) == seen) {
+                const double t0 = now_s();
+                for (int i = 1; ajob.load(std::memory_order_acquire) == seen; ++i) {
+#if defined(__x86_64__) || defined(_M_X64)
+                    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+                    __asm__ __volatile__("yield");
+#endif
+                    if ((i & 255) == 0 && now_s() - t0 > spin_s) break;
+                }
+            }
             {
                 std::unique_lock<std::mutex> lk(mu);
-                cv.wait(lk, [&] { return quit || job != seen; });
+                if (!quit && job == seen) {
+                    sleepers.fetch_add(1);
+                    cv.wait(lk, [&] { return quit || job != seen; });
+                    sleepers.fetch_sub(1);
+                }
                 if (quit) return;
                 seen = job;
             }
@@ -643,7 +678,7 @@ struct CpuExperts {
             const size_t bytes[3] = {gate_bytes, up_bytes, down_bytes};
             size_t per = 0;
             for (int q = 0; q < 3; ++q) per += part[q] ? (bytes[q] + CH - 1) / CH : 0;
-            const int nt = (int) (miss.size() * per);
+            const int nt = (int) (pre.size() * per);
             for (int u; (u = next.fetch_add(1)) < nt;) {
                 int k = (int) (u % per);
                 int q = 0;
@@ -653,7 +688,7 @@ struct CpuExperts {
                     if (k < n) break;
                     k -= n;
                 }
-                const char * b = part[q] + (size_t) miss[u / per].x * bytes[q] + (size_t) k * CH;
+                const char * b = part[q] + (size_t) miss[pre[u / per]].x * bytes[q] + (size_t) k * CH;
                 const size_t len = std::min(CH, bytes[q] - (size_t) k * CH);
                 volatile char sink = 0;
                 for (size_t i = 0; i < len; i += 4096) sink += b[i];
@@ -737,9 +772,15 @@ struct CpuExperts {
         bar_n.store(0);
         started.store(0);
         t_launch = now_s();
+        pre.clear();
+        for (int i = 0; i < (int) miss.size(); ++i)
+            if (!marks || !marks[miss[i].x]) {
+                pre.push_back(i);
+                if (marks) marks[miss[i].x] = 1;
+            }
         left.store(n_threads);
-        { std::lock_guard<std::mutex> lk(mu); ++job; }
-        cv.notify_all();
+        { std::lock_guard<std::mutex> lk(mu); ++job; ajob.store(job, std::memory_order_release); }
+        if (sleepers.load() > 0) cv.notify_all();            // (a worker counts itself before it checks job, under the lock)
     }
     void wait() {
         while (left.load(std::memory_order_acquire) > 0) { }
@@ -770,6 +811,10 @@ static void cpu_parts(const Model & m, const Layer & L, CpuExperts & C) {
     C.oai = m.mm3;
     C.limit = m.ling || m.glm5 || m.giga || m.hy4 ? m.clamp_exp[&L - m.layers.data()] : 0.0f;   // (glm5-next: as glm_swiglu)
     C.up_row0 = 0;
+    if (C.read_once) {
+        if (C.read_marks.empty()) C.read_marks.assign((size_t) m.n_layer * m.n_expert, 0);
+        C.marks = C.read_marks.data() + (size_t) (&L - m.layers.data()) * m.n_expert;
+    } else C.marks = nullptr;
     if (m.gemma4) {                                          // gate | up in one tensor: GEGLU
         C.n_ff /= 2;
         C.gate = C.up;
@@ -803,6 +848,8 @@ struct MbLayer {
     volatile uint32_t * sent = nullptr, * done = nullptr;    // host addresses
     float * x = nullptr, * out = nullptr;                    // [T][latent], [T][k][latent]
     int32_t * ids = nullptr;                                 // [T][k]
+    int32_t * mask = nullptr;                                // [T][k]: the slots of out the CPU wrote (the wait copies
+                                                             // those and zeroes the rest)
     momoe_mailbox_op send{}, wait{};                         // the ops' userdata (device addresses)
 };
 struct Mailbox {
@@ -872,6 +919,11 @@ struct Engine {
     uint64_t mb_fills = 0, mb_graphs = 0;
 #endif
     uint64_t hyb_hits = 0, hyb_miss = 0, hyb_copy = 0;
+    int pf_il = -1;                                          // stage-ahead: the layer being read ahead (-1: none)
+    std::unique_ptr<std::atomic<int>> pf_left;               // its parts still being read
+    bool pf_d2d = false;                                     // some copied from the pool (cudaStreamPerThread)
+    std::vector<uint8_t> pf_mark;                            // [n_expert]: the experts it reads
+    uint64_t pf_layers = 0;
     double t_cpu_wait = 0;
     bool load_mtp = false;                                   // --mtp K: draft K tokens with the MTP layer
     bool preloaded = false;                                  // every expert in its own slot (preload)
@@ -2695,6 +2747,33 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
                 at += GGML_PAD(G.stage[w]->nb[2] * m.n_expert, 4096);
             }
         }
+#if defined(MOMOE_CUDA)
+        // stage-ahead (prompt batches of STAGE_AHEAD_MIN+ tokens): a second buffer, filled with the next MoE layer's
+        // experts while this one computes - such a batch chooses nearly every expert of a layer, so all of them are
+        // copied without waiting for its router.  The pool is sized after this, from what VRAM is left (it gives up
+        // one layer's experts: flint UD-IQ3_XXS 0.25 GiB).  MOMOE_NO_STAGE_AHEAD=1: one buffer, filled at each pause
+        if (!kHostMem && !getenv("MOMOE_NO_STAGE_AHEAD")) {
+            ggml_backend_buffer_t sb2 = ggml_backend_alloc_buffer(card(e, d), stage_bytes + 4096 * 3);
+            if (!sb2) die("cannot allocate the second staging copy");
+            if (nc > 1) card_buf(sb2, d);
+            e.bufs.push_back(sb2);
+            for (auto & G : P.g) {
+                if (G.dev != d) continue;
+                char * at = (char *) ggml_backend_buffer_get_base(sb2);
+                for (int w = p0; w < 3; ++w) {
+                    G.stage2[w] = ggml_new_tensor_3d(cg, G.type[w], G.ne[w][0], G.ne[w][1], m.n_expert);
+                    G.stage2[w]->nb[2] = G.stage[w]->nb[2];
+                    if (ggml_backend_tensor_alloc(sb2, G.stage2[w], at) != GGML_STATUS_SUCCESS) die("cannot place the staging copy");
+                    at += GGML_PAD(G.stage2[w]->nb[2] * m.n_expert, 4096);
+                }
+            }
+        }
+#endif
+    }
+    {                                                        // the MoE layers of each card take the buffers in turn
+        std::vector<int> n_moe(nc, 0);
+        for (auto & L : m.layers)
+            if (L.n_exp > 0 && P.g[L.grp].stage2[2]) L.sbuf = n_moe[P.g[L.grp].dev]++ & 1;
     }
     P.lfu = !(getenv("MOMOE_POLICY") && !strcmp(getenv("MOMOE_POLICY"), "lru"));   // lfu by default (measured faster)
 
@@ -2841,6 +2920,13 @@ static bool debug_on() { static int on = getenv("MOMOE_DEBUG") ? 1 : 0; return o
 #if defined(MOMOE_CUDA)
 // does a graph of a few tokens take the mailboxes (Nemotron: always; qwen35moe: on the CPU's experts, see forward)?
 static bool mb_on(const Engine & e) { return e.mailbox && (e.m.nemo || e.hyb_active); }
+// the CPU-expert mailboxes' wait copies only the slots the CPU wrote (B.mask); MOMOE_MB_FULL_COPY=1: every slot, the host
+// zeroing the others first, as before
+// (a slot's width a multiple of 4 floats: the wait's 16-byte loads)
+static int mb_slots(int n_f32, int k, int T) {
+    static const bool full = getenv("MOMOE_MB_FULL_COPY") != nullptr;
+    return full || k * T <= 0 || n_f32 % (k * T) || (n_f32 / (k * T)) % 4 ? 0 : k * T;
+}
 #endif
 
 static int take_slot(Pool & P, Group & G, uint64_t floor, bool spare_predictions = true) {
@@ -2904,15 +2990,71 @@ static void fill_hslot(Engine & e, int key, int hs, std::vector<Readers::Job> & 
 // expert's last row reads on into its pad, which must hold no NaN (Lightning's down rows, 1856 values: the bytes of
 // another group's experts there, read as Q8_0 scales, made NaN). The groups share the staging buffer, so a group's pads
 // are zeroed again when it follows another one there.
-static void stage_pads(Engine & e, Group & G, int gi) {
+static void stage_pads(Engine & e, Group & G, int gi, int buf = 0) {
     Pool & P = e.pool;
-    if (P.stage_zeroed[G.dev] == gi) return;
+    ggml_tensor ** S = buf ? G.stage2 : G.stage;
+    if (P.stage_zeroed[G.dev * 2 + buf] == gi) return;
     for (int w = e.m.part0(); w < 3; ++w)
         if (G.stage_pad[w])
-            cudaMemset2DAsync((char *) G.stage[w]->data + (G.stage[w]->nb[2] - G.stage_pad[w]), G.stage[w]->nb[2], 0,
-                              G.stage_pad[w], G.stage[w]->ne[2], cudaStreamPerThread);
+            cudaMemset2DAsync((char *) S[w]->data + (S[w]->nb[2] - G.stage_pad[w]), S[w]->nb[2], 0,
+                              G.stage_pad[w], S[w]->ne[2], cudaStreamPerThread);
     cudaStreamSynchronize(cudaStreamPerThread);
-    P.stage_zeroed[G.dev] = gi;
+    P.stage_zeroed[G.dev * 2 + buf] = gi;
+}
+
+// stage-ahead: the read-ahead of a layer's experts into its staging buffer (stage_ahead) waited for
+static void stage_wait_ahead(Engine & e) {
+    if (e.pf_il < 0) return;
+    const double t0 = now_s();
+    while (e.pf_left->load(std::memory_order_acquire)) { }
+    if (e.pf_d2d) cudaStreamSynchronize(cudaStreamPerThread);
+    e.pool.read_s += now_s() - t0;
+    e.pf_il = -1;
+}
+
+// a big batch's next MoE layer: the experts its router, run on this layer's state, predicts ([n_used, T] ids: the
+// graph's prediction) into its staging buffer (from the pool inside the card, else from the file), while the card
+// computes this one from the other buffer; its pause reads only the ones the prediction missed.  (Every expert of
+// the layer: flint UD-IQ3_XXS's 2,048-token batches choose about half of them, and reading the rest doubled the reads)
+static void stage_ahead(Engine & e, int il, const int32_t * pred, int T) {
+    Model & m = e.m;
+    Pool & P = e.pool;
+    Layer & L = m.layers[il];
+    Group & G = P.g[L.grp];
+    ggml_tensor ** S = stage_of(G, L);
+    stage_pads(e, G, L.grp, L.sbuf);
+    if (!e.pf_left) e.pf_left = std::make_unique<std::atomic<int>>(0);
+    std::vector<Readers::Job> jobs;
+    int n = 0;
+    bool d2d = false;
+    e.pf_mark.assign(m.n_expert, 0);
+    for (size_t i = 0; i < (size_t) m.n_used * T; ++i) {
+        const int x = pred[i];
+        if (x < 0 || x >= L.n_exp || e.pf_mark[x]) continue;
+        e.pf_mark[x] = 1;
+        const int have = P.slot_of[il * m.n_expert + x];
+        if (have >= 0 && G.left[have].load(std::memory_order_acquire) == 0) {
+            for (int w = m.part0(); w < 3; ++w)
+                cudaMemcpyAsync((char *) S[w]->data + (size_t) x * S[w]->nb[2],
+                                (const char *) G.t[w]->data + (size_t) have * G.t[w]->nb[2], L.exp_bytes[w],
+                                cudaMemcpyDeviceToDevice, cudaStreamPerThread);
+            ++P.stage_from_pool;
+            d2d = true;
+            continue;
+        }
+        ++P.stage_read;
+        for (int w = m.part0(); w < 3; ++w) {
+            const size_t off = L.exp_off[w] + (size_t) x * L.exp_bytes[w], t_off = (size_t) x * S[w]->nb[2];
+            jobs.push_back({L.exp_fd[w], nullptr, L.exp_bytes[w], off, e.pf_left.get(), L.exp_map[w] + off, S[w], t_off});
+            P.bytes_read += L.exp_bytes[w];
+            ++n;
+        }
+    }
+    e.pf_left->store(n, std::memory_order_relaxed);
+    e.readers.submit(jobs, false);
+    e.pf_il = il;
+    e.pf_d2d = d2d;
+    ++e.pf_layers;
 }
 #endif
 
@@ -2927,7 +3069,16 @@ static void make_resident(Engine & e, int il, const int32_t * ids, int n_tok) {
         // momoe-cuda: a big batch reads its layer from the staging copy, filled from the mapped file (host to device,
         // every chosen expert): nothing goes into the pool (that copy would be a second one, for nothing)
 #if defined(MOMOE_CUDA)
-        stage_pads(e, G, L.grp);
+        const bool ahead = e.pf_il == il;                    // stage-ahead read this layer's predicted experts
+        stage_wait_ahead(e);                                 // (one for another layer: done before anything else)
+        std::vector<uint8_t> got;
+        if (ahead) got = e.pf_mark;
+        ggml_tensor ** S = stage_of(G, L);
+        if (!ahead) stage_pads(e, G, L.grp, L.sbuf);
+#else
+        const bool ahead = false;
+        const std::vector<uint8_t> got;
+        ggml_tensor ** S = G.stage;
 #endif
         std::vector<uint8_t> seen(m.n_expert, 0);
         std::atomic<int> left{0};
@@ -2944,11 +3095,12 @@ static void make_resident(Engine & e, int il, const int32_t * ids, int n_tok) {
             ++P.freq[il * m.n_expert + x];                   // once a chunk: a long prompt's experts would otherwise
                                                              // outrank the reply's for hundreds of tokens (measured:
                                                              // 19% hits writing after 20K tokens of prompt, 55% without)
+            if (ahead && got[x]) continue;                   // (read ahead: there)
 #if defined(MOMOE_CUDA)
             const int have = P.slot_of[il * m.n_expert + x];
             if (from_pool && have >= 0 && G.left[have].load(std::memory_order_acquire) == 0) {
                 for (int w = m.part0(); w < 3; ++w)
-                    cudaMemcpyAsync((char *) G.stage[w]->data + (size_t) x * G.stage[w]->nb[2],
+                    cudaMemcpyAsync((char *) S[w]->data + (size_t) x * S[w]->nb[2],
                                     (const char *) G.t[w]->data + (size_t) have * G.t[w]->nb[2], L.exp_bytes[w],
                                     cudaMemcpyDeviceToDevice, cudaStreamPerThread);
                 ++P.stage_from_pool;
@@ -2958,8 +3110,8 @@ static void make_resident(Engine & e, int il, const int32_t * ids, int n_tok) {
 #endif
             ++P.stage_read;
             for (int w = m.part0(); w < 3; ++w) {
-                const size_t off = L.exp_off[w] + (size_t) x * L.exp_bytes[w], t_off = (size_t) x * G.stage[w]->nb[2];
-                jobs.push_back({L.exp_fd[w], nullptr, L.exp_bytes[w], off, &left, L.exp_map[w] + off, G.stage[w], t_off});
+                const size_t off = L.exp_off[w] + (size_t) x * L.exp_bytes[w], t_off = (size_t) x * S[w]->nb[2];
+                jobs.push_back({L.exp_fd[w], nullptr, L.exp_bytes[w], off, &left, L.exp_map[w] + off, S[w], t_off});
                 P.bytes_read += L.exp_bytes[w];
                 ++n;
             }
@@ -2993,7 +3145,7 @@ static void make_resident(Engine & e, int il, const int32_t * ids, int n_tok) {
             if (slot < 0) break;
             for (int w = m.part0(); w < 3; ++w)
                 cudaMemcpyAsync((char *) G.t[w]->data + (size_t) slot * G.t[w]->nb[2],
-                                (const char *) G.stage[w]->data + (size_t) x * G.stage[w]->nb[2], L.exp_bytes[w],
+                                (const char *) S[w]->data + (size_t) x * S[w]->nb[2], L.exp_bytes[w],
                                 cudaMemcpyDeviceToDevice, cudaStreamPerThread);
             G.owner[slot] = key;
             P.slot_of[key] = slot;
@@ -3440,7 +3592,11 @@ static void mb_layer(Engine & e, int il, int T) {
         C.miss[miss_of[x]].uses.push_back({i / k, i % k});
     }
     const int n_in = exp_width(m);
-    memset(B.out, 0, sizeof(float) * (size_t) T * k * n_in);
+    if (B.wait.n_i32 > 0) {                                  // the slots the CPU writes, marked; the wait zeroes the rest
+        for (int i = 0; i < k * T; ++i) B.mask[i] = 0;
+        for (const auto & M : C.miss)
+            for (const auto & u : M.uses) B.mask[u.first * k + u.second] = 1;
+    } else memset(B.out, 0, sizeof(float) * (size_t) T * k * n_in);
     static const bool skip = getenv("MOMOE_TEST_SKIP_CPU") != nullptr;   // a timing test only: the output is wrong
     if (C.miss.empty() || skip) return;
     C.k = k;
@@ -3510,7 +3666,7 @@ static void mb_init(Engine & e) {
     const size_t n_in = exp_width(m);       // the experts' input: Nemotron's latent, else the hidden state
     const size_t x_b = sizeof(float) * n_in * HYB_MAX_T, ids_b = sizeof(int32_t) * (size_t) m.n_used * HYB_MAX_T;
     const size_t out_b = sizeof(float) * n_in * m.n_used * HYB_MAX_T;
-    const size_t per = 256 + (x_b + ids_b + out_b + 255) / 256 * 256;
+    const size_t per = 256 + (x_b + ids_b + out_b + ids_b + 255) / 256 * 256;   // (the mask as big as ids)
     auto moe = [&](const Layer & L) { return m.nemo ? L.kind == 'e' : L.cpu_dn != nullptr; };   // (qwen35moe: every layer)
     size_t total = 256;
     for (auto & L : m.layers) total += moe(L) ? per : 0;
@@ -3536,10 +3692,11 @@ static void mb_init(Engine & e) {
         B.x = (float *) (base + 256);
         B.ids = (int32_t *) (base + 256 + x_b);
         B.out = (float *) (base + 256 + x_b + ids_b);
+        B.mask = (int32_t *) (base + 256 + x_b + ids_b + out_b);
         at += per;
         B.send = {MOMOE_MAILBOX_MAGIC, MOMOE_MAILBOX_SEND, 0, 0, dev(B.x), dev(B.ids), (volatile uint32_t *) dev((const void *) B.sent),
                   (const volatile uint32_t *) dev((const void *) M.epoch), (volatile uint32_t *) dev((const void *) M.timeout)};
-        B.wait = {MOMOE_MAILBOX_MAGIC, MOMOE_MAILBOX_WAIT, 0, 0, dev(B.out), nullptr, (volatile uint32_t *) dev((const void *) B.done),
+        B.wait = {MOMOE_MAILBOX_MAGIC, MOMOE_MAILBOX_WAIT, 0, 0, dev(B.out), dev(B.mask), (volatile uint32_t *) dev((const void *) B.done),
                   (const volatile uint32_t *) dev((const void *) M.epoch), (volatile uint32_t *) dev((const void *) M.timeout)};
         M.moe.push_back(il);
         // every expert starts outside the pool: the zero slot
@@ -3775,6 +3932,17 @@ static bool eval_cb(ggml_tensor * t, bool ask, void * user) {
     t_last = now_s();
     // the predictions after this layer's own choice: read in the background while the GPU goes on (the CUDA readers
     // copy on their own streams)
+#if defined(MOMOE_CUDA)
+    {                                                        // stage-ahead: a big batch's next MoE layer, as predicted
+        Model & m = e.m;
+        const int nx = m.nemo ? m.layers[il].next_moe : il + 1;
+        if (!kHostMem && n > own && T >= STAGE_AHEAD_MIN && nx >= 0 && nx < m.n_layer && m.layers[nx].n_exp > 0) {
+            Group & G = e.pool.g[m.layers[il].grp], & N = e.pool.g[m.layers[nx].grp];
+            if (N.dev == G.dev && N.stage2[2] && staged(m.n_used, N.n_slots, T))
+                stage_ahead(e, nx, e.ids_host.data() + own, T);
+        }
+    }
+#endif
     if (!kHostMem && n > own) {
         const int nx = e.m.nemo ? e.m.layers[il].next_moe : il + 1;
         if (nx >= 0 && nx < e.m.n_layer) prefetch(e, nx, e.ids_host.data() + own, T);
@@ -4315,7 +4483,7 @@ static ggml_tensor * moe_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, i
         slots = ggml_get_rows(c, L.slot_map, ggml_reshape_1d(c, ids, (int64_t) m.n_used * T));
         slots = ggml_reshape_2d(c, slots, m.n_used, T);                                 // [n_used, T]
     }
-    ggml_tensor ** as = big ? G.stage : G.t;
+    ggml_tensor ** as = big ? stage_of(G, L) : G.t;
     ggml_tensor * layer_t[3];
     if (big && e.preloaded) {                                // no pauses fill the staging copy: the layer's experts are
         const int64_t s0 = L.slots_host()[0];                // in a row in the pool (preload), a view of them
@@ -4325,6 +4493,24 @@ static ggml_tensor * moe_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, i
         as = layer_t;
     }
     if (big) slots = ids;
+    // the shared expert, gated by a sigmoid (below): built here, after the mailbox's send, the card computes it while
+    // the CPU computes the missing experts, not after their wait (as glm_moe_layer, gemma_block).  MOMOE_DENSE_AFTER=1:
+    // after the wait, as before
+    auto shared = [&]() {
+        ggml_tensor * t = ggml_swiglu_split(c, ggml_mul_mat(c, L.gate_sh, x), ggml_mul_mat(c, L.up_sh, x));
+        t = ggml_mul_mat(c, L.down_sh, t);
+        t = ggml_mul(c, t, ggml_sigmoid(c, ggml_mul_mat(c, L.gate_inp_sh, x)));
+        ggml_format_name(t, "ffn_shexp_gated-%d", il);
+        return t;
+    };
+    ggml_tensor * sh = nullptr;
+#if defined(MOMOE_CUDA)
+    static const bool dense_after = getenv("MOMOE_DENSE_AFTER") != nullptr;
+    if (send && !dense_after) {
+        sh = shared();
+        ggml_build_forward_expand(gf, sh);
+    }
+#endif
     ggml_tensor * up = may_repeat(e, big, ggml_mul_mat_id(c, as[1], x3, slots));                            // [n_ff, n_used, T]
     ggml_tensor * gt = may_repeat(e, big, ggml_mul_mat_id(c, as[0], x3, slots));
     ggml_tensor * h = ggml_swiglu_split(c, gt, up);
@@ -4335,6 +4521,7 @@ static ggml_tensor * moe_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, i
     if (send) {                                              // the CPU's experts, waited for after the GPU's own
         MbLayer & B = e.mb.layer[il];
         B.wait.n_f32 = m.n_embd * m.n_used * T;
+        B.wait.n_i32 = mb_slots(B.wait.n_f32, m.n_used, T);
         ggml_tensor * args[1] = {send};
         ggml_tensor * cpu = ggml_custom_4d(c, GGML_TYPE_F32, m.n_embd, m.n_used, T, 1, args, 1, momoe_mailbox_cpu_stub, 1,
                                            &B.wait);
@@ -4363,11 +4550,7 @@ static ggml_tensor * moe_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, i
         moe = ggml_add(c, moe, v[i]);
         ggml_build_forward_expand(gf, moe);
     }
-    // the shared expert, gated by a sigmoid
-    ggml_tensor * sh = ggml_swiglu_split(c, ggml_mul_mat(c, L.gate_sh, x), ggml_mul_mat(c, L.up_sh, x));
-    sh = ggml_mul_mat(c, L.down_sh, sh);
-    sh = ggml_mul(c, sh, ggml_sigmoid(c, ggml_mul_mat(c, L.gate_inp_sh, x)));
-    ggml_format_name(sh, "ffn_shexp_gated-%d", il);
+    if (!sh) sh = shared();                                  // the shared expert, gated by a sigmoid
     ggml_format_name(moe, "ffn_moe_out-%d", il);
     return ggml_add(c, moe, sh);
 }
@@ -4501,7 +4684,7 @@ static ggml_tensor * nemo_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * 
     ggml_tensor * slots = ggml_reshape_2d(c, ggml_get_rows(c, L.slot_map, ggml_reshape_1d(c, top, (int64_t) k * T)), k, T);
     Group & G = e.pool.g[L.grp];
     const bool big = staged(k, G.n_slots, T);
-    ggml_tensor * as[3] = {nullptr, big ? G.stage[1] : G.t[1], big ? G.stage[2] : G.t[2]};
+    ggml_tensor * as[3] = {nullptr, big ? stage_of(G, L)[1] : G.t[1], big ? stage_of(G, L)[2] : G.t[2]};
     if (big && e.preloaded) {                                // the layer's experts in a row in the pool: a view
         const int64_t s0 = L.slots_host()[0];
         for (int j = 1; j < 3; ++j)
@@ -4519,6 +4702,7 @@ static ggml_tensor * nemo_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * 
     if (mbx) {                                               // the CPU's experts, waited for after the GPU's own
         MbLayer & B = e.mb.layer[il];
         B.wait.n_f32 = m.latent * k * T;
+        B.wait.n_i32 = mb_slots(B.wait.n_f32, k, T);
         ggml_tensor * args[1] = {send};
         ggml_tensor * cpu = ggml_custom_4d(c, GGML_TYPE_F32, m.latent, k, T, 1, args, 1, momoe_mailbox_cpu_stub, 1, &B.wait);
         ggml_format_name(cpu, "mbwait-%d", il);
@@ -4702,7 +4886,25 @@ static ggml_tensor * mm3_attn_layer(Engine & e, ggml_context * c, ggml_cgraph * 
 // flint: the down projection's input divided per expert and token by a power of two that brings its largest value
 // under 1024 (llama.cpp's build_amax_src1_f16: 32 values of an 8-bit activation block summed in f16 stay finite),
 // the same factor multiplied back on the output (exact).  act: [n_ff, k, T]; *scale: [1, k, T]
-static ggml_tensor * flint_down_scale(ggml_context * c, ggml_tensor * act, ggml_tensor ** scale) {
+static ggml_tensor * flint_down_scale(Engine & e, ggml_context * c, ggml_tensor * act, ggml_tensor ** scale, int il) {
+#if defined(MOMOE_CUDA)
+    // momoe-cuda: the factor in one op (ggml-momoe-mailbox.h's momoe_rowscale_op: the same float operations as the
+    // ones below, which took ~12 launches a layer, a max over the row on one thread among them).  MOMOE_FLINT_OPS=1:
+    // the ops below (a test)
+    static const bool ops = getenv("MOMOE_FLINT_OPS") != nullptr;
+    if (!ops && ggml_is_contiguous(act)) {
+        static momoe_rowscale_op rs = {MOMOE_ROWSCALE_MAGIC, 1.0f / 1024.0f, 127.0f};
+        ggml_tensor * args[1] = {act};
+        ggml_tensor * f = ggml_custom_4d(c, GGML_TYPE_F32, 1, act->ne[1], act->ne[2], act->ne[3], args, 1,
+                                         momoe_mailbox_cpu_stub, 1, &rs);
+        ggml_format_name(f, "flintscale-%d", il);
+        e.force_gpu.push_back({f, il});
+        *scale = f;
+        return ggml_div(c, act, f);
+    }
+#else
+    (void) e; (void) il;
+#endif
     ggml_tensor * amax = ggml_pool_1d(c, ggml_abs(c, act), GGML_OP_POOL_MAX, (int) act->ne[0], (int) act->ne[0], 0);
     ggml_tensor * f = ggml_scale(c, amax, 1.0f / 1024.0f);
     f = ggml_scale(c, ggml_log(c, f), 1.4426950408889634f);                              // log2
@@ -4807,7 +5009,7 @@ static ggml_tensor * lfm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
 #endif
     if (!big) slots = ggml_reshape_2d(c, ggml_get_rows(c, L.slot_map, ggml_reshape_1d(c, ids, (int64_t) k * T)), k, T);
     ggml_tensor * x3 = ggml_reshape_3d(c, x, m.n_embd, 1, T);
-    ggml_tensor ** as = big ? G.stage : G.t;
+    ggml_tensor ** as = big ? stage_of(G, L) : G.t;
     ggml_tensor * layer_t[3];
     if (big && e.preloaded) {                                // the layer's experts in a row in the pool (preload)
         const int64_t s0 = L.slots_host()[0];
@@ -4824,7 +5026,7 @@ static ggml_tensor * lfm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
     // (momoe-metal, a few tokens: its matrix-vector kernels read the activations as f32, nothing to keep finite; the
     // power-of-two factor cancels exactly.  Its batched kernels take them as f16: scaled, as on CUDA, whose
     // matrix-vector kernels sum 8-bit blocks in f16.  M4 Air, UD-IQ3_XXS: 38.4 -> 42.9 tok/s, the same tokens)
-    if (m.flint && !m.mimo && !no_scale && (!kHostMem || T > 8)) act = flint_down_scale(c, act, &dscale);
+    if (m.flint && !m.mimo && !no_scale && (!kHostMem || T > 8)) act = flint_down_scale(e, c, act, &dscale, il);
     ggml_tensor * dn = may_repeat(e, big, ggml_mul_mat_id(c, as[2], act, slots));                             // [n_embd, k, T]
     if (dscale) dn = ggml_mul(c, dn, dscale);                // (before the CPU's part: that one was not scaled)
     if (helper_on(e, L, big))
@@ -4839,6 +5041,7 @@ static ggml_tensor * lfm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
     if (send) {                                              // the CPU's experts, waited for after the GPU's own
         MbLayer & B = e.mb.layer[il];
         B.wait.n_f32 = m.n_embd * k * T;
+        B.wait.n_i32 = mb_slots(B.wait.n_f32, k, T);
         ggml_tensor * args[1] = {send};
         ggml_tensor * cpu = ggml_custom_4d(c, GGML_TYPE_F32, m.n_embd, k, T, 1, args, 1, momoe_mailbox_cpu_stub, 1, &B.wait);
         ggml_format_name(cpu, "mbwait-%d", il);
@@ -4922,7 +5125,7 @@ static ggml_tensor * gemma_router_in(const Model & m, ggml_context * c, const La
 // lfm_moe_layer, which this follows for the pool and the stops.  pred_in: the next block's router input from this
 // block's residual, chosen after it (read ahead while the GPU goes on)
 static ggml_tensor * gemma_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, int il, ggml_tensor * x,
-                                     ggml_tensor * rin, int T, ggml_tensor * pred_in) {
+                                     ggml_tensor * rin, int T, ggml_tensor * pred_in, ggml_tensor * beside = nullptr) {
     Model & m = e.m;
     Layer & L = m.layers[il];
     const int k = m.n_used;
@@ -4976,11 +5179,15 @@ static ggml_tensor * gemma_moe_layer(Engine & e, ggml_context * c, ggml_cgraph *
         e.force_gpu.push_back({send, il});
         e.mb_graph = true;
         e.mb.graph.push_back(il);
+        // the block's dense FFN next, while the CPU computes its experts: built after the wait it left the card
+        // idle for them (Gemma 4 UD-Q4_K_XL, RTX 4070 Ti: 3.8 ms a token in the wait).  MOMOE_DENSE_AFTER=1: after
+        static const bool after = getenv("MOMOE_DENSE_AFTER") != nullptr;
+        if (beside && !after) ggml_build_forward_expand(gf, beside);
     }
 #endif
     ggml_tensor * slots = big ? ids : ggml_reshape_2d(c, ggml_get_rows(c, L.slot_map, ggml_reshape_1d(c, ids, (int64_t) k * T)), k, T);
     ggml_tensor * x3 = ggml_reshape_3d(c, x, m.n_embd, 1, T);
-    ggml_tensor ** as = big ? G.stage : G.t;
+    ggml_tensor ** as = big ? stage_of(G, L) : G.t;
     ggml_tensor * layer_t[3];
     if (big && e.preloaded) {                                // the layer's experts in a row in the pool (preload)
         const int64_t s0 = L.slots_host()[0];
@@ -4998,6 +5205,7 @@ static ggml_tensor * gemma_moe_layer(Engine & e, ggml_context * c, ggml_cgraph *
     if (send) {                                              // the CPU's experts, waited for after the GPU's own
         MbLayer & B = e.mb.layer[il];
         B.wait.n_f32 = m.n_embd * k * T;
+        B.wait.n_i32 = mb_slots(B.wait.n_f32, k, T);
         ggml_tensor * args[1] = {send};
         ggml_tensor * cpu = ggml_custom_4d(c, GGML_TYPE_F32, m.n_embd, k, T, 1, args, 1, momoe_mailbox_cpu_stub, 1, &B.wait);
         ggml_format_name(cpu, "mbwait-%d", il);
@@ -5050,7 +5258,7 @@ static ggml_tensor * gemma_block(Engine & e, ggml_context * c, ggml_cgraph * gf,
         ggml_tensor * mi = norm(c, ao, L.pre_ffw2, m.rms_eps);
         ggml_tensor * pred = e.predict && il + 1 < m.n_layer && m.layers[il + 1].gate_inp
                            ? gemma_router_in(m, c, m.layers[il + 1], ao) : nullptr;
-        ggml_tensor * moe = gemma_moe_layer(e, c, gf, il, mi, gemma_router_in(m, c, L, ao), T, pred);
+        ggml_tensor * moe = gemma_moe_layer(e, c, gf, il, mi, gemma_router_in(m, c, L, ao), T, pred, mlp);
         f = ggml_add(c, mlp, norm(c, moe, L.post_ffw2, m.rms_eps));
     }
     f = norm(c, f, L.post_ffw, m.rms_eps);
@@ -5442,7 +5650,7 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
     } else
 #endif
     slots = ggml_reshape_2d(c, ggml_get_rows(c, L.slot_map, ggml_reshape_1d(c, top, (int64_t) k * T)), k, T);
-    ggml_tensor * as[3] = {big ? G.stage[0] : G.t[0], big ? G.stage[1] : G.t[1], big ? G.stage[2] : G.t[2]};
+    ggml_tensor * as[3] = {big ? stage_of(G, L)[0] : G.t[0], big ? stage_of(G, L)[1] : G.t[1], big ? stage_of(G, L)[2] : G.t[2]};
     if (big && e.preloaded) {                                // the layer's experts in a row in the pool: a view
         const int64_t s0 = L.slots_host()[0];
         for (int j = 0; j < 3; ++j)
@@ -5465,6 +5673,7 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
     if (send) {                                              // the CPU's experts, waited for after the GPU's own
         MbLayer & B = e.mb.layer[il];
         B.wait.n_f32 = ne * k * T;
+        B.wait.n_i32 = mb_slots(B.wait.n_f32, k, T);
         ggml_tensor * args[1] = {send};
         ggml_tensor * cpu = ggml_custom_4d(c, GGML_TYPE_F32, ne, k, T, 1, args, 1, momoe_mailbox_cpu_stub, 1, &B.wait);
         ggml_format_name(cpu, "mbwait-%d", il);
@@ -7171,7 +7380,23 @@ static void hyb_set(Engine & e, int c) {
     e.predict = c == 1 ? false : e.predict_copy;
 }
 
+static int forward_pool(Engine & e, const int32_t * toks, int T, int p0, Out * out);
 static int forward(Engine & e, const int32_t * toks, int T, int p0, Out * out = nullptr) {
+#if defined(MOMOE_CUDA)
+    // stage-ahead needs the next layers' predicted experts: a big batch's graph has them whatever the expert path
+    // turned off for writing (the CPU's experts: no read-ahead there)
+    static const bool no_predict = getenv("MOMOE_NO_PREDICT") != nullptr;
+    if (T >= STAGE_AHEAD_MIN && !e.predict && !e.preloaded && !no_predict && !e.pool.g.empty() && e.pool.g[0].stage2[2]) {
+        e.predict = true;
+        const int r = forward_pool(e, toks, T, p0, out);
+        e.predict = false;
+        return r;
+    }
+#endif
+    return forward_pool(e, toks, T, p0, out);
+}
+
+static int forward_pool(Engine & e, const int32_t * toks, int T, int p0, Out * out) {
     const bool pool = e.hybrid && !e.m.nemo && hybrid_model(e.m) && !e.hyb_forced && !e.preloaded && T <= HYB_MAX_T;
     if (!pool) return forward_once(e, toks, T, p0, out);
     const double t0 = now_s();
@@ -8909,6 +9134,13 @@ int main(int argc, char ** argv) {
         e.helper = false;
     }
     if (e.helper) make_hpool(e);
+    if (e.hybrid && hybrid_model(e.m)) {                     // the pre-read once per expert: the files and 8 GiB fit in RAM
+        size_t files = 0;
+        for (int fd : e.fds) { struct stat st; if (fstat(fd, &st) == 0) files += (size_t) st.st_size; }
+        const long pages = sysconf(_SC_PHYS_PAGES), psz = sysconf(_SC_PAGE_SIZE);
+        const size_t ram = pages > 0 && psz > 0 ? (size_t) pages * (size_t) psz : 0;
+        e.cpu_x.read_once = !getenv("MOMOE_PREREAD_ALWAYS") && ram > 0 && files + ((size_t) 8 << 30) < ram;
+    }
     if (e.hybrid && hybrid_model(e.m))                       // the CPU's experts: the physical cores less the readers'
         e.cpu_x.start(getenv("MOMOE_CPU_THREADS") ? atoi(getenv("MOMOE_CPU_THREADS"))
                                                   : std::max(2, (int) std::thread::hardware_concurrency() / 2));

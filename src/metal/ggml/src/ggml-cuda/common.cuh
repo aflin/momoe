@@ -1605,6 +1605,7 @@ struct ggml_cuda_mm_fusion_args_device {
     const void * shared_gate = nullptr;
     float * shared_dst = nullptr;
     uint32_t shared_stride_col_dst = 0;
+    int32_t skip_channel = -1;   // Momoe: an expert id whose slot is zeros (MOMOE_MMID_REPEATS): its block writes 0, reads nothing
 };
 
 struct ggml_cuda_kernel_launch_params {
