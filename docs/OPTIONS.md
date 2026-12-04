@@ -166,6 +166,7 @@ Each is at the default given here unless set.
 | `reasoning_effort` | `none`, `low`, `medium`, `high` | the thinking level for requests that give none |
 | `reasoning_budget_tokens` | tokens; 0 (default): no limit | the most thinking tokens a reply takes; a request can set its own |
 | `preserve_thinking` | `true` / `false`; default: the chat template's | keep earlier turns' thinking in the prompt |
+| `restore_thinking` | `true` / `false`; default `false` | give an earlier answer the client sent back without its thinking the server's own back (and keep it), so the conversation cache reuses the prompt |
 | `anthropic_thinking` | `"model"` (default) or `"on_request"` | `"on_request"`: Anthropic requests think only when they ask to |
 | `idle_unload_s` | seconds; 0 (default): never | unload the model after this long without requests; the next request loads it again |
 | `min_free_vram_mib` | MiB; 0 (default): no check | load an unloaded model only when this much VRAM is free on the first GPU (else 503) |

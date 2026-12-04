@@ -851,6 +851,16 @@ print(r.choices[0].message.content)
   as a Strata extension), and `"preserve_thinking"` in the shared Chat settings (`POST /settings`) wins over the
   config. The client has to send the earlier thinking back (`reasoning_content`, or Anthropic `thinking` blocks), as
   the web app does. Kept thinking makes every prompt longer. Off by default: the template's own choice.
+- **Give earlier answers their thinking back (opt-in, MoMoE).** Some clients send an earlier answer back without its
+  thinking and ask the template to leave it out (Unsloth Studio: no `reasoning_content`, `preserve_thinking` false).
+  The prompt then differs from what the engine wrote right after that answer's first token, and the conversation cache
+  reads everything from there again: on an M4 Air (Qwen4-35B UD-IQ3_XXS, 85-170 tok/s reading) a follow-up in a 30K
+  news chat took 5 minutes before its first word. `"restore_thinking": true` in the config keeps the thinking of the
+  server's last 256 answers, keyed by their text and tool calls; an answer sent back without its thinking gets it back,
+  and that request is rendered with `preserve_thinking` on, so the prompt is the one the engine wrote. Measured on the
+  M4 Air, requests sent as Studio sends them: a follow-up reused 290 of 291 tokens (17 read), a tool result 211 of 211
+  and the follow-up after it 311 of 311. The model then sees its earlier thinking (the default of Qwen4's template;
+  Qwen3.6's leaves it out), and the prompt is longer by it. Answers this server did not write are rendered as sent.
 - **Keep Windows awake while it works (opt-in, #1727).** `"prevent_sleep": true` in `strata-<model>.json` keeps the PC
   from going to sleep while at least one request is running or waiting (Windows' `SetThreadExecutionState` with
   `ES_SYSTEM_REQUIRED`; the screen may still turn off), and gives the normal sleep rules back when the server is idle
