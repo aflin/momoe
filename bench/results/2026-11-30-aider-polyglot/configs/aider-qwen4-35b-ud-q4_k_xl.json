@@ -1,0 +1,26 @@
+{
+ "exe": "/usr/local/src/momoe/build-cuda/momoe-cuda",
+ "args": [
+  "-m",
+  "/usr/local/src/momoe/models/qwen4-35b-UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf",
+  "--ctx",
+  "131072",
+  "--chunk",
+  "4096"
+ ],
+ "cwd": "/usr/local/src/momoe",
+ "tokenizer": "/usr/local/src/momoe/packs/qwen4-35b-ud-q4_k_xl/tokenizer",
+ "model_name": "qwen4-35b-a3b-ud-q4_k_xl",
+ "log": "/usr/local/src/momoe/bench-tools/runs/engine-qwen4-35b-ud-q4_k_xl.log",
+ "port": 8080,
+ "fit_max_tokens": true,
+ "arch": "qwen4exp",
+ "gpu": 0,
+ "sampling": {
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 20,
+  "min_p": 0.0,
+  "presence_penalty": 0.0
+ }
+}
