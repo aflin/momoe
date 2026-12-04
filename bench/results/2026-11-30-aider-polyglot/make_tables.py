@@ -1,5 +1,6 @@
 """make_tables.py: the tables of docs/CODING_BENCHMARK.md from results.jsonl (one line per model and exercise: Aider's
-.aider.results.json, as collected by collect_results.py).
+.aider.results.json, as collected by collect_results.py) and, for the 75-exercise table, results-25b.jsonl (the 25
+further exercises, collect_results.py RUNS 25b).
 
     python bench/results/2026-11-30-aider-polyglot/make_tables.py
 """
@@ -80,3 +81,24 @@ for ex in sorted({r["ex"] for r in rows}):
         res = "1st" if first(r) else ("2nd" if passed(r) else "fail")
         cells.append(f"{res} ({k(r['tok'])})")
     print(f"| {ex} | " + " | ".join(cells) + " |")
+
+# the 75 exercises: the 50 above and the 25 further ones (subset25b.json), for the models that ran both
+rows25 = [json.loads(line) for line in open(HERE / "results-25b.jsonl")] if (HERE / "results-25b.jsonl").exists() else []
+by25 = {m: [r for r in rows25 if r["model"] == m] for m, *_ in MODELS}
+# where the 25 ran when not where the 50 did
+WHERE25 = {"hy4-maya-xs": "DGX Spark (drafting, --mtp 1)"}
+both = [x for x in MODELS if len(by25[x[0]]) == 25]
+if both:
+    print()
+    print("| Model | Quant | Passed of 75 | First try | The 50 | The 25 further | Tokens written | Per exercise passed "
+          "| Hours: the 50 + the 25 | Ran on |")
+    print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
+    both.sort(key=lambda x: (-sum(map(passed, by[x[0]] + by25[x[0]])), -sum(map(first, by[x[0]] + by25[x[0]]))))
+    for m, name, quant, where in both:
+        a, b = by[m], by25[m]
+        p50, p25 = sum(map(passed, a)), sum(map(passed, b))
+        tok = sum(r["tok"] for r in a + b)
+        h50, h25 = sum(r["s"] for r in a) / 3600, sum(r["s"] for r in b) / 3600
+        ran = where if m not in WHERE25 else f"{where} (the 50), {WHERE25[m]} (the 25)"
+        print(f"| {name} | {quant} | {p50 + p25} / 75 ({100 * (p50 + p25) / 75:.0f}%) | {sum(map(first, a + b))} | "
+              f"{p50} | {p25} | {k(tok)} | {k(tok / max(1, p50 + p25))} | {h50:.1f} + {h25:.1f} | {ran} |")

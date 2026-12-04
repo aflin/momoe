@@ -56,7 +56,7 @@ What it shows:
   thinking "markedly more concise across all effort levels"). On the same exercises Flash-Next passed 12 more; the ones
   Qwen4 missed are mostly the long algorithmic ones Flash-Next solves after much longer thinking. Its card's own
   benchmarks are agent tasks (Terminal Bench, Artificial Analysis's suites), not one edit and one retry. A run at its
-  highest level, `xhigh`, is under way. On 25 more exercises run since (not in these tables yet) it passed 11, Flash-Next 22 and Hy4-flash Maya-XS 23.
+  highest level, `xhigh`, is under way. On 25 further exercises it passed 11, Flash-Next 22 and Hy4-flash Maya-XS 23 ([75 exercises](#75-exercises)).
 - **Inkling thinks little and scores low.** It wrote under 5K tokens an exercise; several of its fails came after
   under 1K.
 - **Flint thinks as much as Flash-Next for half the passes.** It wrote 46.0K tokens an exercise, the most per pass
@@ -154,11 +154,35 @@ tokens); Aider gets no token count for a reply cut off at the limit, so it recor
 
 </details>
 
+## 75 exercises
+
+The 50 above and 25 further ones (`subset25b.json`), for the models that ran both: the two that led the 50, and
+Qwen4-35B-A3B. Swift 1.5 and the others did not run the 25.
+
+| Model | Quant | Passed of 75 | First try | The 50 | The 25 further | Tokens written | Per exercise passed | Hours: the 50 + the 25 | Ran on |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Qwen3.8-Flash-Next | IQ3_XXS (ISTA GSQ-RCO) | 63 / 75 (84%) | 33 | 41 | 22 | 3.74M | 59.4K | 10.1 + 6.1 | PC, 2 cards |
+| Hy4-flash Maya-XS | IQ2_XXS | 62 / 75 (83%) | 32 | 39 | 23 | 1.01M | 16.3K | 14.9 + 5.6 | PC, 2 cards (the 50), DGX Spark (drafting, --mtp 1) (the 25) |
+| Qwen4-35B-A3B | UD-Q4_K_XL (Unsloth) | 40 / 75 (53%) | 12 | 29 | 11 | 852.8K | 21.3K | 3.6 + 1.6 | DGX Spark |
+
+- **Flash-Next and Hy4-flash Maya-XS stay level** over 75: 63 and 62 passes (84% and 83%), 33 and 32 on the first try,
+  Hy4-flash on 27% of Flash-Next's tokens (16.3K an exercise passed against 59.4K). On the 25 further exercises alone
+  they passed 22 and 23.
+- **Qwen4-35B-A3B at its default thinking level (high): 40 passes (53%)**, 12 on the first try, 21.3K tokens an
+  exercise passed. The 25 further exercises were harder for it than the 50 (44% against 58%); for the other two they
+  were not (88% and 92%). A run at `xhigh` is under way.
+- **Hours** are the exercises' own times summed (Aider's, the model's writing and the tests), on the machine named:
+  they compare machines as much as models. Hy4-flash's 25 ran on the DGX Spark with drafting, its 50 on the PC's two
+  cards. Qwen4 took 5.2 hours for all 75 on the Spark, a third of Flash-Next's 16.2 on the PC: it writes fewer tokens.
+- One exercise is 1.3 points here: gaps under about 4 exercises are within the noise.
+
 ## How it was run
 
 - **The exercises.** 50 of the polyglot benchmark's 225 (C++ 6, Go 9, Java 10, JavaScript 11, Python 7, Rust 7, in
   proportion), picked evenly through each language's alphabetical list, not by hand (`subset50.json`). They ran as 15
-  and then the other 35; every exercise is scored on its own, so the two parts add up to the 50.
+  and then the other 35; every exercise is scored on its own, so the two parts add up to the 50. The 25 further
+  exercises (run 2026-12-03 and 04): drawn at random (seed 20261203) from those not in the 50, in the same proportion
+  per language (C++ 3, Go 4, Java 5, JavaScript 6, Python 4, Rust 3; `subset25b.json`), run the same way.
 - **Aider** 0.86.3.dev (commit 5dc9490), its benchmark harness, the `diff` edit format, two tries, one exercise at a
   time.
 - **The models, served by MoMoE's server** from a config like setup's (`configs/`): 128K of context; each model's card
@@ -200,6 +224,7 @@ tokens); Aider gets no token count for a reply cut off at the limit, so it recor
 
 ## Reproducing it
 
-`bench/results/2026-11-30-aider-polyglot/`: `results.jsonl` (one line per model and exercise), `make_tables.py` (the
+`bench/results/2026-11-30-aider-polyglot/`: `results.jsonl` (one line per model and exercise; `results-25b.jsonl` for
+the 25 further exercises), `make_tables.py` (the
 tables above), `collect_results.py` (results.jsonl from Aider's run folders), the configs, and the harness scripts
 (`harness/`: the toolchain install, the test-runner patch, the reference-solution check, the runner).

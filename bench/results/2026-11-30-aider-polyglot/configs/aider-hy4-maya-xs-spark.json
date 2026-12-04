@@ -1,0 +1,29 @@
+{
+    "exe": "/usr/local/src/momoe/build-cuda/momoe-cuda",
+    "args": [
+        "-m",
+        "/usr/local/src/momoe/models/hy4flash-Maya-XS/Hy4-Flash-Maya-XS-IQ2_XXS-00001-of-00002.gguf",
+        "--ctx",
+        "131072",
+        "--mtp-gguf",
+        "/usr/local/src/momoe/models/hy4flash-mtp/Hy4-flash-Q4_K_M_MTP_Q8_0-00001-of-00002.gguf",
+        "--chunk",
+        "4096",
+        "--mtp",
+        "1"
+    ],
+    "cwd": "/usr/local/src/momoe",
+    "tokenizer": "/usr/local/src/momoe/packs/hy4flash-maya-xs/tokenizer",
+    "model_name": "hy4-flash-maya-xs",
+    "log": "/usr/local/src/momoe/bench-tools/runs/engine-aider-hy4-maya-xs.log",
+    "port": 8080,
+    "setup_tag": "hy4flash-Maya-XS",
+    "fit_max_tokens": true,
+    "arch": "hy_v4_flash",
+    "draft": "on",
+    "gpu": 0,
+    "sampling": {
+        "temperature": 0.9,
+        "top_p": 1.0
+    }
+}

@@ -1,0 +1,75 @@
+{"model": "fn-iq3_xxs", "ex": "go/bottle-song", "out": [true], "tok": 19076, "s": 279.0366814136505, "mal": 0, "to": 0, "part": "s25b", "ptok": 2568}
+{"model": "fn-iq3_xxs", "ex": "go/forth", "out": [true], "tok": 40764, "s": 612.5884420871735, "mal": 0, "to": 0, "part": "s25b", "ptok": 2353}
+{"model": "fn-iq3_xxs", "ex": "go/food-chain", "out": [true], "tok": 13016, "s": 188.0920078754425, "mal": 0, "to": 0, "part": "s25b", "ptok": 2808}
+{"model": "fn-iq3_xxs", "ex": "go/pov", "out": [true], "tok": 18820, "s": 287.01690459251404, "mal": 0, "to": 0, "part": "s25b", "ptok": 3214}
+{"model": "fn-iq3_xxs", "ex": "javascript/simple-linked-list", "out": [false, true], "tok": 30586, "s": 465.34075021743774, "mal": 0, "to": 0, "part": "s25b", "ptok": 6710}
+{"model": "fn-iq3_xxs", "ex": "javascript/pig-latin", "out": [true], "tok": 7314, "s": 111.8577241897583, "mal": 0, "to": 0, "part": "s25b", "ptok": 2818}
+{"model": "fn-iq3_xxs", "ex": "javascript/killer-sudoku-helper", "out": [true], "tok": 3914, "s": 61.06275701522827, "mal": 0, "to": 0, "part": "s25b", "ptok": 3481}
+{"model": "fn-iq3_xxs", "ex": "javascript/grade-school", "out": [false, true], "tok": 17788, "s": 271.87006163597107, "mal": 0, "to": 0, "part": "s25b", "ptok": 6009}
+{"model": "fn-iq3_xxs", "ex": "javascript/state-of-tic-tac-toe", "out": [false, true], "tok": 43188, "s": 684.7114806175232, "mal": 0, "to": 0, "part": "s25b", "ptok": 12339}
+{"model": "fn-iq3_xxs", "ex": "javascript/promises", "out": [false, true], "tok": 48180, "s": 734.9552397727966, "mal": 0, "to": 0, "part": "s25b", "ptok": 10356}
+{"model": "fn-iq3_xxs", "ex": "java/change", "out": [false, true], "tok": 12947, "s": 201.97061824798584, "mal": 0, "to": 0, "part": "s25b", "ptok": 10914}
+{"model": "fn-iq3_xxs", "ex": "java/wordy", "out": [false, true], "tok": 23340, "s": 367.6567976474762, "mal": 0, "to": 0, "part": "s25b", "ptok": 24298}
+{"model": "fn-iq3_xxs", "ex": "java/sgf-parsing", "out": [false, false], "tok": 94055, "s": 1452.4509797096252, "mal": 0, "to": 0, "part": "s25b", "ptok": 12661}
+{"model": "fn-iq3_xxs", "ex": "java/dominoes", "out": [false, false], "tok": 67272, "s": 1026.826777935028, "mal": 0, "to": 0, "part": "s25b", "ptok": 7930}
+{"model": "fn-iq3_xxs", "ex": "java/react", "out": [true], "tok": 58793, "s": 885.9099795818329, "mal": 0, "to": 0, "part": "s25b", "ptok": 2508}
+{"model": "fn-iq3_xxs", "ex": "cpp/bank-account", "out": [false, true], "tok": 177946, "s": 2779.7131173610687, "mal": 0, "to": 0, "part": "s25b", "ptok": 25698}
+{"model": "fn-iq3_xxs", "ex": "cpp/complex-numbers", "out": [false, true], "tok": 234171, "s": 3805.2757642269135, "mal": 0, "to": 0, "part": "s25b", "ptok": 100390}
+{"model": "fn-iq3_xxs", "ex": "cpp/crypto-square", "out": [false, true], "tok": 258377, "s": 4090.5602917671204, "mal": 0, "to": 0, "part": "s25b", "ptok": 84468}
+{"model": "fn-iq3_xxs", "ex": "rust/alphametics", "out": [false, false], "tok": 63062, "s": 1009.4501008987427, "mal": 0, "to": 0, "part": "s25b", "ptok": 8835}
+{"model": "fn-iq3_xxs", "ex": "rust/ocr-numbers", "out": [true], "tok": 35241, "s": 541.15221118927, "mal": 0, "to": 0, "part": "s25b", "ptok": 2634}
+{"model": "fn-iq3_xxs", "ex": "rust/word-count", "out": [true], "tok": 24078, "s": 362.87095403671265, "mal": 0, "to": 0, "part": "s25b", "ptok": 2586}
+{"model": "fn-iq3_xxs", "ex": "python/poker", "out": [true], "tok": 6626, "s": 100.1325364112854, "mal": 0, "to": 0, "part": "s25b", "ptok": 2163}
+{"model": "fn-iq3_xxs", "ex": "python/rest-api", "out": [false, true], "tok": 47599, "s": 694.1882190704346, "mal": 0, "to": 0, "part": "s25b", "ptok": 16485}
+{"model": "fn-iq3_xxs", "ex": "python/dominoes", "out": [true], "tok": 17444, "s": 262.0400757789612, "mal": 0, "to": 0, "part": "s25b", "ptok": 2369}
+{"model": "fn-iq3_xxs", "ex": "python/react", "out": [false, true], "tok": 36821, "s": 601.9237446784973, "mal": 0, "to": 0, "part": "s25b", "ptok": 10089}
+{"model": "hy4-maya-xs", "ex": "go/food-chain", "out": [true], "tok": 6061, "s": 363.3019206523895, "mal": 0, "to": 0, "part": "s25b", "ptok": 2687}
+{"model": "hy4-maya-xs", "ex": "go/pov", "out": [true], "tok": 9522, "s": 461.6983075141907, "mal": 0, "to": 0, "part": "s25b", "ptok": 3061}
+{"model": "hy4-maya-xs", "ex": "go/forth", "out": [false, true], "tok": 20691, "s": 1016.41388630867, "mal": 0, "to": 0, "part": "s25b", "ptok": 7390}
+{"model": "hy4-maya-xs", "ex": "go/bottle-song", "out": [false, true], "tok": 4055, "s": 305.24175333976746, "mal": 0, "to": 0, "part": "s25b", "ptok": 7088}
+{"model": "hy4-maya-xs", "ex": "java/wordy", "out": [false, true], "tok": 13920, "s": 752.1836543083191, "mal": 0, "to": 0, "part": "s25b", "ptok": 25019}
+{"model": "hy4-maya-xs", "ex": "java/change", "out": [false, false], "tok": 3847, "s": 230.2177517414093, "mal": 0, "to": 0, "part": "s25b", "ptok": 6088}
+{"model": "hy4-maya-xs", "ex": "java/react", "out": [true], "tok": 13254, "s": 712.6794619560242, "mal": 0, "to": 0, "part": "s25b", "ptok": 2421}
+{"model": "hy4-maya-xs", "ex": "java/sgf-parsing", "out": [false, false], "tok": 28625, "s": 1473.511438369751, "mal": 0, "to": 0, "part": "s25b", "ptok": 12306}
+{"model": "hy4-maya-xs", "ex": "java/dominoes", "out": [false, true], "tok": 18308, "s": 1051.7768332958221, "mal": 0, "to": 0, "part": "s25b", "ptok": 23220}
+{"model": "hy4-maya-xs", "ex": "cpp/complex-numbers", "out": [false, true], "tok": 50322, "s": 3287.3616847991943, "mal": 0, "to": 0, "part": "s25b", "ptok": 47726}
+{"model": "hy4-maya-xs", "ex": "cpp/crypto-square", "out": [true], "tok": 35920, "s": 2017.4085223674774, "mal": 0, "to": 0, "part": "s25b", "ptok": 18015}
+{"model": "hy4-maya-xs", "ex": "cpp/bank-account", "out": [true], "tok": 19010, "s": 1172.1928787231445, "mal": 0, "to": 0, "part": "s25b", "ptok": 14813}
+{"model": "hy4-maya-xs", "ex": "javascript/simple-linked-list", "out": [false, true], "tok": 7118, "s": 397.5173499584198, "mal": 0, "to": 0, "part": "s25b", "ptok": 8436}
+{"model": "hy4-maya-xs", "ex": "javascript/pig-latin", "out": [true], "tok": 7893, "s": 470.78341913223267, "mal": 0, "to": 0, "part": "s25b", "ptok": 2723}
+{"model": "hy4-maya-xs", "ex": "javascript/promises", "out": [false, true], "tok": 10690, "s": 524.0648863315582, "mal": 0, "to": 0, "part": "s25b", "ptok": 8886}
+{"model": "hy4-maya-xs", "ex": "javascript/state-of-tic-tac-toe", "out": [false, true], "tok": 15748, "s": 902.1960425376892, "mal": 0, "to": 0, "part": "s25b", "ptok": 11366}
+{"model": "hy4-maya-xs", "ex": "javascript/killer-sudoku-helper", "out": [false, true], "tok": 12709, "s": 701.7863972187042, "mal": 0, "to": 0, "part": "s25b", "ptok": 11591}
+{"model": "hy4-maya-xs", "ex": "javascript/grade-school", "out": [false, true], "tok": 10516, "s": 542.3006112575531, "mal": 0, "to": 0, "part": "s25b", "ptok": 5695}
+{"model": "hy4-maya-xs", "ex": "python/rest-api", "out": [false, true], "tok": 15094, "s": 799.7190217971802, "mal": 0, "to": 0, "part": "s25b", "ptok": 11732}
+{"model": "hy4-maya-xs", "ex": "python/react", "out": [true], "tok": 10745, "s": 539.2272045612335, "mal": 0, "to": 0, "part": "s25b", "ptok": 2227}
+{"model": "hy4-maya-xs", "ex": "python/dominoes", "out": [true], "tok": 14529, "s": 749.3535885810852, "mal": 0, "to": 0, "part": "s25b", "ptok": 2283}
+{"model": "hy4-maya-xs", "ex": "python/poker", "out": [true], "tok": 5824, "s": 325.9946138858795, "mal": 0, "to": 0, "part": "s25b", "ptok": 2087}
+{"model": "hy4-maya-xs", "ex": "rust/word-count", "out": [true], "tok": 3251, "s": 199.81967735290527, "mal": 0, "to": 0, "part": "s25b", "ptok": 2482}
+{"model": "hy4-maya-xs", "ex": "rust/ocr-numbers", "out": [true], "tok": 9347, "s": 536.5695178508759, "mal": 0, "to": 0, "part": "s25b", "ptok": 2530}
+{"model": "hy4-maya-xs", "ex": "rust/alphametics", "out": [true], "tok": 14821, "s": 750.2181103229523, "mal": 0, "to": 0, "part": "s25b", "ptok": 2244}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "go/food-chain", "out": [false, true], "tok": 10322, "s": 212.78927540779114, "mal": 0, "to": 0, "part": "s25b", "ptok": 10446}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "go/pov", "out": [true], "tok": 4799, "s": 102.3275899887085, "mal": 0, "to": 0, "part": "s25b", "ptok": 3182}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "go/forth", "out": [false, false], "tok": 15837, "s": 319.76468873023987, "mal": 0, "to": 1, "part": "s25b", "ptok": 8319}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "go/bottle-song", "out": [false, true], "tok": 8180, "s": 171.17138123512268, "mal": 0, "to": 0, "part": "s25b", "ptok": 7724}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "java/wordy", "out": [false, true], "tok": 7074, "s": 163.31540846824646, "mal": 0, "to": 0, "part": "s25b", "ptok": 25097}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "java/change", "out": [false, false], "tok": 4521, "s": 105.44518780708313, "mal": 0, "to": 0, "part": "s25b", "ptok": 6691}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "java/react", "out": [false, false], "tok": 9636, "s": 216.7507290840149, "mal": 0, "to": 0, "part": "s25b", "ptok": 7070}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "java/sgf-parsing", "out": [false, false], "tok": 1849, "s": 48.10109305381775, "mal": 0, "to": 0, "part": "s25b", "ptok": 8055}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "java/dominoes", "out": [false, false], "tok": 2998, "s": 60.8776752948761, "mal": 0, "to": 0, "part": "s25b", "ptok": 6643}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "cpp/complex-numbers", "out": [false, true], "tok": 4821, "s": 130.1457257270813, "mal": 0, "to": 0, "part": "s25b", "ptok": 20538}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "cpp/crypto-square", "out": [false, false], "tok": 16430, "s": 367.5702979564667, "mal": 0, "to": 0, "part": "s25b", "ptok": 23101}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "cpp/bank-account", "out": [false, false], "tok": 20958, "s": 462.4729588031769, "mal": 0, "to": 0, "part": "s25b", "ptok": 27048}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "javascript/simple-linked-list", "out": [false, true], "tok": 10669, "s": 230.28501081466675, "mal": 0, "to": 0, "part": "s25b", "ptok": 8894}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "javascript/pig-latin", "out": [false, true], "tok": 9495, "s": 195.54591155052185, "mal": 0, "to": 0, "part": "s25b", "ptok": 7227}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "javascript/promises", "out": [false, true], "tok": 7821, "s": 167.3015215396881, "mal": 0, "to": 0, "part": "s25b", "ptok": 9590}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "javascript/state-of-tic-tac-toe", "out": [false, true], "tok": 14994, "s": 328.8611717224121, "mal": 0, "to": 0, "part": "s25b", "ptok": 11882}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "javascript/killer-sudoku-helper", "out": [false, false], "tok": 17902, "s": 362.4806478023529, "mal": 0, "to": 0, "part": "s25b", "ptok": 9267}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "javascript/grade-school", "out": [false, false], "tok": 5328, "s": 126.17663502693176, "mal": 0, "to": 0, "part": "s25b", "ptok": 6346}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "python/rest-api", "out": [false, false], "tok": 10789, "s": 228.37622094154358, "mal": 0, "to": 0, "part": "s25b", "ptok": 11621}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "python/react", "out": [false, false], "tok": 10216, "s": 220.62645983695984, "mal": 0, "to": 0, "part": "s25b", "ptok": 10658}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "python/dominoes", "out": [true], "tok": 5171, "s": 111.11486315727234, "mal": 0, "to": 0, "part": "s25b", "ptok": 2337}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "python/poker", "out": [false, false], "tok": 5658, "s": 126.8561601638794, "mal": 0, "to": 0, "part": "s25b", "ptok": 20608}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "rust/word-count", "out": [false, true], "tok": 2794, "s": 69.00219917297363, "mal": 0, "to": 0, "part": "s25b", "ptok": 5890}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "rust/ocr-numbers", "out": [false, false], "tok": 35322, "s": 725.8764309883118, "mal": 0, "to": 0, "part": "s25b", "ptok": 8183}
+{"model": "qwen4-35b-ud-q4_k_xl", "ex": "rust/alphametics", "out": [false, false], "tok": 21027, "s": 430.2829794883728, "mal": 0, "to": 0, "part": "s25b", "ptok": 9395}

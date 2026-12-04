@@ -1,0 +1,39 @@
+{
+ "cpp": [
+  "bank-account",
+  "complex-numbers",
+  "crypto-square"
+ ],
+ "go": [
+  "bottle-song",
+  "food-chain",
+  "forth",
+  "pov"
+ ],
+ "java": [
+  "change",
+  "dominoes",
+  "react",
+  "sgf-parsing",
+  "wordy"
+ ],
+ "javascript": [
+  "grade-school",
+  "killer-sudoku-helper",
+  "pig-latin",
+  "promises",
+  "simple-linked-list",
+  "state-of-tic-tac-toe"
+ ],
+ "python": [
+  "dominoes",
+  "poker",
+  "react",
+  "rest-api"
+ ],
+ "rust": [
+  "alphametics",
+  "ocr-numbers",
+  "word-count"
+ ]
+}
