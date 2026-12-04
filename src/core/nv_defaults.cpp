@@ -45,8 +45,12 @@ std::vector<std::pair<std::string, std::string>> nv_default_env(int major, int m
         // 19 of 20 top tokens the same - kept opt-in until measured against a Q8_0), PF_FUSED_KQ (K-quant packs only, not
         // measured here; upstream's register marks it rollback) and the three this engine does not have (Q80_ROWS1,
         // PREFILL_CPU_SHARE_NT, ADAPT_FETCH).  Checked on that card: quant_quality's 20 prompts and its 4,995 decode
-        // positions give the table-off output bit for bit (KL 0, perplexity 4.146 both).  STRATA_SM89_PERF=0 and
-        // STRATA_DEFAULTS=026 leave it out
+        // positions give the table-off output bit for bit (KL 0, perplexity 4.146 both).  Also left out in MoMoE:
+        // DEQUANT_SIDE - its VRAM shrank the prompt chunk on that card (8,192 -> 7,936 tokens: a 16K prompt in three chunks),
+        // and without it the rest of the table is as fast or faster everywhere (Flash-Next IQ3_XXS, the server benchmark, two
+        // rounds each: 16K prompts 2,130 / 2,136 tok/s against 1,975 / 1,957 with it and 2,109 / 2,093 with no table; agent
+        // sessions 71.5 / 74.7 tok/s against 70.4 / 71.5 and 66.1 / 67.0).  STRATA_SM89_PERF=0 and STRATA_DEFAULTS=026
+        // leave the table out
         if (off("STRATA_SM89_PERF") || defaults026) return t;
         t = {
             {"STRATA_ADAPT_LAG", "2"},
@@ -58,7 +62,6 @@ std::vector<std::pair<std::string, std::string>> nv_default_env(int major, int m
             {"STRATA_HC_UPMIX", "1"},
             {"STRATA_EXP_MODE", "8"},
             {"STRATA_SIDE_MIXER", "2"},
-            {"STRATA_DEQUANT_SIDE", "1"},
             {"STRATA_LFUSE", "1"},
             {"STRATA_PLE_COMPACT", "1"},
             {"STRATA_PLE_COPY_STREAM", "1"},

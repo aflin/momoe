@@ -58,7 +58,8 @@ int main() {
     CHECK(nv_default_env(10, 0, false).empty());
     {                                              // sm_89: upstream's table, its exact switches; out under 026 and STRATA_SM89_PERF=0
         const auto a = nv_default_env(8, 9, false);
-        CHECK(a.size() == 13 && !find(a, "STRATA_PREFILL_CPU_SHARE_MAX") && !find(a, "STRATA_PF_FUSED_KQ") && find(a, "STRATA_GR_UP75"));
+        CHECK(a.size() == 12 && !find(a, "STRATA_PREFILL_CPU_SHARE_MAX") && !find(a, "STRATA_PF_FUSED_KQ") && find(a, "STRATA_GR_UP75"));
+        CHECK(!find(a, "STRATA_DEQUANT_SIDE"));    // left out: it shrank the prompt chunk on the RTX 4070 Ti
         CHECK(nv_default_env(8, 9, true).empty());
         put("STRATA_SM89_PERF", "0");
         CHECK(nv_default_env(8, 9, false).empty());
