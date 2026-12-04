@@ -1015,7 +1015,7 @@ GGML_FAMILIES = {
     # Qwen4-35B-A3B on momoe-cuda / momoe-metal (Strata's engine is compiled for Flash-Next's shape).  Its GGUFs fuse
     # pairs of qwen4exp's weights and name the tokenizer qwen4 (both handled); on a 12 GB card the CPU computes the
     # experts the card lacks.  Measured (UD-Q4_K_XL, 32K): the RTX 4070 Ti + Ryzen 9 5950X 46.0-47.3 tok/s, the DGX
-    # Spark 46-55; KL against llama.cpp 74e7f4465 0.0057-0.0095.  Its MTP file (MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf,
+    # Spark 46-55; KL against llama.cpp a4e5552db 0.0065-0.0095.  Its MTP file (MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf,
     # --mtp-gguf FILE --mtp 1) drafts (94% kept on the Spark) but measured +4% there: not installed by default
     "qwen4": {"title": "Qwen4-35B-A3B", "by": "Qwen; Unsloth's GGUFs", "arch": "qwen4exp",
               "about": "Qwen4's 35B mixture of experts (3B active, 256 experts) with Flash-Next's architecture and a "
