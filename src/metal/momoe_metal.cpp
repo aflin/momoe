@@ -838,7 +838,8 @@ static int exp_width(const Model & m) { return (m.nemo || m.hy4) && m.latent ? m
 
 static bool hybrid_model(const Model & m) {
     static const char * q = getenv("MOMOE_QWEN_HYBRID");
-    return m.nemo || (!(q && q[0] == '0') && !m.qwen4 && !m.ds41 && (!m.lfm || m.flint));   // (flint: SwiGLU experts as qwen35moe's)
+    // (qwen4exp: its blocks' MoE is moe_layer, as qwen35moe's: Qwen4-35B-A3B on a 12 GB card, whose experts do not fit)
+    return m.nemo || (!(q && q[0] == '0') && !m.ds41 && (!m.lfm || m.flint));   // (flint: SwiGLU experts as qwen35moe's)
 }
 
 
