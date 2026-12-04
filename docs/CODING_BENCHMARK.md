@@ -162,7 +162,7 @@ Qwen4-35B-A3B. Swift 1.5 and the others did not run the 25.
 | Model | Quant | Passed of 75 | First try | The 50 | The 25 further | Tokens written | Per exercise passed | Hours: the 50 + the 25 | Ran on |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Qwen3.8-Flash-Next | IQ3_XXS (ISTA GSQ-RCO) | 63 / 75 (84%) | 33 | 41 | 22 | 3.74M | 59.4K | 10.1 + 6.1 | PC, 2 cards |
-| Hy4-flash Maya-XS | IQ2_XXS | 62 / 75 (83%) | 32 | 39 | 23 | 1.01M | 16.3K | 14.9 + 5.6 | PC, 2 cards (the 50), DGX Spark (drafting, --mtp 1) (the 25) |
+| Hy4-flash Maya-XS | IQ2_XXS | 62 / 75 (83%) | 32 | 39 | 23 | 1.01M | 16.3K | 14.9 + 5.6 | PC, 2 cards (the 50), DGX Spark, drafting (the 25) |
 | Qwen4-35B-A3B | UD-Q4_K_XL (Unsloth) | 40 / 75 (53%) | 12 | 29 | 11 | 852.8K | 21.3K | 3.6 + 1.6 | DGX Spark |
 
 - **Flash-Next and Hy4-flash Maya-XS stay level** over 75: 63 and 62 passes (84% and 83%), 33 and 32 on the first try,
@@ -181,7 +181,7 @@ Qwen4-35B-A3B. Swift 1.5 and the others did not run the 25.
 - **The exercises.** 50 of the polyglot benchmark's 225 (C++ 6, Go 9, Java 10, JavaScript 11, Python 7, Rust 7, in
   proportion), picked evenly through each language's alphabetical list, not by hand (`subset50.json`). They ran as 15
   and then the other 35; every exercise is scored on its own, so the two parts add up to the 50. The 25 further
-  exercises (run 2026-12-03 and 04): drawn at random (seed 20261203) from those not in the 50, in the same proportion
+  exercises (run 2026-12-03 and 04): picked at random from those not in the 50, in the same proportion
   per language (C++ 3, Go 4, Java 5, JavaScript 6, Python 4, Rust 3; `subset25b.json`), run the same way.
 - **Aider** 0.86.3.dev (commit 5dc9490), its benchmark harness, the `diff` edit format, two tries, one exercise at a
   time.

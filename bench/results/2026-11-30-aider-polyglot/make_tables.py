@@ -86,7 +86,7 @@ for ex in sorted({r["ex"] for r in rows}):
 rows25 = [json.loads(line) for line in open(HERE / "results-25b.jsonl")] if (HERE / "results-25b.jsonl").exists() else []
 by25 = {m: [r for r in rows25 if r["model"] == m] for m, *_ in MODELS}
 # where the 25 ran when not where the 50 did
-WHERE25 = {"hy4-maya-xs": "DGX Spark (drafting, --mtp 1)"}
+WHERE25 = {"hy4-maya-xs": "DGX Spark, drafting"}
 both = [x for x in MODELS if len(by25[x[0]]) == 25]
 if both:
     print()
