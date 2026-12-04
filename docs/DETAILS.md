@@ -861,6 +861,8 @@ print(r.choices[0].message.content)
   M4 Air, requests sent as Studio sends them: a follow-up reused 290 of 291 tokens (17 read), a tool result 211 of 211
   and the follow-up after it 311 of 311. The model then sees its earlier thinking (the default of Qwen4's template;
   Qwen3.6's leaves it out), and the prompt is longer by it. Answers this server did not write are rendered as sent.
+  Every config setup writes shows the key (`false` unless `momoe setup --restore-thinking on`; `--update` adds it to
+  installed configs, a value set by hand is kept), and `momoe run unsloth` offers to turn it on when it is off.
 - **Keep Windows awake while it works (opt-in, #1727).** `"prevent_sleep": true` in `strata-<model>.json` keeps the PC
   from going to sleep while at least one request is running or waiting (Windows' `SetThreadExecutionState` with
   `ES_SYSTEM_REQUIRED`; the screen may still turn off), and gives the normal sleep rules back when the server is idle

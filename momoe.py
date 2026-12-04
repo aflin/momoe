@@ -888,7 +888,71 @@ def run_unsloth(s, h, args) -> int:
             say("  (reload the Studio page if it was open)")
     if server_key(s):
         say("  This server needs an API key: enter it in the MoMoE provider's settings in Studio.")
+    restore_thinking_note(s, h)
     return 0
+
+
+def restore_thinking_note(s, h) -> None:
+    """Unsloth Studio sends an earlier answer back without its thinking (and asks the template to leave it out), so
+    without "restore_thinking" the server reads that answer and everything after it again at each new message: say so,
+    offer to turn it on (the config changed, the server started again), else say how (docs/DETAILS.md)."""
+    if h.get("restore_thinking"):
+        return
+    cfg = Path(s.get("config", ""))
+    c = read_json(cfg) if cfg.is_file() else None
+    on_in_config = isinstance(c, dict) and c.get("restore_thinking") is True
+    say()
+    say("  Warning: restore_thinking is off for this model. Unsloth Studio sends earlier answers back without their")
+    say("  thinking, so after each message you send, the server reads the last answer and everything after it again -")
+    say("  tool results included (web search, news: often 20,000 tokens or more). That takes seconds on a fast GPU and")
+    say("  minutes on a laptop. With it on, the server gives those answers their thinking back and reuses the prompt.")
+    if isinstance(c, dict) and sys.stdin.isatty():
+        q = (f"  It is on in {cfg.name}, but the server started before that. Restart the server now"
+             if on_in_config else f"  Turn it on now (\"restore_thinking\": true in {cfg.name}) and restart the server")
+        if ask(q + " (an answer being written stops)?"):
+            if not on_in_config:
+                c["restore_thinking"] = True
+                tmp = cfg.with_name(cfg.name + ".tmp")
+                tmp.write_text(json.dumps(c, indent=1), encoding="utf-8")
+                os.replace(tmp, cfg)
+                say(f"  {cfg.name}: \"restore_thinking\": true")
+            restart_same(s, cfg)
+            _, h2 = ensure_server(cfg)
+            say("  restore_thinking is on." if h2.get("restore_thinking") else
+                "  The server still reports it off: is its MoMoE folder up to date (update.sh)?")
+            return
+    if on_in_config:
+        say(f"  It is on in {cfg.name}, but the running server started before that: momoe stop, then run this again.")
+        return
+    say(f"  To turn it on, either set  \"restore_thinking\": true  in {cfg}")
+    say("  and then:  momoe stop  and run this again,")
+    sys.path.insert(0, str(ROOT))
+    try:
+        import setup
+        again = setup.rerun_args(cfg)
+    except Exception:                                  # noqa: BLE001 - only a hint
+        again = []
+    prog = "momoe.bat" if WIN else "momoe"
+    say(f"  or set the model up again with it:  {prog} setup {' '.join(again) + ' ' if again else ''}"
+        "--restore-thinking on")
+
+
+def restart_same(s, cfg: Path) -> None:
+    """The running server stopped and its config started again with what this start had that the config has not:
+    a host, port or API key given to `momoe start` for that start only (its state keeps them)."""
+    c = read_json(cfg) or {}
+    extra = []
+    if (s.get("host") or "127.0.0.1") != (c.get("host") or "127.0.0.1"):
+        extra += ["--host", str(s["host"])]
+    if s.get("port") and c.get("port") and int(s["port"]) != int(c["port"]):
+        extra += ["--port", str(s["port"])]
+    if s.get("api_key"):
+        k = s["api_key"]
+        extra += ["--api-key", ",".join(k) if isinstance(k, list) else str(k)]
+    if cmd_stop([]) != 0:
+        die("the server did not stop")
+    if start_config(cfg, extra) != 0:
+        die("the server did not start again (the lines above)")
 
 
 def lmstudio_paths():
