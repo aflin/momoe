@@ -1,0 +1,44 @@
+{
+ "exe": "/usr3/local/src/momoe/engine/momoe",
+ "args": [
+  "--pack",
+  "/usr3/local/src/momoe/packs/ornith15-iq4_xs",
+  "--native",
+  "/usr/momoe-models/ornith15-IQ4_XS/Ornith-1.5-35B-A3B-IQ4_XS.gguf",
+  "--expert-profile",
+  "/usr3/local/src/momoe/data/expert-profile-qwen36.bin",
+  "--expert-cache",
+  "auto",
+  "--prefill",
+  "auto",
+  "--spec",
+  "4",
+  "--spec-min-p",
+  "0.5",
+  "--mtp",
+  "/usr/momoe-models/ornith15-IQ4_XS/Ornith-1.5-35B-A3B-IQ4_XS.gguf",
+  "--mtp-draft-vocab",
+  "/usr3/local/src/momoe/data/draft_vocab.bin",
+  "--max-context",
+  "131072",
+  "--kv",
+  "fp16"
+ ],
+ "cwd": "/usr3/local/src/momoe",
+ "tokenizer": "/usr3/local/src/momoe/packs/ornith15-iq4_xs/tokenizer",
+ "model_name": "ornith-1.5-35b-a3b-iq4_xs",
+ "log": "/usr3/local/src/momoe/bench-tools/runs/engine-aider-ornith15-iq4_xs.log",
+ "lib_dirs": [
+  "/usr/local/cuda-13.0/bin",
+  "/usr/local/cuda-13.0/lib64"
+ ],
+ "port": 8080,
+ "gpu": 1,
+ "gpus_asked": true,
+ "sampling": {
+  "temperature": 0.6,
+  "top_p": 0.95,
+  "top_k": 20,
+  "presence_penalty": 0.0
+ }
+}

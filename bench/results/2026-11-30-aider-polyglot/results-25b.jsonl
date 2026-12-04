@@ -98,3 +98,28 @@
 {"model": "swift-iq3_xxs", "ex": "python/rest-api", "out": [false, true], "tok": 14123, "s": 212.9068706035614, "mal": 0, "to": 0, "part": "25b", "ptok": 11107}
 {"model": "swift-iq3_xxs", "ex": "python/dominoes", "out": [true], "tok": 9294, "s": 138.55222725868225, "mal": 0, "to": 0, "part": "25b", "ptok": 2369}
 {"model": "swift-iq3_xxs", "ex": "python/react", "out": [false, true], "tok": 12763, "s": 203.0465760231018, "mal": 0, "to": 0, "part": "25b", "ptok": 10207}
+{"model": "ornith15-iq4_xs", "ex": "go/bottle-song", "out": [true], "tok": 1794, "s": 15.171648979187012, "mal": 0, "to": 0, "part": "25b", "ptok": 2514}
+{"model": "ornith15-iq4_xs", "ex": "go/forth", "out": [false, false], "tok": 32660, "s": 263.0645158290863, "mal": 0, "to": 0, "part": "25b", "ptok": 7219}
+{"model": "ornith15-iq4_xs", "ex": "go/food-chain", "out": [false, true], "tok": 14637, "s": 130.46173930168152, "mal": 0, "to": 0, "part": "25b", "ptok": 9913}
+{"model": "ornith15-iq4_xs", "ex": "go/pov", "out": [true], "tok": 15688, "s": 125.9228675365448, "mal": 0, "to": 0, "part": "25b", "ptok": 3160}
+{"model": "ornith15-iq4_xs", "ex": "javascript/simple-linked-list", "out": [false, false], "tok": 5027, "s": 43.4525945186615, "mal": 0, "to": 0, "part": "25b", "ptok": 9102}
+{"model": "ornith15-iq4_xs", "ex": "javascript/pig-latin", "out": [true], "tok": 3901, "s": 31.40037989616394, "mal": 0, "to": 0, "part": "25b", "ptok": 2764}
+{"model": "ornith15-iq4_xs", "ex": "javascript/killer-sudoku-helper", "out": [false, false], "tok": 96894, "s": 804.1539800167084, "mal": 0, "to": 0, "part": "25b", "ptok": 7859}
+{"model": "ornith15-iq4_xs", "ex": "javascript/grade-school", "out": [false, true], "tok": 98541, "s": 1004.2882390022278, "mal": 0, "to": 0, "part": "25b", "ptok": 5949}
+{"model": "ornith15-iq4_xs", "ex": "javascript/state-of-tic-tac-toe", "out": [false, true], "tok": 17365, "s": 143.56205797195435, "mal": 0, "to": 0, "part": "25b", "ptok": 8349}
+{"model": "ornith15-iq4_xs", "ex": "javascript/promises", "out": [false, true], "tok": 30150, "s": 262.8156666755676, "mal": 0, "to": 0, "part": "25b", "ptok": 9269}
+{"model": "ornith15-iq4_xs", "ex": "java/change", "out": [false, true], "tok": 3010, "s": 27.87457299232483, "mal": 0, "to": 0, "part": "25b", "ptok": 12668}
+{"model": "ornith15-iq4_xs", "ex": "java/wordy", "out": [false, true], "tok": 8136, "s": 70.09291911125183, "mal": 0, "to": 0, "part": "25b", "ptok": 24070}
+{"model": "ornith15-iq4_xs", "ex": "java/sgf-parsing", "out": [false, false], "tok": 84437, "s": 856.7163596153259, "mal": 0, "to": 0, "part": "25b", "ptok": 8736}
+{"model": "ornith15-iq4_xs", "ex": "java/dominoes", "out": [false, true], "tok": 6476, "s": 56.5729444026947, "mal": 0, "to": 0, "part": "25b", "ptok": 19790}
+{"model": "ornith15-iq4_xs", "ex": "java/react", "out": [false, true], "tok": 84654, "s": 786.4858903884888, "mal": 0, "to": 0, "part": "25b", "ptok": 7380}
+{"model": "ornith15-iq4_xs", "ex": "cpp/bank-account", "out": [false, true], "tok": 106372, "s": 1111.6278800964355, "mal": 0, "to": 0, "part": "25b", "ptok": 11805}
+{"model": "ornith15-iq4_xs", "ex": "cpp/complex-numbers", "out": [false, true], "tok": 24667, "s": 210.0699861049652, "mal": 0, "to": 0, "part": "25b", "ptok": 21170}
+{"model": "ornith15-iq4_xs", "ex": "cpp/crypto-square", "out": [false, false], "tok": 20251, "s": 166.25158095359802, "mal": 0, "to": 0, "part": "25b", "ptok": 19359}
+{"model": "ornith15-iq4_xs", "ex": "rust/alphametics", "out": [true], "tok": 24856, "s": 206.46931171417236, "mal": 0, "to": 0, "part": "25b", "ptok": 2274}
+{"model": "ornith15-iq4_xs", "ex": "rust/ocr-numbers", "out": [true], "tok": 33979, "s": 291.4634966850281, "mal": 0, "to": 0, "part": "25b", "ptok": 2580}
+{"model": "ornith15-iq4_xs", "ex": "rust/word-count", "out": [true], "tok": 4120, "s": 34.71485137939453, "mal": 0, "to": 0, "part": "25b", "ptok": 2532}
+{"model": "ornith15-iq4_xs", "ex": "python/poker", "out": [false, false], "tok": 13884, "s": 114.27002120018005, "mal": 0, "to": 0, "part": "25b", "ptok": 8953}
+{"model": "ornith15-iq4_xs", "ex": "python/rest-api", "out": [false, false], "tok": 15455, "s": 127.61639070510864, "mal": 0, "to": 0, "part": "25b", "ptok": 10208}
+{"model": "ornith15-iq4_xs", "ex": "python/dominoes", "out": [true], "tok": 4557, "s": 38.108680963516235, "mal": 2, "to": 0, "part": "25b", "ptok": 8319}
+{"model": "ornith15-iq4_xs", "ex": "python/react", "out": [true], "tok": 14804, "s": 118.24939060211182, "mal": 0, "to": 0, "part": "25b", "ptok": 2256}
