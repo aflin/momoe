@@ -924,6 +924,7 @@ struct Engine {
     bool pf_d2d = false;                                     // some copied from the pool (cudaStreamPerThread)
     std::vector<uint8_t> pf_mark;                            // [n_expert]: the experts it reads
     uint64_t pf_layers = 0;
+    std::vector<ggml_backend_buffer_t> stage2_bufs;          // stage-ahead's second staging buffers (stage_ahead_rule)
     double t_cpu_wait = 0;
     bool load_mtp = false;                                   // --mtp K: draft K tokens with the MTP layer
     bool preloaded = false;                                  // every expert in its own slot (preload)
@@ -2757,6 +2758,7 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
             if (!sb2) die("cannot allocate the second staging copy");
             if (nc > 1) card_buf(sb2, d);
             e.bufs.push_back(sb2);
+            e.stage2_bufs.push_back(sb2);
             for (auto & G : P.g) {
                 if (G.dev != d) continue;
                 char * at = (char *) ggml_backend_buffer_get_base(sb2);
@@ -7798,6 +7800,41 @@ static double uma_min_gib() { return uma_gib("MOMOE_UMA_MIN_GIB", 24, 0.15); }
 static bool uma_small() { const double t = mem_total_gib(); return t > 0 && t < 16; }
 #endif
 
+#if defined(MOMOE_CUDA)
+// stage-ahead's second staging buffer comes out of the expert pool, which then holds fewer experts while an answer is
+// written.  Kept where that costs little: measured on the RTX 4070 Ti (setup's configs, server benchmark), it paid at up
+// to ~25% of the pool (Flint, Gemma 4, GigaChat4, Ornith-1.5-122B, Ling-3.0-flash, Hy4-flash on two cards: prompts
+// +7-42%, writing as fast or faster) and cost writing at 42% (Ling-3.2-air, Ling-3.0-flash Sante: agent turns -10..-18%);
+// Nemotron (Lightning, Bolt) lost both ways (its path reads no predictions ahead; prompts -6..-15%, writing -7..-13%), and
+// a unified-memory machine was not measured.  So it is let go - before the pool takes what VRAM is left - for Nemotron,
+// on unified memory, and when it would take more than MOMOE_STAGE_AHEAD_MAX of the pool (default 0.30).
+// MOMOE_STAGE_AHEAD=1 keeps it whatever these say (MOMOE_NO_STAGE_AHEAD=1: never allocated)
+static void stage_ahead_rule(Engine & e, double want) {
+    if (e.stage2_bufs.empty()) return;
+    double s2 = 0;
+    for (auto b : e.stage2_bufs) s2 += (double) ggml_backend_buffer_get_size(b);
+    const double share = s2 / std::max(1.0, want + s2);       // of the pool it would get without the buffer
+    const double max_share = getenv("MOMOE_STAGE_AHEAD_MAX") ? atof(getenv("MOMOE_STAGE_AHEAD_MAX")) : 0.30;
+    const bool forced = getenv("MOMOE_STAGE_AHEAD") && getenv("MOMOE_STAGE_AHEAD")[0] == '1';
+    const char * why = e.m.nemo ? "Nemotron" : e.uma ? "unified memory" : share > max_share ? "too much of the pool" : nullptr;
+    if (forced || !why) {
+        fprintf(stderr, "momoe-cuda: stage-ahead on: a second staging buffer of %.2f GiB (%.0f%% of the expert pool)%s\n",
+                s2 / 1073741824.0, 100 * share, forced && why ? " (MOMOE_STAGE_AHEAD=1)" : "");
+        return;
+    }
+    for (auto b : e.stage2_bufs) {
+        e.bufs.erase(std::remove(e.bufs.begin(), e.bufs.end(), b), e.bufs.end());
+        ggml_backend_buffer_free(b);
+    }
+    e.stage2_bufs.clear();
+    for (auto & G : e.pool.g)
+        for (auto & t : G.stage2) t = nullptr;
+    for (auto & L : e.m.layers) L.sbuf = 0;
+    fprintf(stderr, "momoe-cuda: stage-ahead off (%s): its %.2f GiB (%.0f%% of the pool) go to the expert pool "
+            "(MOMOE_STAGE_AHEAD=1 keeps it)\n", why, s2 / 1073741824.0, 100 * share);
+}
+#endif
+
 static void fit_pool(Engine & e) {
 #if defined(MOMOE_CUDA)
     const int T = std::min(e.max_batch, e.n_ctx);
@@ -7809,6 +7846,11 @@ static void fit_pool(Engine & e) {
     cudaSetDevice(e.device);
     cudaMemGetInfo(&fr, &tot);
     double margin = (getenv("MOMOE_VRAM_MARGIN_MIB") ? atof(getenv("MOMOE_VRAM_MARGIN_MIB")) : 512) * 1048576.0;
+    if (!e.uma) {                                            // (unified memory: let go below, its room is measured apart)
+        stage_ahead_rule(e, (double) e.pool.pool_bytes + (double) fr - margin);
+        cudaSetDevice(e.device);
+        cudaMemGetInfo(&fr, &tot);
+    } else stage_ahead_rule(e, 0);
     if (e.uma) {                                             // the "VRAM" is the machine's RAM: what the system and
         const double room = uma_free_bytes();               // the cgroup leave, less a reserve for everything else
         margin = uma_reserve_gib() * 1073741824.0;
