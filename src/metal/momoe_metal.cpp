@@ -134,6 +134,10 @@ struct Layer {
     // qwen4exp: hyper-connections (before the token mixer and before the MoE) and the n-gram embedding (PLE, one layer)
     ggml_tensor *hc_attn_norm = nullptr, *hc_attn_down = nullptr, *hc_attn_up = nullptr, *hc_attn_inject = nullptr;
     ggml_tensor *hc_ffn_norm = nullptr, *hc_ffn_down = nullptr, *hc_ffn_up = nullptr, *hc_ffn_inject = nullptr;
+    // Qwen4-35B-A3B's GGUFs fuse pairs of qwen4exp's weights (llama.cpp's create_merged: the first one's rows, then the
+    // second's): attn_qkv_gate = attn_qkv | attn_gate, ssm_beta_alpha = ssm_beta | ssm_alpha; hc_*_down_inject (=
+    // hc_*_down | hc_*_inject) is kept in hc_*_down, its inject rows read off the same product (hc_mix)
+    ggml_tensor *wqkv_gate = nullptr, *ssm_beta_alpha = nullptr;
     ggml_tensor *ple_key = nullptr, *ple_value = nullptr, *ple_norm_key = nullptr, *ple_norm_query = nullptr,
                 *ple_norm_conv = nullptr, *ple_conv1d = nullptr;
     ggml_tensor *ple_state = nullptr;                        // the PLE convolution's history [(kernel-1)*ngram, hc*n_embd]
@@ -834,7 +838,8 @@ static int exp_width(const Model & m) { return (m.nemo || m.hy4) && m.latent ? m
 
 static bool hybrid_model(const Model & m) {
     static const char * q = getenv("MOMOE_QWEN_HYBRID");
-    return m.nemo || (!(q && q[0] == '0') && !m.qwen4 && !m.ds41 && (!m.lfm || m.flint));   // (flint: SwiGLU experts as qwen35moe's)
+    // (qwen4exp: its blocks' MoE is moe_layer, as qwen35moe's: Qwen4-35B-A3B on a 12 GB card, whose experts do not fit)
+    return m.nemo || (!(q && q[0] == '0') && !m.ds41 && (!m.lfm || m.flint));   // (flint: SwiGLU experts as qwen35moe's)
 }
 
 
@@ -1155,8 +1160,31 @@ static void load_mtp_qwen4(Engine & e) {
     const size_t data_off = gguf_get_data_offset(g);
     Layer & L = m.mtp;
     const std::string l0 = "mtp.layers.0.";
-    struct Want { std::string name; ggml_tensor ** to; int how; };   // how: 0 as stored, 1 a norm (+1), 2 gate, 3 up
-    const std::vector<Want> want = {
+    // how: 0 as stored, 1 a norm (+1), 2 gate, 3 up, 4 / 5 the first / second half of each row (the input columns)
+    struct Want { std::string name; ggml_tensor ** to; int how; };
+    // Unsloth's MTP file for Qwen4-35B-A3B (llama.cpp's converter): the block as blk.<trunk layers>.* by the trunk's
+    // GGUF names, the norms already folded (1 + w), nextn.eh_proj = [fc_embedding | fc_hidden] along its input (llama.cpp
+    // feeds it [enorm(e) ; hnorm(h)]), the hyper-connection down|inject fused (hc_mix reads that)
+    const std::string b = "blk." + std::to_string(m.n_layer) + ".";
+    const bool gguf_names = gguf_find_tensor(g, (b + "nextn.eh_proj.weight").c_str()) >= 0;
+    const std::vector<Want> want = gguf_names ? std::vector<Want>{
+        {b + "nextn.enorm.weight", &L.enorm, 0}, {b + "nextn.hnorm.weight", &L.hnorm, 0},
+        {b + "nextn.eh_proj.weight", &L.fc_e, 4}, {b + "nextn.eh_proj.weight", &L.fc_h, 5},
+        {b + "hc_attn_norm.weight", &L.hc_attn_norm, 0}, {b + "hc_attn_down_inject.weight", &L.hc_attn_down, 0},
+        {b + "hc_attn_up.weight", &L.hc_attn_up, 0},
+        {b + "hc_ffn_norm.weight", &L.hc_ffn_norm, 0}, {b + "hc_ffn_down_inject.weight", &L.hc_ffn_down, 0},
+        {b + "hc_ffn_up.weight", &L.hc_ffn_up, 0},
+        {b + "attn_q.weight", &L.wq, 0}, {b + "attn_k.weight", &L.wk, 0}, {b + "attn_v.weight", &L.wv, 0},
+        {b + "attn_output.weight", &L.wo, 0}, {b + "attn_q_norm.weight", &L.q_norm, 0},
+        {b + "attn_k_norm.weight", &L.k_norm, 0},
+        {b + "ffn_gate_inp.weight", &L.gate_inp, 0}, {b + "ffn_gate_inp_shexp.weight", &L.gate_inp_sh, 0},
+        {b + "ffn_gate_shexp.weight", &L.gate_sh, 0}, {b + "ffn_up_shexp.weight", &L.up_sh, 0},
+        {b + "ffn_down_shexp.weight", &L.down_sh, 0},
+        {b + "ffn_gate_exps.weight", &L.exps[0], 0}, {b + "ffn_up_exps.weight", &L.exps[1], 0},
+        {b + "ffn_down_exps.weight", &L.exps[2], 0},
+        {b + "nextn.hc_head_norm.weight", &m.mtp_head_norm, 0}, {b + "nextn.hc_head_down.weight", &m.mtp_head_down, 0},
+        {b + "nextn.hc_head_up.weight", &m.mtp_head_up, 0},
+    } : std::vector<Want>{
         {"mtp.pre_fc_norm_embedding.weight", &L.enorm, 1}, {"mtp.pre_fc_norm_hidden.weight", &L.hnorm, 1},
         {"mtp.fc_embedding.weight", &L.fc_e, 0}, {"mtp.fc_hidden.weight", &L.fc_h, 0},
         {l0 + "attn_hyper_connection.hc_norm.weight", &L.hc_attn_norm, 1},
@@ -1189,10 +1217,12 @@ static void load_mtp_qwen4(Engine & e) {
         ggml_tensor * s = ggml_get_tensor(meta, w.name.c_str());
         src.push_back({s, data_off + gguf_get_tensor_offset(g, id)});
         if (w.how == 1 && s->type != GGML_TYPE_F32) die("%s: a norm not stored as F32", w.name.c_str());
+        if (w.how >= 4 && (s->ne[0] / 2) % ggml_blck_size(s->type)) die("%s: its halves are not whole blocks", w.name.c_str());
         ggml_tensor * t = w.how == 1 ? ggml_new_tensor_1d(cm, GGML_TYPE_F32, ggml_nelements(s))
+                        : w.how >= 4 ? ggml_new_tensor_2d(cm, s->type, s->ne[0] / 2, s->ne[1])
                         : w.how >= 2 ? ggml_new_tensor_3d(cm, s->type, s->ne[0], s->ne[1] / 2, s->ne[2])
                                      : ggml_dup_tensor(cm, s);
-        ggml_set_name(t, (w.name + (w.how == 3 ? ".up" : "")).c_str());
+        ggml_set_name(t, (w.name + (w.how == 3 ? ".up" : w.how == 4 ? ".e" : w.how == 5 ? ".h" : "")).c_str());
         *w.to = t;
     }
     e.bufs.push_back(ggml_backend_alloc_ctx_tensors(cm, card(e, n_cards(e) - 1)));   // (--layer-split: the last card)
@@ -1211,6 +1241,10 @@ static void load_mtp_qwen4(Engine & e) {
         if (want[i].how == 1) {
             const float * r = (const float *) raw.data();
             for (int64_t j = 0; j < ggml_nelements(s); ++j) ((float *) d.data())[j] = r[j] + 1.0f;
+        } else if (want[i].how >= 4) {                       // each row's first or second half of its columns
+            const size_t half = t->nb[1];
+            for (int64_t r = 0; r < s->ne[1]; ++r)
+                memcpy(d.data() + r * half, raw.data() + r * s->nb[1] + (want[i].how == 5 ? half : 0), half);
         } else {                                             // each expert's first (gate) or second (up) half of rows
             const size_t half = s->nb[1] * (s->ne[1] / 2);
             for (int64_t x = 0; x < s->ne[2]; ++x)
@@ -2453,6 +2487,8 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
                 {"hc_attn_up.weight", &L.hc_attn_up}, {"hc_attn_inject.weight", &L.hc_attn_inject},
                 {"hc_ffn_norm.weight", &L.hc_ffn_norm}, {"hc_ffn_down.weight", &L.hc_ffn_down},
                 {"hc_ffn_up.weight", &L.hc_ffn_up}, {"hc_ffn_inject.weight", &L.hc_ffn_inject},
+                {"attn_qkv_gate.weight", &L.wqkv_gate}, {"ssm_beta_alpha.weight", &L.ssm_beta_alpha},
+                {"hc_attn_down_inject.weight", &L.hc_attn_down}, {"hc_ffn_down_inject.weight", &L.hc_ffn_down},
                 {"ple_key.weight", &L.ple_key}, {"ple_value.weight", &L.ple_value},
                 {"ple_norm_key.weight", &L.ple_norm_key}, {"ple_norm_query.weight", &L.ple_norm_query},
                 {"ple_norm_conv.weight", &L.ple_norm_conv}, {"ple_conv1d.weight", &L.ple_conv1d},
@@ -4194,13 +4230,29 @@ static ggml_tensor * delta_net_layer(Engine & e, ggml_context * c, ggml_cgraph *
     Model & m = e.m;
     const int hk = m.ssm_state, nk = m.ssm_groups, nv = m.ssm_dt_rank, hv = m.ssm_inner / nv;
     const int conv_ch = m.ssm_inner + 2 * nk * hk;
-    ggml_tensor * qkv0 = ggml_mul_mat(c, L.wqkv, x);
+    ggml_tensor * qkv0, * z;
+    if (L.wqkv_gate) {                                       // Qwen4-35B: one product, the qkv rows then the gate's
+        ggml_tensor * qz = ggml_mul_mat(c, L.wqkv_gate, x);  // [conv_ch + ssm_inner, T]
+        qkv0 = ggml_cont(c, ggml_view_2d(c, qz, conv_ch, T, qz->nb[1], 0));
+        z = ggml_cont(c, ggml_view_2d(c, qz, m.ssm_inner, T, qz->nb[1], ggml_row_size(qz->type, conv_ch)));
+    } else {
+        qkv0 = ggml_mul_mat(c, L.wqkv, x);
+        z = ggml_mul_mat(c, L.wgate, x);
+    }
     ggml_set_name(qkv0, "linear_attn_qkv_mixed");
     ggml_tensor * qkv = ggml_reshape_3d(c, qkv0, conv_ch, T, 1);
-    ggml_tensor * z = ggml_mul_mat(c, L.wgate, x);
     ggml_set_name(z, "z");
-    ggml_tensor * beta = ggml_sigmoid(c, ggml_reshape_4d(c, ggml_mul_mat(c, L.ssm_beta, x), 1, nv, T, 1));
-    ggml_tensor * alpha = ggml_reshape_3d(c, ggml_mul_mat(c, L.ssm_alpha, x), nv, T, 1);
+    ggml_tensor * beta0, * alpha0;
+    if (L.ssm_beta_alpha) {                                  // Qwen4-35B: the beta rows, then alpha's
+        ggml_tensor * ba = ggml_mul_mat(c, L.ssm_beta_alpha, x);   // [2 nv, T]
+        beta0 = ggml_cont(c, ggml_view_2d(c, ba, nv, T, ba->nb[1], 0));
+        alpha0 = ggml_cont(c, ggml_view_2d(c, ba, nv, T, ba->nb[1], ggml_row_size(ba->type, nv)));
+    } else {
+        beta0 = ggml_mul_mat(c, L.ssm_beta, x);
+        alpha0 = ggml_mul_mat(c, L.ssm_alpha, x);
+    }
+    ggml_tensor * beta = ggml_sigmoid(c, ggml_reshape_4d(c, beta0, 1, nv, T, 1));
+    ggml_tensor * alpha = ggml_reshape_3d(c, alpha0, nv, T, 1);
     ggml_tensor * g = ggml_mul(c, ggml_softplus(c, ggml_add(c, alpha, L.ssm_dt)), L.ssm_a);
     g = ggml_reshape_4d(c, g, 1, nv, T, 1);
     // the short convolution over the previous (conv-1) inputs and this batch
@@ -4259,11 +4311,17 @@ static ggml_tensor * hc_mix(Engine & e, ggml_context * c, ggml_tensor * x, ggml_
     const int64_t T = x->ne[2];
     ggml_tensor * xn = ggml_mul(c, ggml_rms_norm(c, x, m.rms_eps), ggml_reshape_2d(c, w_norm, m.n_embd, m.hc));
     xn = ggml_reshape_2d(c, xn, (int64_t) m.n_embd * m.hc, T);
-    ggml_tensor * lo = ggml_silu(c, ggml_scale(c, ggml_mul_mat(c, w_down, xn), 1.0f / m.hc));
+    ggml_tensor * lo, * fused_inject = nullptr;
+    if (w_down->ne[1] == w_up->ne[0] + m.hc) {               // Qwen4-35B's hc_*_down_inject: the down rows, then the
+        ggml_tensor * di = ggml_mul_mat(c, w_down, xn);      // inject rows of one product (hc_combine scales inject)
+        const int64_t n_lo = w_up->ne[0];
+        lo = ggml_silu(c, ggml_scale(c, ggml_cont(c, ggml_view_2d(c, di, n_lo, T, di->nb[1], 0)), 1.0f / m.hc));
+        fused_inject = ggml_cont(c, ggml_view_2d(c, di, m.hc, T, di->nb[1], ggml_row_size(di->type, n_lo)));
+    } else lo = ggml_silu(c, ggml_scale(c, ggml_mul_mat(c, w_down, xn), 1.0f / m.hc));
     ggml_tensor * gate = ggml_mul_mat(c, w_up, lo);
     ggml_tensor * mixed = ggml_dsv4_hc_pre_gated(c, ggml_reshape_3d(c, xn, m.n_embd, m.hc, T),
                                                  ggml_reshape_3d(c, gate, m.n_embd, m.hc, T), 1.0f / m.hc);
-    if (inject) *inject = ggml_mul_mat(c, w_inject, xn);
+    if (inject) *inject = fused_inject ? fused_inject : ggml_mul_mat(c, w_inject, xn);
     return mixed;
 }
 

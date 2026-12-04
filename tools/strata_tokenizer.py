@@ -154,7 +154,9 @@ O200K_PATTERN = (
     r"|\s+(?!\S)"
     r"|\s+"
 )
-PRE_PATTERNS = {"qwen35": QWEN35_PATTERN, "qwen2": QWEN2_PATTERN, "minimax-m2": MINIMAX_M2_PATTERN, "tekken": TEKKEN_PATTERN, "glm4": CHATGLM4_PATTERN, "glm5": CHATGLM4_PATTERN,
+PRE_PATTERNS = {"qwen35": QWEN35_PATTERN, "qwen2": QWEN2_PATTERN,
+                # `qwen4` (Qwen4-35B-A3B; llama.cpp #33626): qwen35's pattern, tiktoken-encoded - with ignore_merges
+                "qwen4": QWEN35_PATTERN, "minimax-m2": MINIMAX_M2_PATTERN, "tekken": TEKKEN_PATTERN, "glm4": CHATGLM4_PATTERN, "glm5": CHATGLM4_PATTERN,
                 "lfm2": CHATGLM4_PATTERN, "flint": FLINT_PATTERNS[-1],
                 "pixtral": CHATGLM4_PATTERN,   # (Nemotron 3.5 Lightning: llama-vocab.cpp's LLAMA3 group, as lfm2)
                 "gemma4": GEMMA4_PATTERN, "bailingmoe2": BAILINGMOE_PATTERN, "bailingmoe": BAILINGMOE_PATTERN,
@@ -169,7 +171,7 @@ PRE_SEQUENCES = {"flint": FLINT_PATTERNS, "deepseek3": DEEPSEEK3_PATTERNS}
 PRE_ALIASES = {"joyai-llm": "deepseek3", "deepseek-v3": "deepseek3", "deepseek-v3.2": "deepseek3",
                "o200k_base": "o200k", "gpt-4o": "o200k", "inkling": "o200k", "inkling2": "o200k",
                "hy_v4": "deepseek3"}   # (Hy4-flash: llama-vocab.cpp's LLAMA_VOCAB_PRE_TYPE_HY_V4 is DeepSeek-3's patterns)     # pre-tokenizers of several patterns in a row (the last one is PRE_PATTERNS')
-IGNORE_MERGES = {"glm4", "glm5", "lfm2", "pixtral", "o200k"}
+IGNORE_MERGES = {"glm4", "glm5", "lfm2", "pixtral", "o200k", "qwen4"}
 # llama.cpp adds a bos token to these (add_bos); their chat templates write it as {{ bos_token }}: the pack names it
 # (`bos_token` in tokenizer.json) for the server's ChatTemplate
 ADD_BOS = {"lfm2", "pixtral", "gemma4", "deepseek3", "gigachat4"}

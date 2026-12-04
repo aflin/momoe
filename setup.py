@@ -76,6 +76,7 @@ HF_REVISIONS = {
     "bartowski/Ornith-1.5-35B-A3B-GGUF": "64b0493d34a5ca4c1b4ad67bb99b41d74b4f07d6",
     "unsloth/Ornith-1.5-122B-GGUF": "3842d003341507c216295c6f28dfcd30349925c6",
     "unsloth/flint-GGUF": "9167d02e3b32c8592d94d17e2316f0be8d7caab8",
+    "unsloth/Qwen4-35B-A3B-GGUF": "85a51187d937d87d799be9a10fa30732ee31432c",
     "unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF": "f2d3fe3694501008786e81e5f20360cbf715496a",   # 2026-10-21
     "unsloth/gemma-4-26B-A4B-it-GGUF": "c099eb48e663fd284577b04978a94ffccb261841",                     # 2026-10-21
     "bartowski/Ling-3.0-flash-GGUF": "7e1a1243566501d52af98e9aa7a7a61986279c6d",                       # 2026-08-18
@@ -731,6 +732,16 @@ EXTRA_FILES = {HY4_MTP_FILE: ("AngelSlim/Hy4-flash-GGUF", 101480367104,
                               "7885e381b4b226e2bd7e709e3fd49685d24202f0836df83f5d0c43fd879cf4b0")}
 # Flint (Recursive, 40B-A2.5B, for coding agents; Unsloth's GGUFs): GQA attention with sinks (35 sliding-window blocks,
 # 14 full), 256 experts + a shared one.  Momoe's ggml engine runs it as an lfm2moe variant (src/metal: flint)
+# Qwen4-35B-A3B (qwen4exp, as Flash-Next): each size is the model's file and the per-layer n-gram table's (the same
+# IQ4_NL table, byte for byte, in every size here: Unsloth's engram/README.md)
+QWEN4_TABLE = ("Qwen4-35B-A3B-{q}-00002-of-00002.gguf", 11520258240,
+               "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4")
+QWEN4_FILES = {q: [(f"{q}/Qwen4-35B-A3B-{q}-00001-of-00002.gguf", n, h),
+                   (f"{q}/" + QWEN4_TABLE[0].format(q=q), QWEN4_TABLE[1], QWEN4_TABLE[2])]
+               for q, n, h in (
+                   ("UD-IQ3_XXS", 17214963808, "5dd9d1b30830d9573649aa1d2d2e5a6533e2f6c8eba27bd6e042c6a2adb50ecb"),
+                   ("UD-IQ4_XS", 20516282464, "513d029c8c267ee07c9d6742dd9958629bb73d4046604524ce3a6734b813120c"),
+                   ("UD-Q4_K_XL", 24719106144, "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8"))}
 FLINT_FILES = {
     "flint-UD-IQ3_XXS.gguf": (14535427520, "7a0a095dde1d931063a5d571e19497d997edbc783eb1ed6b86529bfab9d94804"),
     "flint-UD-Q4_K_XL.gguf": (25054688704, "63c2ecc461ca545134b670c660e76fa20f47240f8d39b6510bfd21c4dd6e072f"),
@@ -1001,6 +1012,26 @@ GGML_FAMILIES = {
                # the experts it used in the pool, 2026-11-03)
                "mac_margin_gib": 12,
                "license": "MIT: https://huggingface.co/XiaomiMiMo/MiMo-V2.5"},
+    # Qwen4-35B-A3B on momoe-cuda / momoe-metal (Strata's engine is compiled for Flash-Next's shape).  Its GGUFs fuse
+    # pairs of qwen4exp's weights and name the tokenizer qwen4 (both handled); on a 12 GB card the CPU computes the
+    # experts the card lacks.  Measured (UD-Q4_K_XL, 32K): the RTX 4070 Ti + Ryzen 9 5950X 46.0-47.3 tok/s, the DGX
+    # Spark 46-55; KL against llama.cpp a4e5552db 0.0065-0.0095.  Its MTP file (MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf,
+    # --mtp-gguf FILE --mtp 1) drafts (94% kept on the Spark) but measured +4% there: not installed by default
+    "qwen4": {"title": "Qwen4-35B-A3B", "by": "Qwen; Unsloth's GGUFs", "arch": "qwen4exp",
+              "about": "Qwen4's 35B mixture of experts (3B active, 256 experts) with Flash-Next's architecture and a "
+                       "20B n-gram table; 29-36 GB",
+              "hf": hf("unsloth/Qwen4-35B-A3B-GGUF"), "tag": "qwen4-35b-", "name": "qwen4-35b-a3b",
+              "parts": QWEN4_FILES,
+              # ram_gb: the files in the OS's file cache (the CPU reads the experts and the table's rows from them) and
+              # room for the rest; measured: UD-Q4_K_XL on the 63 GB PC and the 128 GB Spark
+              "models": {"UD-Q4_K_XL": {"about": "4-bit (Unsloth Dynamic), measured on a 12 GB card and the DGX Spark",
+                                        "ram_gb": 48},
+                         "UD-IQ4_XS": {"about": "4-bit i-quant, smaller (not measured yet)", "ram_gb": 42},
+                         "UD-IQ3_XXS": {"about": "3-bit i-quant, smaller (not measured yet)", "ram_gb": 38}},
+              "default": "UD-Q4_K_XL",
+              "context": 32768, "min_vram_gb": 0,
+              "mmproj": ("mmproj-BF16.gguf", 902822144, "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e"),
+              "license": "Apache 2.0: https://huggingface.co/Qwen/Qwen4-35B-A3B"},
     "flint": {"title": "Flint 40B-A2.5B", "by": "Recursive's coding-agent model; Unsloth's GGUFs",
               "about": "a coding-agent MoE, 2.5B active; 14.5-25 GB",
               "hf": hf("unsloth/flint-GGUF"), "file": "flint-{q}.gguf", "tag": "flint-", "name": "flint-40b-a2.5b",
@@ -6209,6 +6240,8 @@ def args_dropped(old: dict, cfg: dict) -> list[str]:
 SAMPLING_QWEN36 = {"temperature": 0.6, "top_p": 0.95, "top_k": 20}       # Qwen3.6: thinking, precise coding;
                                                                           # Ornith-1.5: general tasks
 SAMPLING_FLASH_NEXT = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}   # Qwen3.8-Flash-Next: thinking mode
+SAMPLING_QWEN4 = {"temperature": 1.0, "top_p": 0.95, "top_k": 20, "min_p": 0.0, "presence_penalty": 0.0}   # Qwen4-35B-A3B:
+                                                                          # its card's thinking mode
 SAMPLING_NEMOTRON = {"temperature": 1.0, "top_p": 0.95}                  # Nemotron 3.5 (Bolt): the card's text sampling
 SAMPLING_GLM53 = {"temperature": 1.0, "top_p": 0.95}                     # GLM-5.3-Flash: its card's evaluation settings
 SAMPLING_FLINT = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}       # Flint: its card's (and the file's)
@@ -6230,6 +6263,8 @@ def recommended_sampling(model_name) -> dict | None:
         return dict(SAMPLING_QWEN36)
     if name.startswith(("qwen3.8-flash-next", "swift-")):
         return dict(SAMPLING_FLASH_NEXT)
+    if name.startswith("qwen4-35b-"):
+        return dict(SAMPLING_QWEN4)
     if name.startswith("nemotron-3.5-"):
         return dict(SAMPLING_NEMOTRON)
     if name.startswith("glm-5.3-flash"):
@@ -7527,7 +7562,7 @@ def momoe_title(family: str) -> str:
 # the families momoe_setup offers, in its menu's order (NVFP4's packs are Strata's own format: its engine only)
 MOMOE_MENU = ("ornith", "qwen36", "qwen36-bartowski", "kat-coder", "qwen", "swift", "coder", "unsloth", "bolt",
               "ornith122", "glm53", "ling32air", "ling3", "ling3sante", "minimax31", "mimo26", "mimo25", "flint", "lightning", "gemma4",
-              "gigachat4", "hy4flash", "lfm25", "lfm25-8b",
+              "qwen4", "gigachat4", "hy4flash", "lfm25", "lfm25-8b",
               "deepseek41")
 
 

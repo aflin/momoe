@@ -38,7 +38,7 @@ and Strata is still its base. It has five engines:
 | **Strata's engine** (`momoe`) | Linux + NVIDIA | Qwen3.8-Flash-Next and its variants, the Qwen3.6 family |
 | **Strata's DeepSeek engine** (`strata-dsv41`) | Linux + NVIDIA | DeepSeek-V4.1-Flash on a PC ([docs/DEEPSEEK41.md](docs/DEEPSEEK41.md)) |
 | **Strata's Inkling engine** (`strata-inkling`) | Linux + NVIDIA, the DGX Spark, Apple Silicon Macs | Inkling-2-Mini ([docs/INKLING.md](docs/INKLING.md)) |
-| **`momoe-cuda`** (MoMoE's own) | Linux + NVIDIA, the DGX Spark, a Jetson | every family below (DeepSeek-V4.1-Flash on the Spark); on a PC: Nemotron 3.5 Bolt and Lightning, GLM-5.3-Flash, Ornith-1.5-122B, Ling-3.0-flash, MiMo-V2.6 and V2.5, MiniMax M3.1 Flash (two cards), GigaChat4, Hy4-flash, Flint, Gemma 4, LFM2.5 |
+| **`momoe-cuda`** (MoMoE's own) | Linux + NVIDIA, the DGX Spark, a Jetson | every family below (DeepSeek-V4.1-Flash on the Spark); on a PC: Nemotron 3.5 Bolt and Lightning, GLM-5.3-Flash, Ornith-1.5-122B, Ling-3.0-flash, MiMo-V2.6 and V2.5, MiniMax M3.1 Flash (two cards), GigaChat4, Hy4-flash, Qwen4-35B, Flint, Gemma 4, LFM2.5 |
 | **`momoe-metal`** (MoMoE's own) | Apple Silicon Macs | every family below |
 
 - **Strata's engine** is Strata's, with MoMoE's additions (the Qwen3.6 family's path began as
@@ -119,6 +119,7 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
 | Model, size | PC | Spark | Jetson | M1 Ultra | M4 Air |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Qwen3.8-Flash-Next IQ3_XXS | 57.9* | 35.5 | - | 38.2 | 7.9* |
+| Qwen4-35B-A3B UD-Q4_K_XL | 58.9 | 57.0 | - | 63.5 | - |
 | Flash-Next Coder IQ1_M | 54.8* | 33.3 | - | 48.9* | 12.4* |
 | Swift 1.5 IQ3_XXS | 63.4* | 34.6 | - | 37.9 | 11.4* (IQ2_XS) |
 | Flash-Next (Unsloth) UD-IQ4_XS | 18.4* | 30.2 | - | 19.0* | 6.1* |
@@ -157,7 +158,7 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
   exception: about 24 tok/s with both engines, against 38.7 on 2026-10-22, measured the same way; an earlier change
   slowed it, not found yet.
 - **Checked:** every model's output against llama.cpp's, and the server's chat and tool calls (whole, streamed, after
-  the result). For the newer ports (Ling-3.0-flash, MiMo, MiniMax, GigaChat4, Hy4-flash) the check is the KL of the
+  the result). For the newer ports (Ling-3.0-flash, MiMo, MiniMax, GigaChat4, Hy4-flash, Qwen4) the check is the KL of the
   next-token probabilities on llama.cpp's own answer, in their [bench/results](bench/results) folders.
 - **Reading prompts on the PC** (Strata's engine, 4K / 16K tokens): Flash-Next IQ3_XXS 1,178 / 2,133 tok/s, the
   Coder 1,931 / 2,615, Swift 1,196 / 2,163, Unsloth's UD-IQ4_XS 213 / 265 (88 GB, more than the RAM: with ~52 GB
@@ -195,6 +196,12 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
   measured again 2026-12-01: 29.7 / 22.6 at setup's 32K, 27.8 / 23.9 at 128K (22.1 / 20.3 without drafting).
   Where a GPU shares 96 GB or more setup suggests Maya-M (3-bit: 14-15 tok/s on the Spark, 22.7 drafting; Maya-XS's KL
   against it 0.10-0.12).
+- **Qwen4-35B-A3B** (Qwen, December 2026; Flash-Next's architecture at 35B with 3B active, plus a 20B n-gram table
+  in its own file): KL against llama.cpp 0.0065-0.0095 on the PC, the Spark and the M1 Ultra. Prompts read at 1,715 /
+  2,010 tok/s on the PC (4K / 16K; the CPU computes the experts the 12 GB card lacks), 2,082 / 1,998 on the Spark,
+  1,231 / 1,053 on the M1 Ultra; agent sessions wrote 60.4 / 51.9 / 55.3 tok/s. Its MTP file drafts but gained 4% on
+  the Spark, so setup leaves it out. UD-IQ4_XS and UD-IQ3_XXS are in setup's size menu, not measured yet
+  ([bench/results/2026-12-04-qwen4](bench/results/2026-12-04-qwen4)).
 - **MiMo-V2.6-Flash-MOPD** (Xiaomi, September 2026; V2.5's architecture trained further) and **MiMo-V2.5**
   (310B-A15B, a 97 GB file each): on the PC, with 63 GB of RAM, most of the experts are read from the SSD as tokens
   need them: 5.4-5.9 tok/s writing and 33-35 tok/s reading real text (2048-token chunks read ~66, but leave a 12 GB card

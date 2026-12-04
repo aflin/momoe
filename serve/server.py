@@ -3840,6 +3840,9 @@ class Service:
                 self.stop_ids = {int(eos)}
         # GLM-5's tool-call format (<tool_call>NAME<arg_key>..): the parser rewrites it into its own (GlmCallRewriter)
         self.glm = "<arg_key>" in getattr(template, "source", "")
+        # Qwen4-35B-A3B's template takes xhigh, high (its default), low and off, and refuses the others (Flash-Next's
+        # medium among them): the other names a client sends go to the nearest of its own (render)
+        self.qwen4_efforts = "Supported efforts are xhigh, high, low and off" in getattr(template, "source", "")
         # LFM2's (<|tool_call_start|>[name(k=v)]<|tool_call_end|>, a Python list): rewritten too (LfmCallRewriter)
         self.lfm = not self.glm and "<|tool_call_start|>" in getattr(template, "source", "")
         # Gemma 4's (<|tool_call>call:NAME{k:v}<tool_call|>, its thinking between <|channel>thought and <channel|>):
@@ -4750,6 +4753,9 @@ class Service:
                 kwargs["reasoning_effort"] = g
             else:
                 kwargs.pop("reasoning_effort")
+        if self.qwen4_efforts and kwargs.get("reasoning_effort") in ("medium", "minimal", "none", "max"):
+            kwargs = {**kwargs, "reasoning_effort": {"medium": "high", "minimal": "low", "none": "off",
+                                                    "max": "xhigh"}[kwargs["reasoning_effort"]]}
         if self.gemma and kwargs.get("reasoning_effort") and "enable_thinking" not in kwargs:
             kwargs = {**kwargs, "enable_thinking": True}   # (Gemma 4 thinks only when asked: an effort asks)
         if (self.gemma or self.minimax) and tools:     # (Gemma 4's and MiniMax's templates read tool['function']: OpenAI's form)
