@@ -1159,8 +1159,31 @@ static void load_mtp_qwen4(Engine & e) {
     const size_t data_off = gguf_get_data_offset(g);
     Layer & L = m.mtp;
     const std::string l0 = "mtp.layers.0.";
-    struct Want { std::string name; ggml_tensor ** to; int how; };   // how: 0 as stored, 1 a norm (+1), 2 gate, 3 up
-    const std::vector<Want> want = {
+    // how: 0 as stored, 1 a norm (+1), 2 gate, 3 up, 4 / 5 the first / second half of each row (the input columns)
+    struct Want { std::string name; ggml_tensor ** to; int how; };
+    // Unsloth's MTP file for Qwen4-35B-A3B (llama.cpp's converter): the block as blk.<trunk layers>.* by the trunk's
+    // GGUF names, the norms already folded (1 + w), nextn.eh_proj = [fc_embedding | fc_hidden] along its input (llama.cpp
+    // feeds it [enorm(e) ; hnorm(h)]), the hyper-connection down|inject fused (hc_mix reads that)
+    const std::string b = "blk." + std::to_string(m.n_layer) + ".";
+    const bool gguf_names = gguf_find_tensor(g, (b + "nextn.eh_proj.weight").c_str()) >= 0;
+    const std::vector<Want> want = gguf_names ? std::vector<Want>{
+        {b + "nextn.enorm.weight", &L.enorm, 0}, {b + "nextn.hnorm.weight", &L.hnorm, 0},
+        {b + "nextn.eh_proj.weight", &L.fc_e, 4}, {b + "nextn.eh_proj.weight", &L.fc_h, 5},
+        {b + "hc_attn_norm.weight", &L.hc_attn_norm, 0}, {b + "hc_attn_down_inject.weight", &L.hc_attn_down, 0},
+        {b + "hc_attn_up.weight", &L.hc_attn_up, 0},
+        {b + "hc_ffn_norm.weight", &L.hc_ffn_norm, 0}, {b + "hc_ffn_down_inject.weight", &L.hc_ffn_down, 0},
+        {b + "hc_ffn_up.weight", &L.hc_ffn_up, 0},
+        {b + "attn_q.weight", &L.wq, 0}, {b + "attn_k.weight", &L.wk, 0}, {b + "attn_v.weight", &L.wv, 0},
+        {b + "attn_output.weight", &L.wo, 0}, {b + "attn_q_norm.weight", &L.q_norm, 0},
+        {b + "attn_k_norm.weight", &L.k_norm, 0},
+        {b + "ffn_gate_inp.weight", &L.gate_inp, 0}, {b + "ffn_gate_inp_shexp.weight", &L.gate_inp_sh, 0},
+        {b + "ffn_gate_shexp.weight", &L.gate_sh, 0}, {b + "ffn_up_shexp.weight", &L.up_sh, 0},
+        {b + "ffn_down_shexp.weight", &L.down_sh, 0},
+        {b + "ffn_gate_exps.weight", &L.exps[0], 0}, {b + "ffn_up_exps.weight", &L.exps[1], 0},
+        {b + "ffn_down_exps.weight", &L.exps[2], 0},
+        {b + "nextn.hc_head_norm.weight", &m.mtp_head_norm, 0}, {b + "nextn.hc_head_down.weight", &m.mtp_head_down, 0},
+        {b + "nextn.hc_head_up.weight", &m.mtp_head_up, 0},
+    } : std::vector<Want>{
         {"mtp.pre_fc_norm_embedding.weight", &L.enorm, 1}, {"mtp.pre_fc_norm_hidden.weight", &L.hnorm, 1},
         {"mtp.fc_embedding.weight", &L.fc_e, 0}, {"mtp.fc_hidden.weight", &L.fc_h, 0},
         {l0 + "attn_hyper_connection.hc_norm.weight", &L.hc_attn_norm, 1},
@@ -1193,10 +1216,12 @@ static void load_mtp_qwen4(Engine & e) {
         ggml_tensor * s = ggml_get_tensor(meta, w.name.c_str());
         src.push_back({s, data_off + gguf_get_tensor_offset(g, id)});
         if (w.how == 1 && s->type != GGML_TYPE_F32) die("%s: a norm not stored as F32", w.name.c_str());
+        if (w.how >= 4 && (s->ne[0] / 2) % ggml_blck_size(s->type)) die("%s: its halves are not whole blocks", w.name.c_str());
         ggml_tensor * t = w.how == 1 ? ggml_new_tensor_1d(cm, GGML_TYPE_F32, ggml_nelements(s))
+                        : w.how >= 4 ? ggml_new_tensor_2d(cm, s->type, s->ne[0] / 2, s->ne[1])
                         : w.how >= 2 ? ggml_new_tensor_3d(cm, s->type, s->ne[0], s->ne[1] / 2, s->ne[2])
                                      : ggml_dup_tensor(cm, s);
-        ggml_set_name(t, (w.name + (w.how == 3 ? ".up" : "")).c_str());
+        ggml_set_name(t, (w.name + (w.how == 3 ? ".up" : w.how == 4 ? ".e" : w.how == 5 ? ".h" : "")).c_str());
         *w.to = t;
     }
     e.bufs.push_back(ggml_backend_alloc_ctx_tensors(cm, card(e, n_cards(e) - 1)));   // (--layer-split: the last card)
@@ -1215,6 +1240,10 @@ static void load_mtp_qwen4(Engine & e) {
         if (want[i].how == 1) {
             const float * r = (const float *) raw.data();
             for (int64_t j = 0; j < ggml_nelements(s); ++j) ((float *) d.data())[j] = r[j] + 1.0f;
+        } else if (want[i].how >= 4) {                       // each row's first or second half of its columns
+            const size_t half = t->nb[1];
+            for (int64_t r = 0; r < s->ne[1]; ++r)
+                memcpy(d.data() + r * half, raw.data() + r * s->nb[1] + (want[i].how == 5 ? half : 0), half);
         } else {                                             // each expert's first (gate) or second (up) half of rows
             const size_t half = s->nb[1] * (s->ne[1] / 2);
             for (int64_t x = 0; x < s->ne[2]; ++x)
