@@ -389,6 +389,10 @@ momoe remove ornith-8gb               # delete a model: its GGUF, its pack, the 
 
 - **`momoe run`** starts a server if none runs, asking which config if there are several. It gives the tool its
   settings for that run only and installs nothing: a missing tool is named, with how to install it.
+- **`momoe run unsloth`** warns when the model's `"restore_thinking"` is off and offers to turn it on (it changes the
+  config and starts the server again). Unsloth Studio sends earlier answers back without their thinking, so without it
+  the server reads the last answer and everything after it again at each new message: tool results included, that
+  was 5 minutes on an M4 Air ([docs/DETAILS.md](docs/DETAILS.md)).
 - **`momoe start`** with no config asks the same question (Enter: the one started last). With only one config it
   starts that one, and without a terminal it takes the one started last.
 - **`momoe remove`** (or `delete`) lists what it will delete and asks first (`-y`: no question; `--dry-run`: only the

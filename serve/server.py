@@ -3753,6 +3753,8 @@ class Service:
         self.shared_path = None                       # where they are kept between starts (next to the config)
         self.config_effort = None                     # #1641: the config's "reasoning_effort": the level for requests with none
         self.config_preserve = None                   # the config's "preserve_thinking": true/false, or None (the template's)
+        self.restore_thinking = False                 # the config's "restore_thinking" (restore_reasoning)
+        self.answers_reasoning = collections.OrderedDict()   # answer_key -> the reasoning this server wrote for it
         self.keep_awake = None                        # #1727 (opt-in): serve.keepawake.KeepAwake, the config's "prevent_sleep"
         self.fifo = threading.Lock()
         self.slot_save_path = None                    # --slot-save-path: /slots/0?action=save|restore (off when None)
@@ -4779,8 +4781,14 @@ class Service:
         A control token's text (<|im_start|>, <|im_end|>, <|endoftext|>, ...) inside a message is text as well: only
         the control tokens the template writes are control tokens.  `store=False` (a token count) reuses the kept
         prompts without adding or replacing one."""
+        if self.restore_thinking and self.answers_reasoning:
+            messages, kwargs, restored = self.restore_reasoning(messages, kwargs)
+            if restored and store:
+                print(f"[momoe] restore_thinking: {restored} earlier answer(s) given back their reasoning", flush=True)
         marked, marked_tools, changed = mark_think_literals(messages, tools, self.literals)
         prompt = self.render_prompt(marked, marked_tools, kwargs)
+        if store and os.environ.get("MOMOE_LOG_PROMPTS"):   # (diagnosis, opt-in: each request's messages and prompt)
+            log_prompt(os.environ["MOMOE_LOG_PROMPTS"], messages, kwargs, prompt)
         plain = ()
         if changed:
             prompt, plain = unmark_think_literals(prompt, self.literals)
@@ -5167,10 +5175,51 @@ class Service:
         if ka is not None:
             ka.acquire()
         try:
-            yield from self._run(ids, thinking, tools, max_new, sampling, cancel, force, declared_only)
+            if self.restore_thinking:
+                yield from self.remember_reasoning(self._run(ids, thinking, tools, max_new, sampling, cancel, force,
+                                                             declared_only))
+            else:
+                yield from self._run(ids, thinking, tools, max_new, sampling, cancel, force, declared_only)
         finally:
             if ka is not None:
                 ka.release()
+
+    def remember_reasoning(self, events):
+        """"restore_thinking": the events passed on, and a finished answer's reasoning kept under its text and tool
+        calls (answer_key), for restore_reasoning."""
+        reasoning, text, calls = [], [], []
+        for kind, ev in events:
+            if kind == "event":
+                if ev.kind == "reasoning" and ev.text:
+                    reasoning.append(ev.text)
+                elif ev.kind == "content" and ev.text:
+                    text.append(ev.text)
+                elif ev.kind == "tool_call" and ev.call is not None:
+                    calls.append({"function": {"name": ev.call.name, "arguments": ev.call.arguments}})
+            elif kind == "done" and reasoning and (ev or {}).get("finish") != "cancel":
+                memo = self.answers_reasoning
+                memo[answer_key("".join(text), calls)] = "".join(reasoning)
+                while len(memo) > RESTORE_THINKING_KEEP:
+                    memo.popitem(last=False)
+            yield kind, ev
+
+    def restore_reasoning(self, messages, kwargs):
+        """"restore_thinking": an earlier answer of this server's that the client sent back without its reasoning gets
+        it back, and the template keeps it (preserve_thinking) - the prompt is then the one the engine wrote, and the
+        conversation cache reuses it instead of reading everything after the first such answer again (Unsloth Studio
+        sends neither the reasoning nor preserve_thinking).  Returns (messages, kwargs, how many were restored)."""
+        out, n = [], 0
+        for m in messages:
+            if isinstance(m, dict) and m.get("role") == "assistant" and not m.get("reasoning_content") \
+                    and not m.get("reasoning"):
+                r = self.answers_reasoning.get(answer_key(m.get("content"), m.get("tool_calls")))
+                if r:
+                    m = {**m, "reasoning_content": r}
+                    n += 1
+            out.append(m)
+        if n:
+            kwargs = {**kwargs, "preserve_thinking": True}
+        return out, kwargs, n
 
     def _run(self, ids, thinking, tools, max_new, sampling, cancel, force=None,
              declared_only=False) -> Iterator[tuple[str, object]]:
@@ -5754,6 +5803,42 @@ def closest_declared(name: str, declared: list[str]) -> str | None:
     if best:
         return next(d for d in declared if d.lower() == best[0])
     return None
+
+
+RESTORE_THINKING_KEEP = 256                          # the answers whose reasoning "restore_thinking" keeps
+
+
+def answer_key(content, tool_calls) -> str:
+    """An answer as a client sends it back: its text (trimmed, as the templates render it) and its tool calls (name and
+    arguments, the arguments as JSON with sorted keys whether they came as a string or an object)."""
+    if isinstance(content, list):
+        content = "".join(p.get("text", "") if isinstance(p, dict) else str(p) for p in content)
+    calls = []
+    for c in tool_calls or []:
+        f = c.get("function", c) if isinstance(c, dict) else {}
+        args = f.get("arguments")
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except ValueError:
+                pass
+        calls.append([f.get("name"), json.dumps(args, sort_keys=True, ensure_ascii=False)])
+    return hashlib.sha256(json.dumps([str(content or "").strip(), calls], ensure_ascii=False).encode()).hexdigest()
+
+
+def log_prompt(folder: str, messages, kwargs, prompt: str) -> None:
+    """MOMOE_LOG_PROMPTS=FOLDER: each request's messages (as the server received them, after the API's conversion), its
+    template arguments and the rendered prompt, numbered NNNN-messages.json / NNNN-prompt.txt.  For finding out what a
+    client changes between turns (a prompt the conversation cache cannot reuse).  They hold the whole conversation."""
+    try:
+        d = Path(folder)
+        d.mkdir(parents=True, exist_ok=True)
+        n = len(list(d.glob("*-prompt.txt"))) + 1
+        (d / f"{n:04d}-messages.json").write_text(json.dumps({"kwargs": kwargs, "messages": messages}, indent=1,
+                                                              ensure_ascii=False, default=str), encoding="utf-8")
+        (d / f"{n:04d}-prompt.txt").write_text(prompt, encoding="utf-8")
+    except OSError as e:
+        print(f"[momoe] MOMOE_LOG_PROMPTS: {e}", flush=True)
 
 
 def prompt_tokens_seen(prompt_tokens: int, last: dict) -> int:
@@ -6614,6 +6699,7 @@ def make_handler(svc: Service):
                 self._json(200, {"status": "ok", "max_context": svc.reported_ctx(), "model": svc.model,
                                  "images": svc.vision is not None, "api_key": bool(svc.api_key),
                                  "image_generation": svc.images is not None,
+                                 "restore_thinking": svc.restore_thinking,
                                  "loaded": svc.loaded(), "service": "strata"})
             elif path.startswith("/v1/images/files/"):
                 # response_format url: the name (32 random hex digits) is the access, as an OpenAI image URL is
@@ -8422,6 +8508,13 @@ def main() -> int:
         if svc.config_effort:
             print(f"[momoe] thinking level: {svc.config_effort} (reasoning_effort in the config; a request, or the "
                   "Chat settings shared with other apps, can set its own)", flush=True)
+    if cfg.get("restore_thinking") is not None:
+        if not isinstance(cfg["restore_thinking"], bool):
+            raise SystemExit(f"[momoe] config \"restore_thinking\" must be true or false, not {cfg['restore_thinking']!r}")
+        svc.restore_thinking = cfg["restore_thinking"]
+        if svc.restore_thinking:
+            print("[momoe] earlier answers sent back without their reasoning get it back (restore_thinking in the "
+                  "config)", flush=True)
     if cfg.get("preserve_thinking") is not None:        # like llama.cpp's --reasoning-preserve: opt-in
         if not isinstance(cfg["preserve_thinking"], bool):
             raise SystemExit(f"[momoe] config \"preserve_thinking\" must be true or false, not {cfg['preserve_thinking']!r}")

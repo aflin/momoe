@@ -6154,7 +6154,8 @@ def write_config(path: Path, cfg: dict):
 # #629: the run config's keys setup writes itself (and rewrites on every setup run); any other key is the user's - a
 # "sampling" or "mcp_servers" block, "allowed_hosts", "cors_origins" - and is kept when setup runs again
 SETUP_KEYS = frozenset({"exe", "args", "cwd", "tokenizer", "model_name", "log", "lib_dirs", "port", "backend", "env",
-                        "gpu", "gpus_asked", "layer_split", "host", "api_key", "draft_vocab", "vision"})
+                        "gpu", "gpus_asked", "layer_split", "host", "api_key", "draft_vocab", "vision",
+                        "restore_thinking"})                  # (an earlier value kept by write_setup_config itself)
 SETUP_ENV = frozenset({"STRATA_INK_DRAFTER", "STRATA_HIPBLASLT_TUNING", "STRATA_ROCBLAS_TUNING", "STRATA_RESIDENT_PIN", "STRATA_NO_ARENA_THP", "STRATA_MMQ_KQ", "STRATA_HC_Q8",
                        "STRATA_ROUTE_TAIL_SKIP"}) | frozenset(GFX1103_SWITCHES) | frozenset(GFX1150_SWITCHES)   # the "env" entries setup writes (the gfx1103 switches are setup's too: a re-run refreshes them, they do not linger)
 # 0.1.44 added these three, written for Unsloth's files only (unsloth_default_env).  In any other model's config they are the
@@ -6290,6 +6291,49 @@ def recommended_sampling(model_name) -> dict | None:
     return None
 
 
+def restore_thinking_key(cfg: dict) -> bool:
+    """Every config shows "restore_thinking" (serve/server.py: an earlier answer a client sends back without its
+    thinking gets the server's own back), so it is easy to find and change: --restore-thinking on / off sets it, else an
+    earlier config's value is kept, else false.  Setup writes it into each config it writes, --update into each installed
+    one (not a start: a start that is refused leaves the config as it was).  Returns whether cfg changed."""
+    if _restore_thinking is not None:
+        if cfg.get("restore_thinking") is not _restore_thinking:
+            cfg["restore_thinking"] = _restore_thinking
+            ok(f"restore_thinking: {'on' if _restore_thinking else 'off'} (--restore-thinking)")
+            return True
+        return False
+    if not isinstance(cfg.get("restore_thinking"), bool):
+        cfg["restore_thinking"] = False
+        return True
+    return False
+
+
+def rerun_args(cfg_path: Path) -> list[str]:
+    """The setup options that install this config's model again under the same name (and context): what `momoe run
+    unsloth` prints with --restore-thinking on.  [] when the model is not one of setup's families (--gguf)."""
+    try:
+        cfg = json.loads(Path(cfg_path).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(cfg, dict) or cfg.get("byo"):
+        return []
+    tag, best = config_tag(Path(cfg_path)), None
+    for table in (FAMILIES, GGML_FAMILIES, INKLING_FAMILIES):
+        for f, d in table.items():
+            t = d.get("tag") or ""
+            if tag.lower().startswith(t.lower()) and (best is None or len(t) > len(best[1])):
+                best = (f, t)
+    size = tag[len(best[1]):] if best is not None else ""
+    size = next((m for m in model_choices() if m.upper() == size.upper()), None) if size else None
+    if size is None:                                   # (setup's spelling of the size: a strata-<tag>.json is lower case)
+        return []
+    out = ["--family", best[0], "--model", size, "--config-name", Path(cfg_path).stem]
+    args = cfg.get("args") or []
+    if "--ctx" in args and args.index("--ctx") + 1 < len(args):
+        out += ["--context", str(args[args.index("--ctx") + 1])]
+    return out
+
+
 def write_setup_config(cfg_path: Path, cfg: dict, source: Path | None = None) -> None:
     """#629: setup's run config, written over an earlier one for the same model without losing what the user added
     to it: the keys setup does not write are carried over (carry_over), and the earlier file is kept as
@@ -6307,6 +6351,8 @@ def write_setup_config(cfg_path: Path, cfg: dict, source: Path | None = None) ->
         if not isinstance(old, dict):
             old = None
     kept = carry_over(old, cfg) if old is not None else []
+    if old is not None and isinstance(old.get("restore_thinking"), bool) and "restore_thinking" not in cfg:
+        cfg["restore_thinking"] = old["restore_thinking"]      # (--restore-thinking, when given, wins below)
     if "sampling" in kept and cfg["sampling"] == recommended_sampling(cfg.get("model_name")):
         kept.remove("sampling")                        # the block an earlier setup wrote: not the user's
     if "sampling" not in cfg and (sampling := recommended_sampling(cfg.get("model_name"))):
@@ -6315,6 +6361,7 @@ def write_setup_config(cfg_path: Path, cfg: dict, source: Path | None = None) ->
            "settings win)")
     if "images" in cfg and cfg["images"] is None:      # --images no (or not downloaded): no image section
         cfg.pop("images")
+    restore_thinking_key(cfg)
     bak = None
     if cfg_path.is_file() and old != cfg:
         bak = cfg_path.with_name(cfg_path.name + ".bak")
@@ -6584,7 +6631,7 @@ def update_install(have: list, a) -> int:
     for cfg_path in have:
         cfg = upgrade_config(cfg_path, json.loads(cfg_path.read_text(encoding="utf-8-sig")))
         refresh_shared_draft_vocab(cfg, mtp_done)
-        if point_draft_vocab(cfg):
+        if point_draft_vocab(cfg) | restore_thinking_key(cfg):   # Momoe: "restore_thinking" shown in every config
             write_config(cfg_path, cfg)
         if cfg.get("backend") == "hip" and WIN:
             hip_runtime_beside_exe(Path(cfg["exe"]).parent)   # #468 #461
@@ -9505,6 +9552,7 @@ HF_GGUF = re.compile(r"^hf:([\w.-]+/[\w.-]+)(?:@([\w./-]+))?(?::(.+))?$")
 HF_URL = re.compile(r"^https?://huggingface\.co/([\w.-]+/[\w.-]+)(?:/(?:resolve|blob|tree)/([\w.-]+)(?:/(.*))?)?/?$")
 _hf_token = None                                       # the token this run uses (hf_token), None: none
 _byo_record = None                                     # --gguf: where the model came from, kept in its config ("byo")
+_restore_thinking = None                               # --restore-thinking on / off (None: kept, else false)
 
 
 class _DropAuthElsewhere(urllib.request.HTTPRedirectHandler):
@@ -10132,6 +10180,10 @@ def main() -> int:
                     help="NVIDIA: the CUDA toolkit of this model's engine. auto (default): CUDA 13; CUDA 12 (experimental) when a chosen card is older than CUDA 13 supports (Pascal, "
                          "Volta). 12 also runs with an older driver (Windows 528+, Linux 525+). docs/OLDER_GPUS.md")
     ap.add_argument("--check", action="store_true", help="only check this PC and exit")
+    ap.add_argument("--restore-thinking", choices=["on", "off"],
+                    help="give an earlier answer that a client sends back without its thinking (Unsloth Studio) the "
+                         "server's own back, so the conversation cache reuses the prompt instead of reading it again "
+                         "after each message (\"restore_thinking\" in the config; default off, shown as false)")
     ap.add_argument("--draft", choices=["on", "off"],
                     help="drafting (Momoe's ggml engine, and Inkling-2-Mini's drafter, opt-in: faster chat, not agent "
                          "work): a draft layer proposes several tokens a step and the model keeps "
@@ -10177,6 +10229,8 @@ def main() -> int:
                          "sycl = Intel Arc, EXPERIMENTAL: Linux, built from source (docs/INTEL_ARC.md)")
     ap.add_argument("--skip-build", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
+    global _restore_thinking
+    _restore_thinking = None if a.restore_thinking is None else a.restore_thinking == "on"
     if a.build_release:
         return build_release()
     if a.images == "qwen-image" or any((a.image_quant, a.image_backend, a.image_native, a.image_gpu_policy)):

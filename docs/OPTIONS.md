@@ -63,6 +63,7 @@ its question. "Engine" says which engine's setup uses it: **Strata** (Strata's e
 | `--vision yes\|no\|gpu\|cpu` | | pictures (off unless asked for; `none` is `no`): download the image encoder. `yes`: setup picks where it runs; `gpu` / `cpu` choose that on Strata's engine. On the ggml path it runs on the GPU on a Mac and the Spark, else on the CPU |
 | `--vision-tokens N` | | the most tokens a picture becomes, 1 or more. Default: Strata's engine 1,024 with the encoder on the GPU, 300 on the CPU; the ggml path 300. The Qwen3.6 architecture at least 1,024, which it needs to read text; Gemma 4 at most 512 (a picture is read in one batch) |
 | `--draft-vocab cjk\|en\|cyrillic\|fr` | | the tokens the draft layer can propose: `cjk` (with Chinese, Japanese and Korean; Strata's engine's default), `en` (English and code: less VRAM; the default of the Qwen3.6 architecture on the ggml path, the only ggml models that use it), `cyrillic`, `fr` |
+| `--restore-thinking on\|off` | | an earlier answer a client sends back without its thinking (Unsloth Studio) gets the server's own back, so the prompt is reused instead of read again after each message (`"restore_thinking"` in the config; every config shows it, `false` unless this is `on`; a value set by hand is kept) |
 | `--kv int8\|q4_0\|k8v4` | Strata | the KV cache's precision above 8K context (default `int8`) |
 | `--rope-scaling none\|linear\|yarn`, `--rope-scale F` | Strata | a context past the trained 262,144 tokens |
 | `--experimental-speed-projection on\|off\|GGUF` | Strata | EXPERIMENTAL, off by default: the speed control vector ([DETAILS.md](DETAILS.md#experimental-speed-projection-experimental-off-by-default)) |
@@ -166,6 +167,7 @@ Each is at the default given here unless set.
 | `reasoning_effort` | `none`, `low`, `medium`, `high` | the thinking level for requests that give none |
 | `reasoning_budget_tokens` | tokens; 0 (default): no limit | the most thinking tokens a reply takes; a request can set its own |
 | `preserve_thinking` | `true` / `false`; default: the chat template's | keep earlier turns' thinking in the prompt |
+| `restore_thinking` | `true` / `false`; default `false` | give an earlier answer the client sent back without its thinking the server's own back (and keep it), so the conversation cache reuses the prompt |
 | `anthropic_thinking` | `"model"` (default) or `"on_request"` | `"on_request"`: Anthropic requests think only when they ask to |
 | `idle_unload_s` | seconds; 0 (default): never | unload the model after this long without requests; the next request loads it again |
 | `min_free_vram_mib` | MiB; 0 (default): no check | load an unloaded model only when this much VRAM is free on the first GPU (else 503) |
