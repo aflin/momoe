@@ -156,21 +156,23 @@ tokens); Aider gets no token count for a reply cut off at the limit, so it recor
 
 ## 75 exercises
 
-The 50 above and 25 further ones (`subset25b.json`), for the models that ran both: the two that led the 50, and
-Qwen4-35B-A3B. Swift 1.5 and the others did not run the 25.
+The 50 above and 25 further ones (`subset25b.json`), for the models that ran both: the three that led the 50, and
+Qwen4-35B-A3B. The others did not run the 25.
 
 | Model | Quant | Passed of 75 | First try | The 50 | The 25 further | Tokens written | Per exercise passed | Hours: the 50 + the 25 | Ran on |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | Qwen3.8-Flash-Next | IQ3_XXS (ISTA GSQ-RCO) | 63 / 75 (84%) | 33 | 41 | 22 | 3.74M | 59.4K | 10.1 + 6.1 | PC, 2 cards |
 | Hy4-flash Maya-XS | IQ2_XXS | 62 / 75 (83%) | 32 | 39 | 23 | 1.01M | 16.3K | 14.9 + 5.6 | PC, 2 cards (the 50), DGX Spark, drafting (the 25) |
+| Swift 1.5 | IQ3_XXS (GSQ-RCO) | 62 / 75 (83%) | 27 | 39 | 23 | 1.18M | 19.0K | 3.0 + 2.1 | PC, 2 cards |
 | Qwen4-35B-A3B | UD-Q4_K_XL (Unsloth) | 40 / 75 (53%) | 12 | 29 | 11 | 852.8K | 21.3K | 3.6 + 1.6 | DGX Spark |
 
-- **Flash-Next and Hy4-flash Maya-XS stay level** over 75: 63 and 62 passes (84% and 83%), 33 and 32 on the first try,
-  Hy4-flash on 27% of Flash-Next's tokens (16.3K an exercise passed against 59.4K). On the 25 further exercises alone
-  they passed 22 and 23.
+- **Flash-Next, Hy4-flash Maya-XS and Swift stay level** over 75: 63, 62 and 62 passes (84%, 83%, 83%). Hy4-flash and
+  Swift used about a third of Flash-Next's tokens (16.3K and 19.0K an exercise passed against 59.4K), and Swift
+  finished the 75 in 5.1 hours on the same PC where Flash-Next took 16.2. Flash-Next passed more on the first try (33
+  against 32 and 27). On the 25 further exercises alone they passed 22, 23 and 23.
 - **Qwen4-35B-A3B at its default thinking level (high): 40 passes (53%)**, 12 on the first try, 21.3K tokens an
-  exercise passed. The 25 further exercises were harder for it than the 50 (44% against 58%); for the other two they
-  were not (88% and 92%). A run at `xhigh` is under way.
+  exercise passed. The 25 further exercises were harder for it than the 50 (44% against 58%); for the other three they
+  were not (88% to 92%). A run at `xhigh` is under way.
 - **Hours** are the exercises' own times summed (Aider's, the model's writing and the tests), on the machine named:
   they compare machines as much as models. Hy4-flash's 25 ran on the DGX Spark with drafting, its 50 on the PC's two
   cards. Qwen4 took 5.2 hours for all 75 on the Spark, a third of Flash-Next's 16.2 on the PC: it writes fewer tokens.

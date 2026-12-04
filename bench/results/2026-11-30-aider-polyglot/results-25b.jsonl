@@ -73,3 +73,28 @@
 {"model": "qwen4-35b-ud-q4_k_xl", "ex": "rust/word-count", "out": [false, true], "tok": 2794, "s": 69.00219917297363, "mal": 0, "to": 0, "part": "s25b", "ptok": 5890}
 {"model": "qwen4-35b-ud-q4_k_xl", "ex": "rust/ocr-numbers", "out": [false, false], "tok": 35322, "s": 725.8764309883118, "mal": 0, "to": 0, "part": "s25b", "ptok": 8183}
 {"model": "qwen4-35b-ud-q4_k_xl", "ex": "rust/alphametics", "out": [false, false], "tok": 21027, "s": 430.2829794883728, "mal": 0, "to": 0, "part": "s25b", "ptok": 9395}
+{"model": "swift-iq3_xxs", "ex": "go/bottle-song", "out": [false, true], "tok": 6110, "s": 113.29200601577759, "mal": 0, "to": 0, "part": "25b", "ptok": 7591}
+{"model": "swift-iq3_xxs", "ex": "go/forth", "out": [true], "tok": 23001, "s": 323.4417371749878, "mal": 0, "to": 0, "part": "25b", "ptok": 2353}
+{"model": "swift-iq3_xxs", "ex": "go/food-chain", "out": [false, true], "tok": 6754, "s": 124.21801614761353, "mal": 0, "to": 0, "part": "25b", "ptok": 9830}
+{"model": "swift-iq3_xxs", "ex": "go/pov", "out": [true], "tok": 9704, "s": 142.79041242599487, "mal": 0, "to": 0, "part": "25b", "ptok": 3214}
+{"model": "swift-iq3_xxs", "ex": "javascript/simple-linked-list", "out": [false, true], "tok": 12033, "s": 173.042733669281, "mal": 0, "to": 0, "part": "25b", "ptok": 8823}
+{"model": "swift-iq3_xxs", "ex": "javascript/pig-latin", "out": [true], "tok": 3946, "s": 59.645503759384155, "mal": 0, "to": 0, "part": "25b", "ptok": 2818}
+{"model": "swift-iq3_xxs", "ex": "javascript/killer-sudoku-helper", "out": [true], "tok": 3440, "s": 53.34759545326233, "mal": 0, "to": 0, "part": "25b", "ptok": 3481}
+{"model": "swift-iq3_xxs", "ex": "javascript/grade-school", "out": [false, false], "tok": 9321, "s": 137.4006531238556, "mal": 0, "to": 0, "part": "25b", "ptok": 7016}
+{"model": "swift-iq3_xxs", "ex": "javascript/state-of-tic-tac-toe", "out": [false, true], "tok": 26396, "s": 389.3532226085663, "mal": 0, "to": 0, "part": "25b", "ptok": 11896}
+{"model": "swift-iq3_xxs", "ex": "javascript/promises", "out": [false, false], "tok": 10989, "s": 162.39510035514832, "mal": 0, "to": 0, "part": "25b", "ptok": 9613}
+{"model": "swift-iq3_xxs", "ex": "java/change", "out": [false, true], "tok": 9629, "s": 150.5808300971985, "mal": 0, "to": 0, "part": "25b", "ptok": 10652}
+{"model": "swift-iq3_xxs", "ex": "java/wordy", "out": [false, true], "tok": 6034, "s": 106.88799023628235, "mal": 0, "to": 0, "part": "25b", "ptok": 24383}
+{"model": "swift-iq3_xxs", "ex": "java/sgf-parsing", "out": [false, true], "tok": 33502, "s": 507.93297290802, "mal": 0, "to": 0, "part": "25b", "ptok": 9670}
+{"model": "swift-iq3_xxs", "ex": "java/dominoes", "out": [false, true], "tok": 11142, "s": 180.30827522277832, "mal": 0, "to": 0, "part": "25b", "ptok": 20399}
+{"model": "swift-iq3_xxs", "ex": "java/react", "out": [true], "tok": 18171, "s": 261.51293873786926, "mal": 0, "to": 0, "part": "25b", "ptok": 2508}
+{"model": "swift-iq3_xxs", "ex": "cpp/bank-account", "out": [false, true], "tok": 39921, "s": 601.4558951854706, "mal": 0, "to": 0, "part": "25b", "ptok": 27839}
+{"model": "swift-iq3_xxs", "ex": "cpp/complex-numbers", "out": [false, true], "tok": 121303, "s": 1287.9281103610992, "mal": 0, "to": 0, "part": "25b", "ptok": 92196}
+{"model": "swift-iq3_xxs", "ex": "cpp/crypto-square", "out": [false, true], "tok": 73308, "s": 1134.6265461444855, "mal": 0, "to": 0, "part": "25b", "ptok": 46831}
+{"model": "swift-iq3_xxs", "ex": "rust/alphametics", "out": [true], "tok": 25240, "s": 359.9854097366333, "mal": 0, "to": 0, "part": "25b", "ptok": 2328}
+{"model": "swift-iq3_xxs", "ex": "rust/ocr-numbers", "out": [false, true], "tok": 42716, "s": 677.8670582771301, "mal": 0, "to": 0, "part": "25b", "ptok": 7587}
+{"model": "swift-iq3_xxs", "ex": "rust/word-count", "out": [false, true], "tok": 2641, "s": 57.54364013671875, "mal": 0, "to": 0, "part": "25b", "ptok": 3914}
+{"model": "swift-iq3_xxs", "ex": "python/poker", "out": [true], "tok": 7684, "s": 110.80242872238159, "mal": 0, "to": 0, "part": "25b", "ptok": 2163}
+{"model": "swift-iq3_xxs", "ex": "python/rest-api", "out": [false, true], "tok": 14123, "s": 212.9068706035614, "mal": 0, "to": 0, "part": "25b", "ptok": 11107}
+{"model": "swift-iq3_xxs", "ex": "python/dominoes", "out": [true], "tok": 9294, "s": 138.55222725868225, "mal": 0, "to": 0, "part": "25b", "ptok": 2369}
+{"model": "swift-iq3_xxs", "ex": "python/react", "out": [false, true], "tok": 12763, "s": 203.0465760231018, "mal": 0, "to": 0, "part": "25b", "ptok": 10207}
