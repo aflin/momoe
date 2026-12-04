@@ -126,30 +126,36 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
 | Qwen3.6-35B-A3B (bartowski) IQ4_XS | 157.5* | 123.6* | - | 117.1* | 60.2* |
 | Ornith-1.5-35B-A3B IQ4_XS | 128.8* | 104.1* | - | 92.7* | 49.3* (a 14 GiB pool: 31.2*) |
 | KAT-Coder-V2.5-Dev i-quality-v2 | 126.2* | 99.4* | - | 104.9* | 41.1* |
-| Nemotron 3.5 Bolt UD-IQ3_XXS | 29.7 | 28.4 | - | 37.5 (UD-Q3_K_XL) | 8.6 |
-| Ornith-1.5-122B-A10B UD-IQ3_XXS | 19.2 | 33.2* | - | 19.8* | 4.5 |
+| Nemotron 3.5 Bolt UD-IQ3_XXS | 34.0 | 28.4 | - | 37.5 (UD-Q3_K_XL) | 8.6 |
+| Ornith-1.5-122B-A10B UD-IQ3_XXS | 19.4 | 33.2* | - | 19.8* | 4.5 |
 | GLM-5.3-Flash UD-IQ3_XXS | does not fit a 12 GB card | 19.7* | - | 4.6 (a 25 GiB pool) | 1.4 |
 | GLM-5.3-Flash UD-IQ2_XXS | 4.7 (two cards, from the SSD) | - | - | 5.3 (a 26 GiB pool) | - |
-| Ling-3.2-air IQ3_XXS | 33.0 | - | - | - | - |
-| Ling-3.0-flash IQ3_XXS | 35.6 | - | - | - | - |
-| Ling-3.0-flash Sante IQ3_XXS | 33.5 | - | - | 27.0* | - |
+| Ling-3.2-air IQ3_XXS | 37.3 | - | - | - | - |
+| Ling-3.0-flash IQ3_XXS | 42.0 | - | - | - | - |
+| Ling-3.0-flash Sante IQ3_XXS | 42.6 | - | - | 27.0* | - |
 | MiMo-V2.6-Flash-MOPD BPW2.5 | 5.4 (from the SSD) | TBD | - | 7.0 (a 25 GiB pool) | - |
 | MiMo-V2.5 UD-IQ2_XXS | 5.9 (from the SSD) | TBD | - | 6-9 (single runs) | - |
 | MiniMax M3.1 Flash UD-IQ2_XXS | 2.8 (two cards, from the SSD) | TBD | - | 2.7 (a 20 GiB pool) | - |
-| Flint 40B-A2.5B | 89.9 (UD-IQ3_XXS) / 65.7 (UD-Q4_K_XL) | 73.2 (UD-Q4_K_XL) | - | 84.4 (UD-Q4_K_XL) | 42.2 (UD-IQ3_XXS) |
-| Nemotron 3.5 Lightning 30B-A3B | 71.1 (UD-IQ3_XXS) / 38.7 (UD-Q4_K_XL) | 66.9 (UD-Q4_K_XL) | - | 89.9 (UD-Q4_K_XL) | 25.9 (UD-IQ3_XXS) |
-| Gemma 4 26B-A4B | 92.4 (UD-IQ3_XXS) / 75.2 (UD-Q4_K_XL) | 59.3 (UD-Q4_K_XL) | - | 85.2 (UD-Q4_K_XL) | 28.8 (UD-IQ3_XXS) |
+| Flint 40B-A2.5B | 113.1 (UD-IQ3_XXS) / 71.9 (UD-Q4_K_XL) | 73.2 (UD-Q4_K_XL) | - | 84.4 (UD-Q4_K_XL) | 42.2 (UD-IQ3_XXS) |
+| Nemotron 3.5 Lightning 30B-A3B | 78.6 (UD-IQ3_XXS) / 24.0 (UD-Q4_K_XL, see below) | 66.9 (UD-Q4_K_XL) | - | 89.9 (UD-Q4_K_XL) | 25.9 (UD-IQ3_XXS) |
+| Gemma 4 26B-A4B | 92.4 (UD-IQ3_XXS) / 84.0 (UD-Q4_K_XL) | 59.3 (UD-Q4_K_XL) | - | 85.2 (UD-Q4_K_XL) | 28.8 (UD-IQ3_XXS) |
 | LFM2.5-24B-A2B | 75.9 (UD-Q4_K_XL) | 134.0 | 6.9 | 104.3 | 59.0 (11.9 as an 8 GB Mac) |
 | LFM2.5-8B-A1B UD-Q4_K_XL | 305.5 | 161.7 | 16.6 | 185.3 | 43.1 (as an 8 GB Mac) |
 | DeepSeek-V4.1-Flash IST-DAS 2.00 bpw | 3.8 (`strata-dsv41`) | 19.2 (DSpark) | - | 7.4 | - |
 | Inkling-2-Mini UD-IQ4_XS | 46.4 (`strata-inkling`) | 51.5 | - | 41.6 | 14.8 |
-| GigaChat4 37B-A4B Q4_K_M | 46.3 | 68.2 | - | 68.2 | 18.2 (a 14 GiB pool) |
-| Hy4-flash Maya-XS (IQ2_XXS) | 18.6 (two cards, 128K: 23.5) | 29.7* | - | 13.3 (a 30 GiB pool) | 3.8 (a 13 GiB pool, from the SSD) |
+| GigaChat4 37B-A4B Q4_K_M | 58.4 | 68.2 | - | 68.2 | 18.2 (a 14 GiB pool) |
+| Hy4-flash Maya-XS (IQ2_XXS) | 20.8 (two cards at 128K: 22.3) | 29.7* | - | 13.3 (a 30 GiB pool) | 3.8 (a 13 GiB pool, from the SSD) |
 | Flash-Next NVFP4 | Strata's own packs: a PC with an NVIDIA card only, not tested in MoMoE | | | | |
 
 - **Engines:** on the PC, Strata's engine runs the Flash-Next and Qwen3.6 families, and `momoe-cuda` runs the rest
   (Ornith-35B on `momoe-cuda` would be 63.9). Elsewhere it's `momoe-cuda` on the Spark and the Jetson, and
   `momoe-metal` on the Macs. Inkling-2-Mini runs on Strata's Inkling engine everywhere (CUDA, or Metal on a Mac).
+- **The PC's `momoe-cuda` rows** were measured again on 2026-12-03, after that engine's CPU experts got faster and long
+  prompt batches started reading the next layer's experts ahead: writing +4% to +26% against the engine before, the
+  same day; old and new numbers, the server benchmark's prompts and the stage-ahead rule in
+  [bench/results/2026-12-03-momoe-cuda-speed](bench/results/2026-12-03-momoe-cuda-speed). Lightning UD-Q4_K_XL is the
+  exception: about 24 tok/s with both engines, against 38.7 on 2026-10-22, measured the same way; an earlier change
+  slowed it, not found yet.
 - **Checked:** every model's output against llama.cpp's, and the server's chat and tool calls (whole, streamed, after
   the result). For the newer ports (Ling-3.0-flash, MiMo, MiniMax, GigaChat4, Hy4-flash) the check is the KL of the
   next-token probabilities on llama.cpp's own answer, in their [bench/results](bench/results) folders.
@@ -157,17 +163,18 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
   Coder 1,931 / 2,615, Swift 1,196 / 2,163, Unsloth's UD-IQ4_XS 213 / 265 (88 GB, more than the RAM: with ~52 GB
   free; 108 / 157, writing 14.2, with 36 GB free), the Qwen3.6 family 3,081-3,767 / 3,974-4,521.
 - **Ling-3.0-flash** (and its Sante fine-tune, the same engine): on the PC the CPU computes the experts the card
-  does not hold, and prompts read at 1,189 / 1,494 tok/s (4K / 16K tokens). Its 54-56 GB file has to be in the RAM's
+  does not hold, and prompts read at 1,870 / 2,140 tok/s (4K / 16K tokens). Its 54-56 GB file has to be in the RAM's
   file cache: the first answer after another large model ran is slow (9-12 tok/s) until it is again. On the M1 Ultra
   setup drafts with its MTP layer (without drafting 16.7 tok/s); the plain model there is not measured yet.
 - **Ling-3.2-air** (inclusionAI, November 2026; Ling-3.0-flash's architecture, 5.5B active, stronger at agent work by its
-  card): the same engine. On the PC the server's benchmark gave chat 30.6 / 32.2 tok/s (thinking off / on), 16K prompts
-  1,498, agent sessions 29.7 / 35.1; drafting with its MTP layer is slower there (32-33 -> 27-28 tok/s with two drafts).
+  card): the same engine. On the PC the server's benchmark gave chat 35.1-38.1 tok/s (thinking off), 16K prompts
+  1,508, agent sessions 33.6-42.3 (three short sessions: they vary with this model); drafting with its MTP layer was
+  slower there (32-33 -> 27-28 tok/s with two drafts, measured before 2026-12-03).
   Its GGUFs come from the vision checkpoint; pictures are not read yet. IQ4_XS and Q4_K_M are in setup's size menu, not
   measured yet ([bench/results/2026-11-28-ling32air](bench/results/2026-11-28-ling32air)).
 - **GigaChat4-37B-A4B** (Giga, November 2026; Gated DeltaNet + sparse MLA, 4B active; non-commercial use by
   individuals only): against llama.cpp's PR built on each machine, KL 0.0008-0.0060 on four prompts up to 9,901 tokens.
-  Prompts read at 1,711 / 1,981 tok/s on the PC (4K / 16K; llama.cpp's PR at its best placement 497-515), 2,032 / 1,761
+  Prompts read at 2,187 / 2,426 tok/s on the PC (4K / 16K; llama.cpp's PR at its best placement 497-515), 2,032 / 1,761
   on the Spark, 797 / 641 on the M1 Ultra; llama.cpp's PR wrote 43-45 / 56-58 / 34-35 tok/s there
   ([bench/results/2026-11-27-gigachat4](bench/results/2026-11-27-gigachat4)). Its MTP block drafts (`setup --draft
   on`: `--mtp 1`) but setup leaves it out: on the Spark it took chat with thinking from 68.0 to 79.4 tok/s and the
@@ -178,8 +185,8 @@ tokens of conversation and 55-60 at 100K, with the same share of experts found i
   the SSD as needed): checked against llama.cpp (15fcfc735: later llama.cpp refuses these files) on the PC and the
   Spark, KL 0.0027-0.0082. Prompts read at 594 / 632 tok/s on the PC (llama.cpp at its best 189, writing 18.0), 578 /
   579 on the Spark (llama.cpp 521, writing 17-20), 243 / 227 on the M1 Ultra, 46 / 42 on the M4 Air. On the PC's two
-  cards at 128K it writes 23.5 tok/s in chat and 20.5 in an agent session (1024-token chunks; prompts 396 / 388), 19.4
-  / 18.0 with 4096-token chunks (prompts 476 / 472)
+  cards at 128K it writes 24.1 tok/s in chat and 21.0 in an agent session (1024-token chunks; prompts 474 / 464,
+  2026-12-03), 19.4 / 18.0 with 4096-token chunks (prompts 476 / 472, before 2026-12-03)
   ([bench/results/2026-12-01-hy4-speed](bench/results/2026-12-01-hy4-speed)). On a 64 GB Mac
   setup keeps a 29-30 GiB pool ([bench/results/2026-11-27-hy4](bench/results/2026-11-27-hy4)). Drafting: Tencent's
   file has no MTP layer; AngelSlim's Q4_K_M_MTP_Q8_0 carries one, read from that file as it is (`setup --draft on`
@@ -231,23 +238,24 @@ Writing speed in tokens per second. llama.cpp is shown at the best of the placem
 cache of G on the GPU, llama.cpp's own expert cache since 2026-10-07). \* = drafting, both sides with the same MTP
 layer. "MoMoE" is with setup's config, on the same prompt as llama.cpp's, not the one in the table above, so with
 drafting (\*) it can differ from it: how many drafted tokens are kept depends on the text (on this chat 85-89%, so
-the PC's Flash-Next wrote 65.5-76.7 here against 57.9 above).
+the PC's Flash-Next wrote 65.5-76.7 here against 57.9 above). The PC's `momoe-cuda` rows were measured again on
+2026-12-03; llama.cpp's are from their first runs (October-November 2026).
 
 | Model | MoMoE | llama.cpp |
 | --- | ---: | ---: |
 | **PC** (RTX 4070 Ti 12 GB) | | |
 | Qwen3.8-Flash-Next IQ3_XXS | 65.5-76.7* | 23.1 (MoE cache 5 GiB; its default fit 22.5) |
 | Ornith-1.5-35B-A3B IQ4_XS | 131.6-153.5* | 77.8 (MoE cache 8 GiB; its default fit 57.2; drafting 63.5*) |
-| Ornith-1.5-122B-A10B UD-IQ3_XXS | 19.2 | 4.62 (48 on CPU) |
-| Ling-3.0-flash Sante IQ3_XXS | 33.5 | 27.4 (MoE cache 6 GiB; 38 on CPU 26.7) |
+| Ornith-1.5-122B-A10B UD-IQ3_XXS | 19.4 | 4.62 (48 on CPU) |
+| Ling-3.0-flash Sante IQ3_XXS | 42.6 | 27.4 (MoE cache 6 GiB; 38 on CPU 26.7) |
 | MiMo-V2.6-Flash-MOPD BPW2.5 | 5.4 | 5.1-5.8 (every expert on CPU; other placements not tried) |
 | MiMo-V2.5 UD-IQ2_XXS | 5.9 | 5.7-6.4 (every expert on CPU; other placements not tried) |
 | GLM-5.3-Flash UD-IQ2_XXS (+ RTX 3060) | 4.5-5.8 (the 4070 Ti alone: 3.8) | 4.0-5.4 (every expert on CPU, the 4070 Ti; other placements not tried) |
 | MiniMax M3.1 Flash UD-IQ2_XXS (+ RTX 3060) | 2.9-3.8 | 2.8-3.1 (every expert on CPU; other placements not tried) |
-| Nemotron 3.5 Bolt UD-IQ3_XXS | 29.7 (server 30.0, sampled 30.6) | 26.2 (26.1) |
-| Nemotron 3.5 Lightning UD-IQ3_XXS / UD-Q4_K_XL | 71.1 / 38.7 | 65.3 (24 on CPU) / 40.2 (36) |
-| Gemma 4 26B-A4B UD-IQ3_XXS / UD-Q4_K_XL | 92.4 / 75.2 | 90.5 at 32K context (4 on CPU) / 54.8 (11) |
-| Flint UD-IQ3_XXS / UD-Q4_K_XL | 89.9 / 65.7 | 102.6 (15 on CPU) / 58.5 (30) |
+| Nemotron 3.5 Bolt UD-IQ3_XXS | 34.0 (server 31.7) | 26.2 (26.1) |
+| Nemotron 3.5 Lightning UD-IQ3_XXS / UD-Q4_K_XL | 78.6 / 24.0 | 65.3 (24 on CPU) / 40.2 (36) |
+| Gemma 4 26B-A4B UD-IQ3_XXS / UD-Q4_K_XL | 92.4 / 84.0 | 90.5 at 32K context (4 on CPU) / 54.8 (11) |
+| Flint UD-IQ3_XXS / UD-Q4_K_XL | 113.1 / 71.9 | 102.6 (15 on CPU) / 58.5 (30) |
 | LFM2.5-24B-A2B UD-Q4_K_XL | 75.9 | 105.1 (10 on CPU) |
 | LFM2.5-8B-A1B UD-Q4_K_XL | 305.5 | 305.8 |
 | **Spark** (128 GB shared) | | |
