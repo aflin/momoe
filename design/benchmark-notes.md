@@ -42,6 +42,14 @@ call (whole and streamed) and answered after the tool's result; Lightning and Ge
 
 ## Against llama.cpp
 
+How the README's table reads: writing speed in tokens per second. llama.cpp is shown at the best of the placements tried: "N on CPU" is
+`--n-cpu-moe N` (the experts of N layers in RAM); "MoE cache G" is `--cpu-moe --moe-cache-mib` (every expert in RAM, a
+cache of G on the GPU, llama.cpp's own expert cache since 2026-10-07). \* = drafting, both sides with the same MTP
+layer. "MoMoE" is with setup's config, on the same prompt as llama.cpp's, not the one in the README's speed table, so
+with drafting (\*) it can differ from it: how many drafted tokens are kept depends on the text (on this chat 85-89%, so
+the PC's Flash-Next wrote 65.5-76.7 here against 57.9 in the speed table). The PC's `momoe-cuda` rows were measured again on
+2026-12-03; llama.cpp's are from their first runs (October-November 2026).
+
 - **Drafting rows (\*):** llama.cpp drafts with the same MTP layer (`llama-server --spec-type draft-mtp`, b11724), shown
   at its best number of drafted tokens (2-4); MoMoE drafts 4. Both sides: greedy, the same prompt, 400 tokens (MoMoE:
   its engine, the answer's second half; llama.cpp: its server's own timing over all 400). On the M1 Ultra, without
@@ -156,6 +164,28 @@ tok/s).
   needed 6.45 of 5.33 GiB and crashed). `MOMOE_METAL_MARGIN_MIB`, `MOMOE_NO_METAL_FIT=1`.
 
 ## The two-card measurements
+
+How the helper tier works: the main card runs the model as it would alone, the helper card holds the next experts in
+line and computes them itself, and the RAM holds the rest. Each expert is in one place only: what the main card lets go
+moves down to the helper, and the helper's evictions move to RAM. With Flash-Next IQ3_XXS it left 19.0 GB of the PC's
+memory available against 8.6 GB on one card (2026-10-24), and with Unsloth's 88 GB UD-IQ4_XS (larger than the RAM)
+prompts read about twice as fast. The answers are not bit-identical to one card's.
+
+The Qwen3.6 family (Qwen3.6, Ornith-1.5-35B, KAT-Coder) runs on two cards too, but only when asked: `--gpus a,b`
+(a layer split) or `--gpus a,b --helper-tier`. A second card is no clear gain there, because one 12 GB card already
+holds most of its experts. Measured with Ornith-1.5-35B IQ4_XS on the same two cards (the 3060 also holding ~3.9 GB of
+another program), `tools/strata_bench.py`, 2026-10-23, tok/s:
+
+| | one card | layer split | `--helper-tier` |
+| --- | ---: | ---: | ---: |
+| 32K context: short chat / agent session | 126.3 / 136.6 | 128.3 / 106.6 | 130.8 / 130.8 |
+| 32K context: reads a 16K-token prompt | 4,475 | 3,569 | 3,513 |
+| 256K context: short chat / agent session | 103.5 / 114.3 | 121.7 / 110.3 | 127.2 / 118.0 |
+| 256K context: reads a 16K-token prompt | 4,459 | 3,712 | 3,497 |
+
+With a large context (where the KV cache takes the card's room for experts) the helper writes short chats ~20%
+faster; agent sessions are about the same and long prompts ~20% slower. (256K: the English draft vocabulary, for the
+split's room.) Its helper does not compute prompt rows for this family: the primary card reads them.
 
 The helper tier with a 262K context: the KV cache leaves the 4070 Ti room for fewer experts (1,071 instead of about
 2,850). In everyday use with that config (2026-10-18, 7 answers of 115-4,572 tokens), it wrote 43.6-56.1 tok/s with a
