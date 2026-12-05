@@ -2124,6 +2124,23 @@ static bool ggml_cuda_should_fuse_mul_mat_vec_q(const ggml_tensor * tensor) {
         return false;
     }
 
+    // Momoe: on the GB10 (DGX Spark) a fused gate+up of the routed experts in these formats is slower than two kernels
+    // (16 of 512 experts, 1536 x 1536, one token: IQ2_XXS 156 -> 101 us, IQ2_XS 160 -> 109, IQ4_XS 216 -> 179, Q2_K
+    // 136 -> 114; IQ2_XXS / IQ4_XS 5-20% at 2048 x 512 to 6144 x 2048 too; IQ3_XXS, Q4_K, Q6_K, Q8_0 kept: as fast or
+    // faster fused).  MOMOE_GB10_MOE_FUSE=1 fuses them as before (a test)
+    static const bool gb10_fuse = getenv("MOMOE_GB10_MOE_FUSE") != nullptr;
+    if (!gb10_fuse && tensor->op == GGML_OP_MUL_MAT_ID && GGML_CUDA_CC_IS_NVIDIA(cc) && cc == GGML_CUDA_CC_DGX_SPARK) {
+        switch (src0->type) {
+            case GGML_TYPE_IQ2_XXS:
+            case GGML_TYPE_IQ2_XS:
+            case GGML_TYPE_IQ4_XS:
+            case GGML_TYPE_Q2_K:
+                return false;
+            default:
+                break;
+        }
+    }
+
     return use_mul_mat_vec_q;
 }
 
