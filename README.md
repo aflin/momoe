@@ -143,6 +143,10 @@ How each number was measured: [design/benchmark-notes.md](design/benchmark-notes
 Tokens per second, on the same prompt. llama.cpp is shown with the best of the settings tried. \* = with drafting,
 both using the model's own draft layer. How the settings were chosen: [design/benchmark-notes.md](design/benchmark-notes.md#against-llamacpp).
 
+MoMoE's numbers here come from a different test than the table above: the prompt llama.cpp was given, sometimes run
+several times (the ranges). So a few differ from the table above, most of all with drafting (\*), whose speed depends
+on the text: Flash-Next on the PC wrote 57.9 tok/s in the table above and 65.5-76.7 here.
+
 | Model | MoMoE | llama.cpp |
 | --- | ---: | ---: |
 | **PC** (RTX 4070 Ti 12 GB) | | |
