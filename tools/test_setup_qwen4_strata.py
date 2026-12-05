@@ -92,5 +92,16 @@ class OldQwen4Config(unittest.TestCase):
         self.assertIsNone(self.note({**old, "model_name": "flint-40b-a2.5b-ud-iq3_xxs"}, self.PC))
 
 
+class OneCard(unittest.TestCase):
+    def test_no_two_card_offer(self):                 # measured slower split across two cards
+        cfg = {"exe": "/r/engine/" + setup.Q4_EXE, "args": [], "gpu": 1}
+        two = [{"index": 0, "name": "RTX 3060", "vram_gb": 12.0, "arch": "86", "unified": False},
+               {"index": 1, "name": "RTX 4070 Ti", "vram_gb": 12.0, "arch": "89", "unified": False}]
+        with mock.patch.object(setup, "gpus", return_value=two), mock.patch.object(setup, "say"), \
+                mock.patch.object(setup, "ok"), mock.patch.object(setup, "write_config"):
+            got = setup.offer_together(Path("/c/qwen4-35b-ud-q4_k_xl.json"), dict(cfg), yes=True)
+        self.assertEqual(got, cfg)
+
+
 if __name__ == "__main__":
     unittest.main()

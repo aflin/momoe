@@ -2531,6 +2531,9 @@ def offer_together(cfg_path: Path, cfg: dict, yes: bool) -> dict:
     saved in its config)."""
     if isinstance(cfg.get("gpu"), list) or cfg.get("gpus_asked") or two_gpus_opt_in_family(cfg_path):
         return cfg                                     # (Qwen3.6-35B-A3B: two cards only when asked for)
+    if Path(str(cfg.get("exe"))).name == Q4_EXE:       # Momoe: Qwen4's engine is faster on one card (RTX 4070 Ti +
+        return cfg                                     # RTX 3060 split: chat 78.5 / agent 79.3 tok/s, prompts 2,062 /
+                                                       # 2,670 against the 4070 Ti alone's 93.9 / 103.9, 3,864 / 4,309)
     found = gpus()
     can = together_ok(found)
     if not can:
