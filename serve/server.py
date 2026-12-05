@@ -518,8 +518,8 @@ def start_failure_hint(log: str | None, offset: int) -> str:
         return ""
     if DRAFT_HEAD_FAIL not in text:
         return ""
-    said = [x.strip()[len("momoe mtp: "):] for x in text.splitlines()
-            if x.strip().startswith("momoe mtp: ") and ("draft head over" in x or "hint:" in x)]
+    said = [x.strip().split(" mtp: ", 1)[1] for x in text.splitlines()             # (the engine's prefix: momoe or strata)
+            if x.strip().startswith(("momoe mtp: ", "strata mtp: ")) and ("draft head over" in x or "hint:" in x)]
     return ". mtp: " + DRAFT_HEAD_FAIL + ". " + (" ".join(said) if said else "Hint: " + DRAFT_HEAD_HINT)
 
 
@@ -764,7 +764,7 @@ class ConvCacheLog:
     # #879: these two completed recovery messages follow ConversationCache::clear(), which removes every parked
     # entry and its retained K/V.  Keep history counters: the clear is not a cache park or restore event.
     CLEARED = re.compile(
-        r"momoe serve: after non-finite logits \(#879\): (?:the restored session replaces the live one; dropped \d+ parked "
+        r"(?:momoe|strata) serve: after non-finite logits \(#879\): (?:the restored session replaces the live one; dropped \d+ parked "
         r"conversations?|dropped the live session, \d+ checkpoints?, \d+ parked conversations? and \d+ idle slots? "
         r"\(\d+ running slots? not kept after their reply\); reading this prompt from token 0)$")
     EVENT = re.compile(r"conversation cache: (parked|skipped|restored) (\d+) tokens.*?parked=(\d+) bytes=(\d+)"

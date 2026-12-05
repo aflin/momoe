@@ -5324,6 +5324,7 @@ def update_installed_engine(toolkit=None) -> None:
         update_installed_engine(13)
         if (engine_dir(12) / "BUILD.json").exists():
             update_installed_engine(12)
+        update_q4_engine()                             # Momoe: Qwen4's engine (engine-q4), when installed
         return
     eng = engine_dir(toolkit)
     info = eng / "BUILD.json"
@@ -5567,6 +5568,77 @@ def cmake_build(src, bdir, target, defs, vcvars, bat_name):
 
 
 ENGINE_SOURCES = ("CMakeLists.txt", "cmake", "src", "include", "third_party/ggml")
+# Momoe: Qwen4-35B-A3B's engine - upstream Strata 0.2.27's engine source (engine-q4/, its README), compiled at the
+# model's shape (q4_lite) into engine/momoe-q4.  Its own ggml and gguf-py (engine-q4/third_party); its conversion tools
+# in engine-q4/tools.  Built only when Qwen4 is installed on a separate NVIDIA card.
+Q4_SOURCES = ("engine-q4",)
+Q4_EXE = "momoe-q4.exe" if WIN else "momoe-q4"
+Q4_STAMP = "BUILD-q4.json"
+
+
+def build_q4_engine(archs, yes=True) -> Path:
+    """engine/momoe-q4 from engine-q4/ for these CUDA architectures; compiled when missing, when its source changed or
+    when a card it has no code for is added."""
+    eng = engine_dir(13)
+    eng.mkdir(exist_ok=True)
+    stamp = eng / Q4_STAMP
+    meta = json.loads(stamp.read_text(encoding="utf-8")) if stamp.exists() else {}
+    src = source_hash(Q4_SOURCES)
+    archs = sorted({int(x) for x in archs} | {int(x) for x in meta.get("archs", [])})
+    if (eng / Q4_EXE).exists() and meta.get("src") == src and set(archs) <= set(meta.get("archs", [])):
+        return eng / Q4_EXE
+    nvcc, vcvars = install_build_tools({"arch": archs[-1], "archs": archs, "toolkit": 13}, yes)
+    if not nvcc:
+        fail("no CUDA toolkit to compile Qwen4's engine", "install the NVIDIA CUDA toolkit and run setup again")
+    say("  Compiling Qwen4's engine (engine-q4, 10-20 minutes, once) ...")
+    bdir = ROOT / "build-q4"
+    cmake_build(ROOT / "engine-q4", bdir, "strata",
+                ["-DSTRATA_ENABLE_CUDA=ON", "-DSTRATA_BUILD_TESTS=OFF", "-DSTRATA_Q6K_EXPERTS=ON", "-DSTRATA_GEOMETRY=q4_lite",
+                 "-DSTRATA_BUILD_INKLING=OFF", "-DSTRATA_BUILD_INKLING2=OFF", "-DSTRATA_BUILD_LING32=OFF",
+                 f"-DCMAKE_CUDA_ARCHITECTURES={';'.join(str(x) for x in archs)}", f"-DCMAKE_CUDA_COMPILER={nvcc}",
+                 *toolkit_root_defs(nvcc), *host_compiler_defs(True)],
+                vcvars, "build-q4.bat")
+    shutil.copy2(bdir / ("strata.exe" if WIN else "strata"), eng / Q4_EXE)
+    stamp.write_text(json.dumps({"src": src, "archs": archs, "source": "local"}, indent=1), encoding="utf-8")
+    ok(f"Qwen4's engine: {eng / Q4_EXE}")
+    return eng / Q4_EXE
+
+
+def update_q4_engine() -> None:
+    """Before a start / in --update: Qwen4's engine compiled again when engine-q4/ changed (a git pull); a failure keeps
+    the installed one."""
+    stamp = engine_dir(13) / Q4_STAMP
+    if not stamp.exists() or not (engine_dir(13) / Q4_EXE).exists():
+        return
+    meta = json.loads(stamp.read_text(encoding="utf-8"))
+    if meta.get("src") == source_hash(Q4_SOURCES):
+        return
+    try:
+        build_q4_engine(meta.get("archs") or [], yes=True)
+    except (Exception, SystemExit) as e:
+        warn(f"could not compile Qwen4's engine again{'' if isinstance(e, SystemExit) else f' ({e})'}: the installed one runs")
+
+
+def qwen4_strata_prepare(first: Path, pack: Path) -> tuple[Path, Path]:
+    """Qwen4-35B-A3B on Strata's engine, from Unsloth's GGUF (upstream's recipe and tools, engine-q4/tools): the
+    40-block trunk view of the first file (byte-exact slices of its tensors; ~24 GB beside it), the pack (its small
+    tensors in the engine's 16-bit form) and the neutral 40 x 256 expert profile.  Each made once.  Returns
+    (trunk, profile)."""
+    tools = ROOT / "engine-q4" / "tools"
+    trunk = first.with_name("qwen4-35b-a3b-trunk40.gguf")
+    if not trunk.exists() or trunk.stat().st_size == 0:
+        say("  Writing the model's trunk view for Qwen4's engine (one time, ~24 GB beside the model) ...")
+        tmp = trunk.with_name(trunk.name + ".tmp")
+        run([sys.executable, str(tools / "qwen4_split_gguf.py"), "--gguf", str(first), "--out", str(tmp)], quiet=True)
+        os.replace(tmp, trunk)
+    if not (pack / "index.txt").exists():
+        run([sys.executable, str(tools / "iq_pack.py"), "--gguf", str(trunk), "--out", str(pack), "--compat-bf16"], quiet=True)
+    profile = pack / "expert-profile-40x256.bin"
+    if not profile.exists():
+        run([sys.executable, str(tools / "make_profile.py"), "--no-base", "--n-layer", "40", "--n-expert", "256",
+             "--out", str(profile)], quiet=True)
+    ok(f"prepared for Qwen4's engine: {trunk.name}, the pack and its expert profile")
+    return trunk, profile
 VISION_SOURCES = ("tools/vision",)
 
 
@@ -8084,6 +8156,14 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
                 fail("the engine did not build", f"see {ROOT / 'build-metal' / 'cmake.build.log'}")
             stamp_ggml_build(exe.parent)               # what update_ggml_engines compares against
             ok(str(exe))
+    elif family == "qwen4" and not unified and getattr(a, "vision", None) in (None, "no", "none"):
+        # Momoe: Qwen4-35B-A3B on a separate NVIDIA card runs upstream Strata's engine at its shape from the GGUF:
+        # measured on an RTX 4070 Ti (32K, no drafting): chat 93.5 / agent 101 tok/s, prompts 3,884 / 4,306 against
+        # momoe-cuda's 52.6 / 56.8 and 1,710 / 1,983, the same top tokens as llama.cpp (100% / 96.9% against 99.2% / 97.7%).
+        # Text only: --vision yes keeps momoe-cuda (its image encoder)
+        step(2, "building Qwen4's engine (only what changed is compiled; the first build takes 10-20 minutes)")
+        pip_install(requirement_lines() if REQUIREMENTS.exists() else PY_PACKAGES, "Python packages (cmake, the server's)")
+        exe = build_q4_engine(sorted({int(g["arch"]) for g in found}), a.yes)
     else:
         step(2, "building the engine (momoe-cuda: only what changed is compiled; the first build takes 10-20 minutes)")
         pip_install(requirement_lines() if REQUIREMENTS.exists() else PY_PACKAGES, "Python packages (cmake, the server's)")
@@ -8166,7 +8246,8 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
     if unified and not mac:
         vcuda = (nvcc, archs) if nvcc else (None, json.loads((ROOT / "build-cuda" / "BUILD.json").read_text(
             encoding="utf-8"))["archs"]) if prebuilt else None
-    vision = momoe_vision(a, family, fam, folder, paths[0], cuda=vcuda)
+    vision = None if Path(str(exe)).name == Q4_EXE else \
+        momoe_vision(a, family, fam, folder, paths[0], cuda=vcuda)   # (Qwen4's Strata engine: text only)
     if vision is None and getattr(a, "vision_tokens", None) is not None:
         warn("--vision-tokens: images are off for this model, so it is not used")
 
@@ -8291,6 +8372,11 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
     cfg_name = "ornith-mac" if mac and q == MAC_MODEL else tag   # (Ornith's Mac config keeps its first name)
     cfg_path = name_config(config_path_for(a.config_name, tag) if a.config_name else
                            config_dir() / f"{cfg_name.lower()}.json", a)
+    if Path(str(exe)).name == Q4_EXE:                  # Momoe: Qwen4 on Strata's engine (upstream's GGUF-path arguments)
+        trunk, profile = qwen4_strata_prepare(paths[0], pack)
+        args = ["--pack", str(pack), "--native", str(trunk), "--native-dense-gguf", str(trunk), "--ple-gguf", str(paths[1]),
+                "--expert-profile", str(profile), "--expert-cache", "auto", "--prefill", "4096", "--vram-reserve-mib", "512",
+                "--kv", "int8", "--spec", "2", "--max-context", str(ctx)]
     cfg = {"exe": str(exe), "args": args, "cwd": str(ROOT), "tokenizer": str(pack / "tokenizer"),
            "model_name": f"{fam['name']}-{size_of(q).lower()}", "log": str(ROOT / "logs" / (cfg_path.stem + ".log")),
            "port": port, "setup_tag": tag, "fit_max_tokens": True}   # (the model card's sampling: write_setup_config)

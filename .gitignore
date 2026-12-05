@@ -81,3 +81,4 @@ data/task_check/
 # docker/: the release oven's build tree (its tar.gz files go to /dist/)
 /oven/
 /.cache/
+/build-q4.bat
