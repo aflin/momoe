@@ -615,6 +615,12 @@ struct CpuExperts {
     std::vector<uint8_t> read_marks;                         // [layer][expert]: read once
     uint8_t * marks = nullptr;                               // this layer's (cpu_parts)
     std::vector<int> pre;                                    // the job's misses to pre-read
+    // the reads beside the computing (MOMOE_NO_READ_OVERLAP=1: all read first, as before): the pre-read's pieces in
+    // two runs, every expert's gate and up first, then their downs; a worker computes the up rows of an expert whose
+    // gate and up are read, else reads the next piece (after Project Maya's MAYA_GLM_STREAM_FETCH: an expert is computed
+    // as soon as its read lands)
+    std::atomic<int> rnext{0}, cnext{0};
+    std::vector<int> rleft;                                  // per miss: its gate and up pieces not read yet
 
     void start(int n) {
         n_threads = n;
@@ -676,27 +682,30 @@ struct CpuExperts {
         // -> 3.4-3.5; Ling-3.0-flash IQ3_XXS, in RAM, 0.3-0.8 s a run, 37 -> 37-42, its cold start 17 -> 37).
         // MOMOE_NO_PREREAD=1: the faults, as before
         static const bool preread = getenv("MOMOE_NO_PREREAD") == nullptr;
-        if (preread) {
-            const size_t CH = (size_t) 256 << 10;
-            const char * part[3] = {gate, up, down};
-            const size_t bytes[3] = {gate_bytes, up_bytes, down_bytes};
-            size_t per = 0;
-            for (int q = 0; q < 3; ++q) per += part[q] ? (bytes[q] + CH - 1) / CH : 0;
-            const int nt = (int) (pre.size() * per);
+        static const bool overlap = getenv("MOMOE_NO_READ_OVERLAP") == nullptr;
+        const size_t CH = (size_t) 256 << 10;
+        const char * part[3] = {gate, up, down};
+        const size_t bytes[3] = {gate_bytes, up_bytes, down_bytes};
+        int np[3];                                           // pieces per expert of each part (0: no such part)
+        for (int q = 0; q < 3; ++q) np[q] = part[q] ? (int) ((bytes[q] + CH - 1) / CH) : 0;
+        const int per_gu = np[0] + np[1], per = per_gu + np[2], n_pre = (int) pre.size();
+        auto read_piece = [&](int q, int mi, int k) {        // touch one piece of a miss's part: what is not in the page
+            const char * b = part[q] + (size_t) miss[mi].x * bytes[q] + (size_t) k * CH;   // cache is read now
+            const size_t len = std::min(CH, bytes[q] - (size_t) k * CH);
+            volatile char sink = 0;
+            for (size_t i = 0; i < len; i += 4096) sink += b[i];
+            (void) sink;
+        };
+        const bool lapped = preread && overlap && n_pre > 0 && per_gu > 0;
+        if (preread && !lapped) {
+            const int nt = n_pre * per;
             for (int u; (u = next.fetch_add(1)) < nt;) {
-                int k = (int) (u % per);
-                int q = 0;
+                int k = u % per, q = 0;
                 for (; q < 3; ++q) {
-                    if (!part[q]) continue;
-                    const int n = (int) ((bytes[q] + CH - 1) / CH);
-                    if (k < n) break;
-                    k -= n;
+                    if (k < np[q]) break;
+                    k -= np[q];
                 }
-                const char * b = part[q] + (size_t) miss[pre[u / per]].x * bytes[q] + (size_t) k * CH;
-                const size_t len = std::min(CH, bytes[q] - (size_t) k * CH);
-                volatile char sink = 0;
-                for (size_t i = 0; i < len; i += 4096) sink += b[i];
-                (void) sink;
+                read_piece(q, pre[u / per], k);
             }
             barrier();
             if (pr && tid == 0) { const double t = now_s(); prof_read += t - p0; p0 = t; }
@@ -707,7 +716,7 @@ struct CpuExperts {
         // (gate and up share their type and so their activation format: llama.cpp's qwen35moe files do)
         const auto * tg = gate ? ggml_get_type_traits_cpu(gate_type) : nullptr;
         const int ub = (n_ff + RB - 1) / RB, nu = (int) miss.size() * ub;
-        for (int u; (u = next.fetch_add(1)) < nu;) {
+        auto up_unit = [&](int u) {
             const Miss & M = miss[u / ub];
             const int r0 = (u % ub) * RB, r1 = std::min(n_ff, r0 + RB);
             const char * w = up + (size_t) M.x * up_bytes;
@@ -737,6 +746,37 @@ struct CpuExperts {
                         h[(size_t) (base + j) * n_ff + r] = v * v;
                     }
                 }
+        };
+        if (!lapped) {
+            for (int u; (u = next.fetch_add(1)) < nu;) up_unit(u);
+        } else {
+            // reads: [n_pre experts' gate and up pieces][n_pre experts' down pieces]; up units in the misses' order
+            const int n_gu = n_pre * per_gu, nt = n_pre * per;
+            for (;;) {
+                int c = cnext.load(std::memory_order_acquire);
+                if (c < nu && __atomic_load_n(&rleft[c / ub], __ATOMIC_ACQUIRE) == 0) {
+                    if (cnext.compare_exchange_weak(c, c + 1, std::memory_order_acq_rel)) up_unit(c);
+                    continue;
+                }
+                const int r = rnext.fetch_add(1, std::memory_order_acq_rel);
+                if (r < n_gu) {
+                    const int mi = pre[r / per_gu];
+                    const int k = r % per_gu;
+                    read_piece(k < np[0] ? 0 : 1, mi, k < np[0] ? k : k - np[0]);
+                    __atomic_sub_fetch(&rleft[mi], 1, __ATOMIC_ACQ_REL);
+                    continue;
+                }
+                if (r < nt) {
+                    read_piece(2, pre[(r - n_gu) / np[2]], (r - n_gu) % np[2]);
+                    continue;
+                }
+                if (c >= nu) break;
+#if defined(__x86_64__) || defined(_M_X64)
+                __builtin_ia32_pause();                      // (the next expert's gate and up still being read by another)
+#elif defined(__aarch64__)
+                __asm__ __volatile__("yield");
+#endif
+            }
         }
         barrier();
         if (pr && tid == 0) { const double t = now_s(); prof[1] += t - p0; p0 = t; }
@@ -782,6 +822,14 @@ struct CpuExperts {
                 pre.push_back(i);
                 if (marks) marks[miss[i].x] = 1;
             }
+        {                                                    // (the overlapped reads: each pre-read miss's gate and up
+            const size_t CH = (size_t) 256 << 10;            // pieces; the others are ready)
+            const int per_gu = (gate ? (int) ((gate_bytes + CH - 1) / CH) : 0) + (up ? (int) ((up_bytes + CH - 1) / CH) : 0);
+            rleft.assign(miss.size(), 0);
+            for (int i : pre) rleft[i] = per_gu;
+        }
+        rnext.store(0);
+        cnext.store(0);
         left.store(n_threads);
         { std::lock_guard<std::mutex> lk(mu); ++job; ajob.store(job, std::memory_order_release); }
         if (sleepers.load() > 0) cv.notify_all();            // (a worker counts itself before it checks job, under the lock)
