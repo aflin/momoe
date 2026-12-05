@@ -947,8 +947,11 @@ GGML_FAMILIES = {
                  # drafting with AngelSlim's MTP block (--draft on: a 101.5 GB download for its 3.7 GiB; only where the
                  # GPU shares the memory, as measured).  The Spark, Maya-XS, every expert in memory, the server's
                  # benchmark: chat 20.6 -> 27.0 (thinking off) / 28.2 (on), agent session 18.7 -> 22.4 / 18.5 -> 20.0;
-                 # the engine alone 21.9 -> 28.7 / 28.9 / 27.1 tok/s with 1 / 2 / 3 drafts (86% / 74% / 70% kept)
-                 "drafter": (HY4_MTP_FILE, "hy4flash-mtp", "--mtp-gguf", 3.7), "draft_args": ["--mtp", "1"],
+                 # the engine alone 21.9 -> 28.7 / 28.9 / 27.1 tok/s with 1 / 2 / 3 drafts (86% / 74% / 70% kept).
+                 # Two drafts on the Spark (2026-12-05, the server's benchmark, two rounds each): agent session
+                 # 21.6 / 22.6 -> 24.0 / 23.6 tok/s, chat and prompts the same; a Mac keeps one (two not measured there)
+                 "drafter": (HY4_MTP_FILE, "hy4flash-mtp", "--mtp-gguf", 3.7), "draft_args": ["--mtp", "2"],
+                 "mac_draft_args": ["--mtp", "1"],
                  "draft_opt_in": True, "drafter_unified_only": True,
                  # on a Mac its margin holds where every expert would just fit (64 GB: a 30 GiB pool, ~38 GiB of Metal)
                  "mac_margin_full_gib": 8,
@@ -8384,7 +8387,7 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
         # drafting pays only where (nearly) every expert is in memory (Ornith-122B, --mtp 3, 300 tokens: the Spark 26.4
         # -> 33.2 tok/s, the M1 Ultra with a 36 of 38.8 GiB pool 16.4 -> 19.8); from the SSD (the M4 Air, 11 GiB) or
         # with the CPU computing the experts (a 12 GB card) it is slower: 4.1-4.5 -> 4.0, 19.1 -> 12.5
-        args += fam["draft_args"]
+        args += fam["mac_draft_args"] if mac and fam.get("mac_draft_args") else fam["draft_args"]
     eargs = list(fam.get("engine_args", [])) + (list(fam.get("mac_args", [])) if mac else [])
     if (use_draft is False or use_draft is None and fam.get("card_no_draft") and not mac and not unified) and "--mtp" in eargs:
         # --draft off (or the answer), or a family whose own drafting does not pay on separate cards: left out

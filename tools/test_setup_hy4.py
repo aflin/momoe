@@ -36,7 +36,8 @@ class Hy4Family(unittest.TestCase):
         self.assertIn("hy4flash", setup.MOMOE_MENU)
 
     def test_drafting(self):
-        self.assertEqual(FAM["draft_args"], ["--mtp", "1"])
+        self.assertEqual(FAM["draft_args"], ["--mtp", "2"])          # the Spark: two drafts (measured 2026-12-05)
+        self.assertEqual(FAM["mac_draft_args"], ["--mtp", "1"])      # a Mac: one (two not measured there)
         self.assertTrue(FAM["draft_opt_in"] and FAM["drafter_unified_only"])
         name, sub, flag, gib = FAM["drafter"]
         self.assertEqual((name, flag), (setup.HY4_MTP_FILE, "--mtp-gguf"))
@@ -45,8 +46,12 @@ class Hy4Family(unittest.TestCase):
         a = self.run_setup(draft="on")["args"]         # a separate card: not offered (measured on the Spark only)
         self.assertNotIn("--mtp", a)
         self.assertNotIn("--mtp-gguf", a)
+        spark = [{"index": 0, "name": "NVIDIA GB10", "vram_gb": 119.7, "arch": "121", "driver": "580", "unified": True}]
+        a = self.run_setup(draft="on", card=spark, ram=121.0)["args"]
+        self.assertEqual(a[a.index("--mtp") + 1], "2")
+        self.assertIn("--mtp-gguf", a)
 
-    def run_setup(self, **extra):
+    def run_setup(self, card=None, ram=63.0, **extra):
         written = {}
         a = mock.Mock(gpu=None, gpus=None, family="hy4flash", model=None, context=None, host=None, api_key=None,
                       check=False, vision_tokens=None, gguf_dir=None, config_name=None, no_start=True, yes=True,
@@ -54,10 +59,10 @@ class Hy4Family(unittest.TestCase):
                       kv=None, draft=None)
         for k, v in extra.items():
             setattr(a, k, v)
-        card = [{"index": 0, "name": "RTX 4070 Ti", "vram_gb": 12.0, "arch": "89", "driver": "580", "unified": False}]
+        card = card or [{"index": 0, "name": "RTX 4070 Ti", "vram_gb": 12.0, "arch": "89", "driver": "580", "unified": False}]
         with mock.patch.object(setup, "gpus", return_value=card), mock.patch.object(setup, "gpu_problem", return_value=None), \
                 mock.patch.object(setup, "WIN", False), mock.patch.object(setup.sys, "platform", "linux"), \
-                mock.patch.object(setup, "ram_gb", return_value=63.0), mock.patch.object(setup, "say"), \
+                mock.patch.object(setup, "ram_gb", return_value=ram), mock.patch.object(setup, "say"), \
                 mock.patch.object(setup, "ok"), mock.patch.object(setup, "warn"), mock.patch.object(setup, "step"), \
                 mock.patch.object(setup, "find_nvcc", return_value=("/nvcc", (13, 0))), \
                 mock.patch.object(setup, "pip_install"), mock.patch.object(setup, "run"), \
