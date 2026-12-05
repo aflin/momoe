@@ -1,0 +1,45 @@
+{
+ "exe": "/usr3/local/src/momoe/engine/momoe",
+ "cwd": "/usr3/local/src/momoe",
+ "tokenizer": "/usr3/local/src/momoe/packs/iq3_xxs/tokenizer",
+ "model_name": "qwen3.8-flash-next-iq3_xxs",
+ "log": "/usr3/local/src/polystrata-eval/logs/lay-fn-single.log",
+ "lib_dirs": [
+  "/usr/local/cuda-13.0/bin",
+  "/usr/local/cuda-13.0/lib64"
+ ],
+ "port": 8091,
+ "gpu": 1,
+ "gpus_asked": true,
+ "host": "127.0.0.1",
+ "setup_tag": "IQ3_XXS",
+ "sampling": {
+  "temperature": 1.0,
+  "top_p": 0.95,
+  "top_k": 20
+ },
+ "args": [
+  "--pack",
+  "/usr3/local/src/momoe/packs/iq3_xxs",
+  "--native",
+  "/usr/momoe-models/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+  "--ple-gguf",
+  "/usr/momoe-models/IQ3_XXS/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_XXS-00002-of-00002.gguf",
+  "--expert-profile",
+  "/usr3/local/src/Strata/data/expert-profile.bin",
+  "--expert-cache",
+  "auto",
+  "--prefill",
+  "auto",
+  "--spec",
+  "4",
+  "--spec-min-p",
+  "0.5",
+  "--mtp",
+  "/usr3/local/src/momoe/mtp/rt",
+  "--max-context",
+  "65536",
+  "--kv",
+  "int8"
+ ]
+}
