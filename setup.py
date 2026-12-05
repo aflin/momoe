@@ -5604,6 +5604,28 @@ def build_q4_engine(archs, yes=True) -> Path:
     return eng / Q4_EXE
 
 
+def qwen4_old_engine_note(cfg: dict, found=None) -> str | None:
+    """Momoe: a Qwen4-35B-A3B config made before Qwen4 got its own engine on a PC still runs momoe-cuda: the note a
+    start prints (None: not such a config, pictures on, or no separate NVIDIA card here, as on the Spark)."""
+    if not str(cfg.get("model_name") or "").startswith("qwen4-35b") or Path(str(cfg.get("exe"))).name != "momoe-cuda" \
+            or cfg.get("vision") or sys.platform != "linux":
+        return None
+    try:
+        cards = gpus() if found is None else found
+    except Exception:
+        return None
+    want = cfg.get("gpu")
+    want = want if isinstance(want, list) else [want] if want is not None else None
+    if not any(not g.get("unified") and (want is None or g.get("index") in want) for g in cards):
+        return None
+    tag = str(cfg.get("setup_tag") or "")
+    size = tag[len("qwen4-35b-"):] if tag.lower().startswith("qwen4-35b-") else ""
+    return ("This Qwen4 config runs on the older engine. On a PC with an NVIDIA card Qwen4 now has its own engine, about "
+            "75% faster (measured on an RTX 4070 Ti: 94 against 53 tok/s). To switch, run setup for it again: "
+            f"./momoe setup --family qwen4{' --model ' + size if size else ''}  (it keeps the download; about 25 GB more "
+            "disk)")
+
+
 def update_q4_engine() -> None:
     """Before a start / in --update: Qwen4's engine compiled again when engine-q4/ changed (a git pull); a failure keeps
     the installed one."""
@@ -6756,6 +6778,9 @@ def start(cfg_path: Path, port: int | None, gpu: int | list | None = None, yes=F
     missing = [p for p in [cfg["exe"], *[a for a in cfg["args"] if a.endswith(".gguf")]] if not Path(p).exists()]
     if missing:
         fail(f"{cfg_path.name} refers to missing files: {missing[0]}", "run it again with --setup to repair")
+    note = qwen4_old_engine_note(cfg)                  # Momoe: an old Qwen4 config on momoe-cuda (a PC)
+    if note:
+        warn(note)
     keep = {k: v for k, v in (keep or {}).items() if v is not None}
     reserve = keep.pop("vram_reserve_mib", None)       # #493: an engine argument, kept in the config's args
     if reserve is not None and ggml_engine(cfg):       # (momoe-cuda / momoe-metal end at an option they do not know)

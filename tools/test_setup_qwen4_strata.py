@@ -69,5 +69,28 @@ class Qwen4Strata(unittest.TestCase):
         self.assertEqual(Path(cfg["exe"]).name, "momoe-cuda")
 
 
+class OldQwen4Config(unittest.TestCase):
+    PC = [{"index": 0, "name": "RTX 3060", "unified": False}, {"index": 1, "name": "RTX 4070 Ti", "unified": False}]
+    SPARK = [{"index": 0, "name": "GB10", "unified": True}]
+
+    def note(self, cfg, cards, platform="linux"):
+        with mock.patch.object(setup.sys, "platform", platform):
+            return setup.qwen4_old_engine_note(cfg, cards)
+
+    def test_warned_on_a_pc(self):
+        cfg = {"model_name": "qwen4-35b-a3b-ud-q4_k_xl", "exe": "/r/build-cuda/momoe-cuda", "gpu": 1,
+               "setup_tag": "qwen4-35b-UD-Q4_K_XL"}
+        n = self.note(cfg, self.PC)
+        self.assertIn("./momoe setup --family qwen4 --model UD-Q4_K_XL", n)
+
+    def test_not_warned(self):
+        old = {"model_name": "qwen4-35b-a3b-ud-q4_k_xl", "exe": "/r/build-cuda/momoe-cuda"}
+        self.assertIsNone(self.note(old, self.SPARK))                                    # the Spark keeps momoe-cuda
+        self.assertIsNone(self.note({**old, "vision": {"mmproj": "x"}}, self.PC))        # pictures keep momoe-cuda
+        self.assertIsNone(self.note(old, self.PC, platform="darwin"))                     # a Mac: momoe-metal anyway
+        self.assertIsNone(self.note({**old, "exe": "/r/engine/momoe-q4"}, self.PC))      # already on its engine
+        self.assertIsNone(self.note({**old, "model_name": "flint-40b-a2.5b-ud-iq3_xxs"}, self.PC))
+
+
 if __name__ == "__main__":
     unittest.main()
