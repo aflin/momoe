@@ -698,3 +698,53 @@
 {"model": "qwen4-35b-ud-q4_k_xl", "ex": "rust/luhn-from", "out": [true], "tok": 8502, "s": 174.28334426879883, "mal": 0, "to": 0, "part": "s35", "ptok": 2354}
 {"model": "qwen4-35b-ud-q4_k_xl", "ex": "rust/variable-length-quantity", "out": [false, true], "tok": 6829, "s": 152.31836438179016, "mal": 0, "to": 0, "part": "s35", "ptok": 7444}
 {"model": "qwen4-35b-ud-q4_k_xl", "ex": "rust/forth", "out": [false, false], "tok": 30708, "s": 676.950902223587, "mal": 0, "to": 0, "part": "s35", "ptok": 16615}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "go/robot-simulator", "out": [false, false], "tok": 5949, "s": 129.58477592468262, "mal": 0, "to": 0, "part": "15", "ptok": 7050}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "go/hexadecimal", "out": [false, false], "tok": 10599, "s": 214.56893730163574, "mal": 0, "to": 0, "part": "15", "ptok": 6123}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "go/alphametics", "out": [false, false], "tok": 60223, "s": 1263.7483489513397, "mal": 0, "to": 0, "part": "15", "ptok": 9438}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "java/affine-cipher", "out": [false, true], "tok": 10223, "s": 227.37426447868347, "mal": 0, "to": 0, "part": "15", "ptok": 13846}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "java/go-counting", "out": [false, false], "tok": 21800, "s": 433.5659725666046, "mal": 0, "to": 0, "part": "15", "ptok": 8108}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "java/satellite", "out": [false, false], "tok": 4069, "s": 90.11935687065125, "mal": 0, "to": 0, "part": "15", "ptok": 5950}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "cpp/all-your-base", "out": [false, true], "tok": 16006, "s": 361.15865182876587, "mal": 0, "to": 0, "part": "15", "ptok": 22308}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "cpp/knapsack", "out": [true], "tok": 5931, "s": 144.06253576278687, "mal": 0, "to": 0, "part": "15", "ptok": 6334}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "javascript/rest-api", "out": [false, false], "tok": 20686, "s": 437.9974133968353, "mal": 0, "to": 0, "part": "15", "ptok": 10354}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "javascript/affine-cipher", "out": [false, true], "tok": 8884, "s": 196.87784910202026, "mal": 0, "to": 0, "part": "15", "ptok": 9685}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "javascript/meetup", "out": [false, false], "tok": 2643, "s": 76.0753915309906, "mal": 0, "to": 0, "part": "15", "ptok": 26796}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "python/affine-cipher", "out": [false, true], "tok": 4714, "s": 103.08517527580261, "mal": 0, "to": 0, "part": "15", "ptok": 8091}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "python/pov", "out": [false, true], "tok": 13369, "s": 276.8745048046112, "mal": 0, "to": 0, "part": "15", "ptok": 8097}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/accumulate", "out": [false, false], "tok": 8664, "s": 169.89158082008362, "mal": 0, "to": 0, "part": "15", "ptok": 5806}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/parallel-letter-frequency", "out": [false, false], "tok": 7036, "s": 154.74004650115967, "mal": 0, "to": 0, "part": "15", "ptok": 6752}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "go/bowling", "out": [false, true], "tok": 19790, "s": 418.4629611968994, "mal": 0, "to": 0, "part": "35", "ptok": 8248}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "go/sublist", "out": [false, false], "tok": 1929, "s": 54.26274275779724, "mal": 0, "to": 0, "part": "35", "ptok": 5918}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "go/variable-length-quantity", "out": [false, false], "tok": 10156, "s": 229.21860647201538, "mal": 0, "to": 0, "part": "35", "ptok": 8830}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "go/matrix", "out": [false, false], "tok": 8290, "s": 184.89180660247803, "mal": 0, "to": 0, "part": "35", "ptok": 6504}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "go/dominoes", "out": [true], "tok": 8083, "s": 175.19310784339905, "mal": 0, "to": 0, "part": "35", "ptok": 2632}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "go/poker", "out": [false, false], "tok": 16472, "s": 348.09923005104065, "mal": 0, "to": 0, "part": "35", "ptok": 13094}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "java/variable-length-quantity", "out": [false, false], "tok": 4293, "s": 104.37505316734314, "mal": 0, "to": 0, "part": "35", "ptok": 6597}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "java/connect", "out": [false, false], "tok": 23557, "s": 483.6292898654938, "mal": 0, "to": 0, "part": "35", "ptok": 7930}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "java/transpose", "out": [true], "tok": 10952, "s": 217.10630631446838, "mal": 0, "to": 0, "part": "35", "ptok": 2333}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "java/queen-attack", "out": [false, false], "tok": 5026, "s": 124.51282620429993, "mal": 0, "to": 0, "part": "35", "ptok": 17869}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "java/bottle-song", "out": [false, false], "tok": 4393, "s": 103.89532971382141, "mal": 0, "to": 0, "part": "35", "ptok": 8843}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "java/poker", "out": [true], "tok": 11786, "s": 240.30971312522888, "mal": 0, "to": 0, "part": "35", "ptok": 2187}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "java/mazy-mice", "out": [true], "tok": 22933, "s": 465.15336060523987, "mal": 0, "to": 0, "part": "35", "ptok": 2924}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "cpp/perfect-numbers", "out": [false, true], "tok": 10465, "s": 232.8490505218506, "mal": 0, "to": 0, "part": "35", "ptok": 22704}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "cpp/spiral-matrix", "out": [false, true], "tok": 14323, "s": 507.0386474132538, "mal": 0, "to": 0, "part": "35", "ptok": 234827}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "cpp/circular-buffer", "out": [false, false], "tok": 18384, "s": 421.0281517505646, "mal": 0, "to": 0, "part": "35", "ptok": 22680}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "cpp/dnd-character", "out": [false, true], "tok": 12157, "s": 281.69823122024536, "mal": 0, "to": 0, "part": "35", "ptok": 21209}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "javascript/phone-number", "out": [false, true], "tok": 6792, "s": 137.74124121665955, "mal": 0, "to": 0, "part": "35", "ptok": 9484}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "javascript/food-chain", "out": [false, true], "tok": 17011, "s": 365.1037302017212, "mal": 0, "to": 0, "part": "35", "ptok": 8824}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "javascript/word-search", "out": [false, true], "tok": 25312, "s": 542.7435700893402, "mal": 0, "to": 0, "part": "35", "ptok": 10913}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "javascript/grep", "out": [true], "tok": 6380, "s": 135.36868286132812, "mal": 0, "to": 0, "part": "35", "ptok": 3192}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "javascript/rational-numbers", "out": [false, true], "tok": 26089, "s": 541.5754454135895, "mal": 0, "to": 0, "part": "35", "ptok": 10293}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "javascript/book-store", "out": [true], "tok": 27246, "s": 561.7942192554474, "mal": 0, "to": 0, "part": "35", "ptok": 2846}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "javascript/transpose", "out": [false, true], "tok": 13581, "s": 267.8435001373291, "mal": 0, "to": 0, "part": "35", "ptok": 7195}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "javascript/space-age", "out": [false, false], "tok": 5444, "s": 126.70670676231384, "mal": 0, "to": 0, "part": "35", "ptok": 7630}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "python/paasio", "out": [false, false], "tok": 34884, "s": 749.9270060062408, "mal": 0, "to": 0, "part": "35", "ptok": 19349}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "python/two-bucket", "out": [false, true], "tok": 10820, "s": 231.1797661781311, "mal": 0, "to": 0, "part": "35", "ptok": 10592}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "python/scale-generator", "out": [false, true], "tok": 31250, "s": 667.184312582016, "mal": 0, "to": 0, "part": "35", "ptok": 8431}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "python/connect", "out": [false, true], "tok": 15757, "s": 330.51930570602417, "mal": 0, "to": 0, "part": "35", "ptok": 7337}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "python/go-counting", "out": [false, false], "tok": 15024, "s": 326.08866143226624, "mal": 1, "to": 0, "part": "35", "ptok": 12992}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/robot-name", "out": [true], "tok": 13019, "s": 263.8200294971466, "mal": 0, "to": 0, "part": "35", "ptok": 2375}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/bowling", "out": [false, false], "tok": 28724, "s": 603.3434493541718, "mal": 0, "to": 0, "part": "35", "ptok": 9120}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/luhn-from", "out": [true], "tok": 8722, "s": 179.8048551082611, "mal": 0, "to": 0, "part": "35", "ptok": 2355}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/variable-length-quantity", "out": [true], "tok": 4132, "s": 91.27610898017883, "mal": 0, "to": 0, "part": "35", "ptok": 2650}
+{"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/forth", "out": [false, false], "tok": 37066, "s": 769.8284244537354, "mal": 0, "to": 0, "part": "35", "ptok": 9876}

@@ -101,7 +101,7 @@ The machines:
 Aider's polyglot benchmark (50 Exercism exercises in six languages, two tries, the tests decide), on the files people
 install, through MoMoE's server: Qwen3.8-Flash-Next IQ3_XXS 82%, Hy4-flash Maya-XS IQ2_XXS 78%, Swift 1.5 IQ3_XXS 78%
 (both on about a quarter of Flash-Next's tokens), Hy4-flash Maya-M IQ3_XXS 76%, Ornith-1.5-122B UD-IQ3_XXS 74%,
-Ornith-1.5-35B IQ4_XS 64%, Qwen3.6-35B-A3B IQ4_XS 60%, Qwen4-35B-A3B UD-Q4_K_XL 58% (its default thinking level, high),
+Ornith-1.5-35B IQ4_XS 64%, Qwen3.6-35B-A3B IQ4_XS 60%, Qwen4-35B-A3B UD-Q4_K_XL 58% (its default thinking level; 54% at xhigh),
 Gemma 4 26B-A4B UD-Q4_K_XL 48% (thinking on), KAT-Coder-V2.5-Dev IQ4_XS 46%, Flint-40B-A2.5B UD-Q4_K_XL 44%,
 Inkling-2-Mini UD-IQ4_XS 42%, GigaChat4-37B-A4B Q4_K_M 22%, Nemotron 3.5 Lightning UD-Q4_K_XL 18%. Tokens used, every
 language and exercise, how it was run: [docs/CODING_BENCHMARK.md](docs/CODING_BENCHMARK.md).
@@ -450,25 +450,24 @@ hand in the config: both cards in `"gpu"`, the main card first.
   VRAM for experts; every setting it turns on can be changed on its own
   ([docs/SECOND_GPU.md](docs/SECOND_GPU.md#the-helper-tier---helper-tier)).
 
-Measured with Flash-Next on an RTX 4070 Ti (main) + RTX 3060 12 GB (helper, also driving the desktop), Ryzen 9 5950X,
-64 GB of RAM (~52 GB of it available before each run), `tools/strata_bench.py`, three runs per test, 2026-10-24:
+Measured with Flash-Next and Swift 1.5 (both IQ3_XXS, 64K) on an RTX 4070 Ti (main) + RTX 3060 12 GB (also driving
+the desktop), Ryzen 9 5950X, 63 GB of RAM, `tools/strata_bench.py`, two rounds, 2026-12-04
+([bench/results/2026-12-04-two-cards](bench/results/2026-12-04-two-cards)):
 
-| | IQ3_XXS, 64K: 4070 Ti alone | `--helper-tier` | UD-IQ4_XS, 256K: 4070 Ti alone | `--helper-tier` |
-| --- | ---: | ---: | ---: | ---: |
-| experts on the 3060 | | 5,525 (8.90 GiB) | | 3,939 (8.89 GiB) |
-| the PC's available memory, loaded | 8.6 GB | 19.0 GB | 10.4 GB | 8.8 GB |
-| writes, short chat | 55.6 | 70.0 | 18.4 | 21.7 |
-| writes, agent session | 63.9 | 78.7 | 18.9 | 25.3 |
-| reads, 4K-token prompt | 1,145 | 1,479 | 213 | 407 |
-| reads, 16K-token prompt | 2,113 | 1,856 | 265 | 576 |
-| agent turn, first token | 3.37 s | 2.48 s | 18.4 s | 8.4 s |
+| | Flash-Next: 4070 Ti alone | Layer split | Helper tier | Swift: 4070 Ti alone | Layer split | Helper tier |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| writes, short chat | 64 | 68 | 74 | 63 | 65 | 74 |
+| writes, agent session | 71 | 69 | 84 | 71 | 68 | 80 |
+| reads, 4K-token prompt | 1,143 | 1,067 | 1,455 | 1,132 | 1,055 | 1,424 |
+| reads, 16K-token prompt | 2,123 | 1,669 | 1,870 | 2,126 | 1,671 | 1,849 |
+| agent turn, first token | 3.4 s | 3.4 s | 2.5 s | 3.4 s | 3.4 s | 2.5 s |
 
-With the helper Flash-Next writes 18-34% faster; IQ3_XXS reads long prompts ~12% slower, and UD-IQ4_XS (88 GB, the
-larger share of it read from the SSD on one card: the helper holds experts that would otherwise come from there) reads
-prompts about twice as fast.
-The answers are not bit-identical to one card's. Until 2026-10-24 the helper tier ran without the route tail skip
-(missed experts at the bottom of a token's routing are skipped, on by default on one card; docs/DETAILS.md); with it,
-agent turns on UD-IQ4_XS went from 19.2 to 23.7 tok/s (`tools/agent_turns_bench.py`, 8 turns, 2 rounds).
+The helper tier is the fastest way to use the second card: writing 13-18% faster than one card, 4K prompts about 27%
+faster, agent turns starting 0.9 s sooner; only 16K-token prompts read about 13% slower than on one card. The layer
+split writes about as fast as one card and reads prompts slower than either. The two models behave the same. The
+helper also leaves the PC more memory free (with IQ3_XXS, 19.0 GB available against 8.6 GB on one card, measured
+2026-10-24), and it helps most with a file larger than the RAM: Unsloth's 88 GB UD-IQ4_XS read prompts about twice as
+fast with it. The answers are not bit-identical to one card's.
 
 The Qwen3.6 family (Qwen3.6, Ornith-1.5-35B, KAT-Coder) runs on two cards too, but only when asked: `--gpus a,b`
 (a layer split) or `--gpus a,b --helper-tier`. A second card is no clear gain there, because one 12 GB card already

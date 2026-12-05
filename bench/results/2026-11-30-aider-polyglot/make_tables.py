@@ -25,7 +25,8 @@ MODELS = [
     ("hy4-maya-m", "Hy4-flash Maya-M", "IQ3_XXS", "DGX Spark"),
     ("gemma4-ud-q4_k_xl", "Gemma 4 26B-A4B", "UD-Q4_K_XL (Unsloth)", "PC, 1 card"),
     ("lightning-ud-q4_k_xl", "Nemotron 3.5 Lightning", "UD-Q4_K_XL (Unsloth)", "DGX Spark"),
-    ("qwen4-35b-ud-q4_k_xl", "Qwen4-35B-A3B", "UD-Q4_K_XL (Unsloth)", "DGX Spark"),
+    ("qwen4-35b-ud-q4_k_xl", "Qwen4-35B-A3B (high)", "UD-Q4_K_XL (Unsloth)", "DGX Spark"),
+    ("qwen4-35b-ud-q4_k_xl-xhigh", "Qwen4-35B-A3B (xhigh)", "UD-Q4_K_XL (Unsloth)", "DGX Spark"),
 ]
 LANGS = ["cpp", "go", "java", "javascript", "python", "rust"]
 LANG_NAMES = {"cpp": "C++", "go": "Go", "java": "Java", "javascript": "JavaScript", "python": "Python", "rust": "Rust"}
