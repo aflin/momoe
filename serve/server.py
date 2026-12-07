@@ -2288,6 +2288,7 @@ class StrataEngine:
                     self._swallow_trailing_done(self.lines)  # an engine that ended the request on ERR may still print its DONE
                     raise ValueError(line[4:].strip())
         finally:
+            self.after_stop = []                          # the tokens the engine sent after the consumer stopped
             if not done:                                  # the consumer stopped early: stop the engine, drain to DONE
                 # the engine can be ended or restarted on another thread meanwhile: Engine.close() closes stdin (a
                 # write then raises ValueError) before it clears `proc` (None then) - the STOP has nobody to reach, and
@@ -2317,6 +2318,11 @@ class StrataEngine:
                     if line.startswith("DONE"):
                         self._parse_done(line)
                         break
+                    if line.startswith("T "):
+                        try:
+                            self.after_stop.append(int(line[2:]))
+                        except ValueError:
+                            pass
                     if not self.can_stop:
                         heard = time.monotonic()
 
@@ -5588,6 +5594,26 @@ class Service:
                         # was generated plus the wrap-up, so the engine continues from the prefix it already holds.
                         # A forced call (tool_choice) is opened the same way: after the wrap-up, or where the
                         # thinking ended, after the blank line the template puts before a call.
+                        if wrap and WRAP_KEEP_SENT:
+                            # the tokens the engine had already sent past the budget's token (a speculative window's
+                            # rest) go into the thinking before the wrap-up: the next pass's prompt is then what the
+                            # engine holds, which it continues from, instead of a shorter one it cannot cut back to
+                            # (DeepSeek, Qwen3.6, Flash-Next: read again from the prompt's checkpoint).  Up to an end
+                            # token or the end of the thinking; MOMOE_WRAP_KEEP_SENT=0: dropped, as before
+                            gen.close()
+                            for t in list(getattr(self.engine, "after_stop", None) or []):
+                                if t in self.stop_ids or not (parser.state == "reasoning" or getattr(parser, "reasoning_now", False)):
+                                    break
+                                if max_new - n <= 1:
+                                    break
+                                n += 1
+                                raw_ids.append(t)
+                                seg.append(t)
+                                thinking_n += 1
+                                evs = cut(parser.feed(detok.push(t)))
+                                self._note(n, evs, st, rate)
+                                for ev in evs:
+                                    yield "event", ev
                         if wrap:
                             wraps, reached, opener = wraps + 1, thought, ""
                             if inkling and INKLING_REWRAP_BUDGET > 0:
@@ -5805,6 +5831,8 @@ def closest_declared(name: str, declared: list[str]) -> str | None:
     return None
 
 
+WRAP_KEEP_SENT = os.environ.get("MOMOE_WRAP_KEEP_SENT", "1") != "0"   # a budget's wrap-up keeps the tokens the
+                                                                      # engine sent after the budget's one (Service.run)
 RESTORE_THINKING_KEEP = 256                          # the answers whose reasoning "restore_thinking" keeps
 
 

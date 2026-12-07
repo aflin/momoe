@@ -9062,9 +9062,14 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                     // the next turn of the conversation (whose prompt ends where the client's reply did) could not
                     // continue from it - the delta net cannot be cut back - and would read the reply again from the
                     // prompt's checkpoint.  Upstream Strata 33648fef1; STRATA_SERVE_STOP_SKIP=0 turns it off.
-                    // (Not for DeepSeek's own rollback, and a one-token window has no saved state to go back to.)
-                    if (stop_skip && sv.stop && T > 1 && !m.ds41) {
-                        restore_state(e, e.saved);
+                    // (A one-token window has no saved state to go back to.)
+                    if (stop_skip && sv.stop && T > 1) {
+                        // (deepseek41: its own rollback to before the window, position p - 1.  Without it the state
+                        // kept up to 3 drafted tokens past the server's STOP, and a thinking budget's wrap-up, whose
+                        // prompt ends where the server stopped, found no prefix it could continue: DeepSeek-V4.1 on the
+                        // Spark read its 32,787 tokens of thinking again, 229 s, from the prompt's checkpoint)
+                        if (m.ds41) ds_rollback(e, p, -1);
+                        else restore_state(e, e.saved);
                         finish = "cancel";
                         break;
                     }
@@ -9085,8 +9090,24 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                     }
                     live.insert(live.end(), W.begin(), W.begin() + n + 1);
                     if (m.has_mtp) last_h.assign(ov.hidden.begin() + (size_t) n * ne, ov.hidden.begin() + (size_t) (n + 1) * ne);
-                    for (int j = 0; j <= n && go; ++j) go = emit(nx[j]);
-                    if (!go) break;
+                    int sent = 0;
+                    for (int j = 0; j <= n && go; ++j) { go = emit(nx[j]); ++sent; }
+                    if (!go) {
+                        // a STOP that came while the window's tokens were sent: the state keeps only the rows of
+                        // the tokens sent (the server builds its next prompt from those), not the rest of the window
+                        // (DeepSeek: its own rollback; the others: the state before the window and the rows again)
+                        if (stop_skip && sv.stop && sent < n + 1 && T > 1 && finish && !strcmp(finish, "cancel")) {
+                            if (m.ds41) ds_rollback(e, p, sent - 1);
+                            else {
+                                restore_state(e, e.saved);
+                                forward(e, W.data(), sent, p);
+                            }
+                            live.resize(live.size() - (size_t) (n + 1 - sent));
+                            if (m.has_mtp)
+                                last_h.assign(ov.hidden.begin() + (size_t) (sent - 1) * ne, ov.hidden.begin() + (size_t) sent * ne);
+                        }
+                        break;
+                    }
                     if (e.ds.on) drafts = ds_draft(e, nx[n], p + n + 1);
                     else {
                     const int dn = mtp_forward(e, ov.hidden.data(), nx.data(), n + 1, p + 1, hc, &pb);
