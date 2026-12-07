@@ -27,6 +27,7 @@ MODELS = [
     ("lightning-ud-q4_k_xl", "Nemotron 3.5 Lightning", "UD-Q4_K_XL (Unsloth)", "DGX Spark"),
     ("qwen4-35b-ud-q4_k_xl", "Qwen4-35B-A3B (high)", "UD-Q4_K_XL (Unsloth)", "DGX Spark"),
     ("qwen4-35b-ud-q4_k_xl-xhigh", "Qwen4-35B-A3B (xhigh)", "UD-Q4_K_XL (Unsloth)", "DGX Spark"),
+    ("deepseek-v4.1-flash-ist-das-2.00bpw", "DeepSeek-V4.1-Flash", "IST-DAS 2.00 bpw", "DGX Spark"),
 ]
 LANGS = ["cpp", "go", "java", "javascript", "python", "rust"]
 LANG_NAMES = {"cpp": "C++", "go": "Go", "java": "Java", "javascript": "JavaScript", "python": "Python", "rust": "Rust"}

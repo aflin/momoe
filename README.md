@@ -82,6 +82,7 @@ Run on the files setup installs, through MoMoE's server. Details: [docs/CODING_B
 | Qwen3.8-Flash-Next IQ3_XXS | 82% |
 | Hy4-flash Maya-XS IQ2_XXS | 78% |
 | Swift 1.5 IQ3_XXS | 78% |
+| DeepSeek-V4.1-Flash IST-DAS 2.00 bpw | 78% |
 | Hy4-flash Maya-M IQ3_XXS | 76% |
 | Ornith-1.5-122B UD-IQ3_XXS | 74% |
 | Ornith-1.5-35B IQ4_XS | 64% |

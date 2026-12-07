@@ -1,0 +1,29 @@
+{
+ "exe": "/usr/local/src/momoe/build-cuda/momoe-cuda",
+ "args": [
+  "-m",
+  "/usr/local/src/momoe/models/deepseek-v4.1-flash-IST-DAS-2.00bpw/DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00004.gguf",
+  "--ctx",
+  "131072",
+  "--engram",
+  "/usr/local/src/momoe/models/deepseek-v4.1-flash-shared/DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf",
+  "--dspark",
+  "/usr/local/src/momoe/models/deepseek-v4.1-flash-shared/dspark-DeepSeek-V4.1-Flash-1017-Q8_0.gguf",
+  "--chunk",
+  "1024"
+ ],
+ "cwd": "/usr/local/src/momoe",
+ "tokenizer": "/usr/local/src/momoe/packs/deepseek-v4.1-flash-ist-das-2.00bpw/tokenizer",
+ "model_name": "deepseek-v4.1-flash-ist-das-2.00bpw",
+ "log": "/usr/local/src/momoe/bench-tools/runs/engine-aider-deepseek-v4.1-flash-ist-das-2.00bpw.log",
+ "port": 8080,
+ "setup_tag": "deepseek-v4.1-flash-IST-DAS-2.00bpw",
+ "fit_max_tokens": true,
+ "arch": "deepseek41",
+ "engine_ready_s": 3600,
+ "env": {
+  "MOMOE_UMA_RESERVE_GIB": "20"
+ },
+ "gpu": 0,
+ "restore_thinking": false
+}

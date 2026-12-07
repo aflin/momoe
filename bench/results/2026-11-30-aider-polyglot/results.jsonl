@@ -748,3 +748,53 @@
 {"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/luhn-from", "out": [true], "tok": 8722, "s": 179.8048551082611, "mal": 0, "to": 0, "part": "35", "ptok": 2355}
 {"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/variable-length-quantity", "out": [true], "tok": 4132, "s": 91.27610898017883, "mal": 0, "to": 0, "part": "35", "ptok": 2650}
 {"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/forth", "out": [false, false], "tok": 37066, "s": 769.8284244537354, "mal": 0, "to": 0, "part": "35", "ptok": 9876}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "go/robot-simulator", "out": [false, false], "tok": 50399, "s": 2665.015615940094, "mal": 0, "to": 0, "part": "15", "ptok": 9111}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "go/hexadecimal", "out": [false, false], "tok": 28702, "s": 1462.013922214508, "mal": 0, "to": 0, "part": "15", "ptok": 4867}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "go/alphametics", "out": [true], "tok": 4111, "s": 249.66804265975952, "mal": 0, "to": 0, "part": "15", "ptok": 2540}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "java/affine-cipher", "out": [false, true], "tok": 3677, "s": 264.61728501319885, "mal": 0, "to": 0, "part": "15", "ptok": 12934}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "java/go-counting", "out": [false, false], "tok": 25263, "s": 1348.357361316681, "mal": 0, "to": 0, "part": "15", "ptok": 7505}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "java/satellite", "out": [false, false], "tok": 4688, "s": 280.0621771812439, "mal": 0, "to": 0, "part": "15", "ptok": 5412}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "cpp/all-your-base", "out": [false, false], "tok": 21685, "s": 1248.9140660762787, "mal": 0, "to": 0, "part": "15", "ptok": 25653}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "cpp/knapsack", "out": [true], "tok": 37313, "s": 1770.2261576652527, "mal": 0, "to": 0, "part": "15", "ptok": 8907}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "javascript/rest-api", "out": [false, true], "tok": 10025, "s": 568.5247626304626, "mal": 0, "to": 0, "part": "15", "ptok": 8167}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "javascript/affine-cipher", "out": [false, true], "tok": 7098, "s": 392.9387128353119, "mal": 0, "to": 0, "part": "15", "ptok": 7871}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "javascript/meetup", "out": [true], "tok": 4508, "s": 237.7865927219391, "mal": 0, "to": 0, "part": "15", "ptok": 2852}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "python/affine-cipher", "out": [true], "tok": 8836, "s": 449.36813592910767, "mal": 0, "to": 0, "part": "15", "ptok": 3198}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "python/pov", "out": [false, true], "tok": 5814, "s": 325.2904644012451, "mal": 0, "to": 0, "part": "15", "ptok": 7694}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "rust/accumulate", "out": [false, false], "tok": 5586, "s": 332.41170263290405, "mal": 0, "to": 0, "part": "15", "ptok": 8923}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "rust/parallel-letter-frequency", "out": [true], "tok": 5161, "s": 269.2834117412567, "mal": 0, "to": 0, "part": "15", "ptok": 2463}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "go/bowling", "out": [false, true], "tok": 11790, "s": 648.0264482498169, "mal": 1, "to": 0, "part": "35", "ptok": 12590}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "go/sublist", "out": [false, true], "tok": 2049, "s": 150.3581509590149, "mal": 0, "to": 0, "part": "35", "ptok": 6174}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "go/variable-length-quantity", "out": [true], "tok": 3585, "s": 186.39411616325378, "mal": 0, "to": 0, "part": "35", "ptok": 2507}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "go/matrix", "out": [false, false], "tok": 4110, "s": 217.13421654701233, "mal": 0, "to": 0, "part": "35", "ptok": 6163}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "go/dominoes", "out": [true], "tok": 10617, "s": 564.4016046524048, "mal": 0, "to": 0, "part": "35", "ptok": 2638}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "go/poker", "out": [false, false], "tok": 7299, "s": 404.74174070358276, "mal": 0, "to": 0, "part": "35", "ptok": 10799}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "java/variable-length-quantity", "out": [false, true], "tok": 12768, "s": 765.9404494762421, "mal": 1, "to": 0, "part": "35", "ptok": 19345}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "java/connect", "out": [false, true], "tok": 20374, "s": 1106.7053282260895, "mal": 0, "to": 0, "part": "35", "ptok": 6283}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "java/transpose", "out": [false, true], "tok": 15825, "s": 868.5044107437134, "mal": 0, "to": 0, "part": "35", "ptok": 6286}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "java/queen-attack", "out": [false, false], "tok": 2284, "s": 215.727468252182, "mal": 0, "to": 0, "part": "35", "ptok": 16350}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "java/bottle-song", "out": [false, true], "tok": 2175, "s": 167.50221824645996, "mal": 0, "to": 0, "part": "35", "ptok": 8401}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "java/poker", "out": [true], "tok": 10745, "s": 498.97159695625305, "mal": 0, "to": 0, "part": "35", "ptok": 2196}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "java/mazy-mice", "out": [true], "tok": 18775, "s": 966.2350072860718, "mal": 0, "to": 0, "part": "35", "ptok": 2911}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "cpp/perfect-numbers", "out": [false, true], "tok": 17739, "s": 866.2338984012604, "mal": 0, "to": 0, "part": "35", "ptok": 9272}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "cpp/spiral-matrix", "out": [false, true], "tok": 58747, "s": 7290.902136325836, "mal": 0, "to": 0, "part": "35", "ptok": 237121}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "cpp/circular-buffer", "out": [true], "tok": 94514, "s": 5553.55909538269, "mal": 0, "to": 0, "part": "35", "ptok": 16898}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "cpp/dnd-character", "out": [false, true], "tok": 65264, "s": 3713.5986721515656, "mal": 0, "to": 0, "part": "35", "ptok": 22641}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "javascript/phone-number", "out": [false, true], "tok": 13813, "s": 668.2636387348175, "mal": 0, "to": 0, "part": "35", "ptok": 8764}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "javascript/food-chain", "out": [false, true], "tok": 4769, "s": 423.7085757255554, "mal": 0, "to": 0, "part": "35", "ptok": 6947}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "javascript/word-search", "out": [true], "tok": 9721, "s": 464.3153238296509, "mal": 0, "to": 0, "part": "35", "ptok": 2309}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "javascript/grep", "out": [false, false], "tok": 37536, "s": 2113.6565403938293, "mal": 0, "to": 0, "part": "35", "ptok": 8264}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "javascript/rational-numbers", "out": [false, true], "tok": 5850, "s": 346.42029762268066, "mal": 0, "to": 0, "part": "35", "ptok": 7970}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "javascript/book-store", "out": [true], "tok": 33207, "s": 2162.8876321315765, "mal": 0, "to": 0, "part": "35", "ptok": 2785}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "javascript/transpose", "out": [false, true], "tok": 13735, "s": 896.1764256954193, "mal": 0, "to": 0, "part": "35", "ptok": 6875}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "javascript/space-age", "out": [true], "tok": 892, "s": 71.31087350845337, "mal": 0, "to": 0, "part": "35", "ptok": 2726}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "python/paasio", "out": [false, true], "tok": 16364, "s": 871.3718037605286, "mal": 0, "to": 0, "part": "35", "ptok": 9332}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "python/two-bucket", "out": [true], "tok": 15573, "s": 760.6269962787628, "mal": 1, "to": 0, "part": "35", "ptok": 6269}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "python/scale-generator", "out": [true], "tok": 11543, "s": 574.3557705879211, "mal": 0, "to": 0, "part": "35", "ptok": 3028}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "python/connect", "out": [true], "tok": 8965, "s": 462.2756893634796, "mal": 0, "to": 0, "part": "35", "ptok": 2383}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "python/go-counting", "out": [false, true], "tok": 7286, "s": 401.11439418792725, "mal": 0, "to": 0, "part": "35", "ptok": 7304}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "rust/robot-name", "out": [true], "tok": 5445, "s": 296.5409789085388, "mal": 0, "to": 0, "part": "35", "ptok": 2360}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "rust/bowling", "out": [true], "tok": 12466, "s": 637.956417798996, "mal": 0, "to": 0, "part": "35", "ptok": 2748}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "rust/luhn-from", "out": [true], "tok": 10600, "s": 534.5911662578583, "mal": 0, "to": 0, "part": "35", "ptok": 2361}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "rust/variable-length-quantity", "out": [true], "tok": 2884, "s": 252.53504371643066, "mal": 0, "to": 0, "part": "35", "ptok": 2571}
+{"model": "deepseek-v4.1-flash-ist-das-2.00bpw", "ex": "rust/forth", "out": [false, false], "tok": 51358, "s": 3139.608328104019, "mal": 0, "to": 0, "part": "35", "ptok": 9340}
