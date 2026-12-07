@@ -16,14 +16,24 @@ Run 2026-11-29 to 12-07. Raw results, configs and the harness:
 
 50 exercises, two tries each. Tokens are what the model wrote over both tries, thinking included (Aider's count).
 
-| Model | Quant | Passed of 75 | First try | The 50 | The 25 further | Tokens written | Per exercise passed | Hours: the 50 + the 25 | Ran on |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| Qwen3.8-Flash-Next | IQ3_XXS (ISTA GSQ-RCO) | 63 / 75 (84%) | 33 | 41 | 22 | 3.74M | 59.4K | 10.1 + 6.1 | PC, 2 cards |
-| Hy4-flash Maya-XS | IQ2_XXS | 62 / 75 (83%) | 32 | 39 | 23 | 1.01M | 16.3K | 14.9 + 5.6 | PC, 2 cards (the 50), DGX Spark, drafting (the 25) |
-| Swift 1.5 | IQ3_XXS (GSQ-RCO) | 62 / 75 (83%) | 27 | 39 | 23 | 1.18M | 19.0K | 3.0 + 2.1 | PC, 2 cards |
-| Ornith-1.5-35B-A3B | IQ4_XS (bartowski) | 50 / 75 (67%) | 19 | 32 | 18 | 2.53M | 50.5K | 6.4 + 2.0 | DGX Spark (the 50), PC, 1 card (the 25) |
-| Qwen4-35B-A3B (high) | UD-Q4_K_XL (Unsloth) | 40 / 75 (53%) | 12 | 29 | 11 | 852.8K | 21.3K | 3.6 + 1.6 | DGX Spark |
-| Qwen4-35B-A3B (xhigh) | UD-Q4_K_XL (Unsloth) | 40 / 75 (53%) | 12 | 27 | 13 | 1.12M | 28.1K | 4.4 + 2.3 | DGX Spark |
+| Model | Quant | Ran on | Passed | First try | Tokens written | Per exercise | Per exercise passed |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen3.8-Flash-Next | IQ3_XXS (ISTA GSQ-RCO) | PC, 2 cards | 41 / 50 (82%) | 22 | 2.34M | 46.9K | 57.1K |
+| Hy4-flash Maya-XS | IQ2_XXS | PC, 2 cards | 39 / 50 (78%) | 20 | 649.2K | 13.0K | 16.6K |
+| DeepSeek-V4.1-Flash | IST-DAS 2.00 bpw | DGX Spark | 39 / 50 (78%) | 20 | 843.5K | 16.9K | 21.6K |
+| Swift 1.5 | IQ3_XXS (GSQ-RCO) | PC, 2 cards | 39 / 50 (78%) | 19 | 641.5K | 12.8K | 16.4K |
+| Hy4-flash Maya-M | IQ3_XXS | DGX Spark | 38 / 50 (76%) | 18 | 653.6K | 13.1K | 17.2K |
+| Ornith-1.5-122B-A10B | UD-IQ3_XXS (Unsloth) | DGX Spark | 37 / 50 (74%) | 20 | 1.10M | 21.9K | 29.7K |
+| Ornith-1.5-35B-A3B | IQ4_XS (bartowski) | DGX Spark | 32 / 50 (64%) | 11 | 1.76M | 35.2K | 55.0K |
+| Qwen3.6-35B-A3B | IQ4_XS (bartowski) | DGX Spark | 30 / 50 (60%) | 17 | 865.7K | 17.3K | 28.9K |
+| Qwen4-35B-A3B (high) | UD-Q4_K_XL (Unsloth) | DGX Spark | 29 / 50 (58%) | 10 | 588.2K | 11.8K | 20.3K |
+| Qwen4-35B-A3B (xhigh) | UD-Q4_K_XL (Unsloth) | DGX Spark | 27 / 50 (54%) | 10 | 731.0K | 14.6K | 27.1K |
+| Gemma 4 26B-A4B | UD-Q4_K_XL (Unsloth) | PC, 1 card | 24 / 50 (48%) | 8 | 2.03M | 40.5K | 84.5K |
+| KAT-Coder-V2.5-Dev | IQ4_XS (bartowski) | DGX Spark | 23 / 50 (46%) | 14 | 597.9K | 12.0K | 26.0K |
+| Flint-40B-A2.5B | UD-Q4_K_XL (Unsloth) | DGX Spark | 22 / 50 (44%) | 9 | 2.30M | 46.0K | 104.6K |
+| Inkling-2-Mini | UD-IQ4_XS (Unsloth) | DGX Spark | 21 / 50 (42%) | 7 | 241.2K | 4.8K | 11.5K |
+| GigaChat4-37B-A4B | Q4_K_M (ai-sage) | DGX Spark | 11 / 50 (22%) | 2 | 1.30M | 26.0K | 118.1K |
+| Nemotron 3.5 Lightning | UD-Q4_K_XL (Unsloth) | DGX Spark | 9 / 50 (18%) | 3 | 1.23M | 24.7K | 137.1K |
 
 What it shows:
 
