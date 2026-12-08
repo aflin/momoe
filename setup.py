@@ -6161,7 +6161,10 @@ def other_installs(settings: dict) -> list:
     next to this one (a zip unpacked again lands in e.g. `momoe-main (1)\\momoe-main`).  Not Strata's: its model files
     stay where they are."""
     cands = [Path(p) for p in settings.get("installs", []) if not in_trash(p)]
-    for base in dict.fromkeys((ROOT.parent, ROOT.parent.parent)):
+    # Momoe: the momoe* folders beside this one only on Windows, where an update is a zip unpacked again.  On Linux and
+    # macOS a copy of Momoe is a git clone (updated in place: git pull), and a clone or worktree beside it - a test
+    # copy, another branch - is not an old copy to take model files from
+    for base in dict.fromkeys((ROOT.parent, ROOT.parent.parent) if WIN else ()):
         try:
             for d in base.iterdir():
                 if d.is_dir() and d.name.lower().startswith("momoe"):
@@ -6252,9 +6255,12 @@ def data_folder(requested: str | None) -> tuple:
     # #198: the data folder remembered before (a --data-dir to a new place) is a source too, and so is a Strata-data
     # folder nested in any of them (an install that kept its models one level down)
     sources = [ROOT, *other_installs(settings)]
+    own = {ROOT}                                       # (Momoe: the folders whose model files may be moved, below)
     if settings.get("data_dir") and Path(settings["data_dir"]) != dest:
         sources.append(Path(settings["data_dir"]))
+        own.add(Path(settings["data_dir"]))
     sources += [f / "Strata-data" for f in list(sources) if (f / "Strata-data") != dest]
+    own |= {f / "Strata-data" for f in list(own)}
     seen = set()
     for folder in sources:
         key = os.path.normcase(str(folder))
@@ -6262,6 +6268,12 @@ def data_folder(requested: str | None) -> tuple:
             continue
         seen.add(key)
         if folder == dest or not has_data(folder):
+            continue
+        if not WIN and folder not in own:
+            # Momoe: another install's model files are used where they are, never moved (a test clone set up beside
+            # the main one took its models: setup ran in it moved them in); moving stays for this folder and the
+            # data folder chosen before (--data-dir), and on Windows for an update unzipped elsewhere
+            elsewhere.append(folder)
             continue
         if not same_drive(folder, dest):
             elsewhere.append(folder)                    # another drive: used where it is (no 70 GB copy)
