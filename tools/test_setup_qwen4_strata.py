@@ -124,7 +124,7 @@ class DraftUpgrade(unittest.TestCase):
     def test_once(self):
         with tempfile.TemporaryDirectory() as d, \
                 mock.patch.object(setup, "qwen4_mtp_prepare", side_effect=lambda f, p: p / setup.Q4_MTP_DIR) as prep, \
-                mock.patch.object(setup, "ok"):
+                mock.patch.object(setup, "qwen4_strata_prepare"), mock.patch.object(setup, "ok"):
             c = self.cfg(d)
             self.assertTrue(setup.qwen4_draft_upgrade(c))
             a = c["args"]
@@ -135,11 +135,85 @@ class DraftUpgrade(unittest.TestCase):
             self.assertEqual(a.count("--spec"), 1)
 
     def test_left_alone(self):
-        with tempfile.TemporaryDirectory() as d, mock.patch.object(setup, "qwen4_mtp_prepare") as prep:
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(setup, "qwen4_mtp_prepare") as prep, \
+                mock.patch.object(setup, "qwen4_strata_prepare"):
             self.assertFalse(setup.qwen4_draft_upgrade(self.cfg(d, draft="off")))       # drafting turned off
             self.assertFalse(setup.qwen4_draft_upgrade(self.cfg(d, gpu=[1, 0])))         # two cards: not measured
             self.assertFalse(setup.qwen4_draft_upgrade(self.cfg(d, exe="/r/build-cuda/momoe-cuda")))
             prep.assert_not_called()
+
+
+class PreparedStamps(unittest.TestCase):
+    """The trunk view, the pack and the draft layer are made again when the model file or the tool's output version
+    changes (upstream 909e30c3f / 8a25bfefd); ones made before stamps are taken once and stamped."""
+
+    def fake_run(self, calls):
+        def run(argv, quiet=False):
+            tool = Path(argv[1]).name
+            out = Path(argv[argv.index("--out") + 1])
+            calls.append(tool)
+            if tool == "qwen4_split_gguf.py":
+                out.write_bytes(b"trunk of " + Path(argv[argv.index("--gguf") + 1]).read_bytes())
+            elif tool == "iq_pack.py":
+                (out / "tokenizer").mkdir(parents=True, exist_ok=True)
+                (out / "index.txt").write_text("i")
+            elif tool == "make_profile.py":
+                out.write_bytes(b"p")
+            elif tool == "qwen4_mtp_rt.py":
+                out.mkdir(parents=True)
+                (out / "mtp.bin").write_bytes(b"m")
+        return run
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+        self.first = Path(self.d.name) / "Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf"
+        self.first.write_bytes(b"GGUF one")
+        self.pack = Path(self.d.name) / "pack"
+        self.calls = []
+        for name, kw in (("run", dict(side_effect=self.fake_run(self.calls))), ("say", {}), ("ok", {}), ("warn", {})):
+            p = mock.patch.object(setup, name, **kw)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def prepare(self):
+        setup.qwen4_strata_prepare(self.first, self.pack)
+        return setup.qwen4_mtp_prepare(self.first, self.pack)
+
+    def test_made_once_then_current(self):
+        self.assertEqual(self.prepare(), self.pack / setup.Q4_MTP_DIR)
+        self.assertEqual(self.calls, ["qwen4_split_gguf.py", "iq_pack.py", "make_profile.py", "qwen4_mtp_rt.py"])
+        self.calls.clear()
+        self.prepare()
+        self.assertEqual(self.calls, [])                                        # current: nothing made again
+
+    def test_another_model_file_makes_all_again(self):
+        self.prepare()
+        (self.pack / "expert-profile-40x256.bin").write_bytes(b"kept")
+        self.first.write_bytes(b"GGUF two, another file")                        # e.g. a new download of the quant
+        self.calls.clear()
+        self.prepare()
+        self.assertEqual(self.calls, ["qwen4_split_gguf.py", "iq_pack.py", "qwen4_mtp_rt.py"])
+        self.assertIn(b"two", self.first.with_name("qwen4-35b-a3b-trunk40.gguf").read_bytes())
+        self.assertEqual((self.pack / "expert-profile-40x256.bin").read_bytes(), b"kept")   # the pack's folder kept
+        self.assertTrue((self.pack / setup.Q4_MTP_DIR / "draft_vocab.bin").exists())
+
+    def test_a_raised_tool_version_makes_its_file_again(self):
+        self.prepare()
+        self.calls.clear()
+        with mock.patch.dict(setup.Q4_PREP_VERSIONS, {"iq_pack": 2}):
+            self.prepare()
+        self.assertEqual(self.calls, ["iq_pack.py"])                             # the pack only
+
+    def test_files_made_before_stamps_are_taken_once(self):
+        self.prepare()
+        for st in (self.first.with_name("qwen4-35b-a3b-trunk40.gguf.prepared.json"), self.pack / ".prepared-pack.json",
+                   self.pack / setup.Q4_MTP_DIR / ".prepared.json"):
+            st.unlink()
+        self.calls.clear()
+        self.prepare()
+        self.assertEqual(self.calls, [])
+        self.assertTrue((self.pack / ".prepared-pack.json").exists())             # stamped now
 
 
 if __name__ == "__main__":

@@ -1029,8 +1029,8 @@ GGML_FAMILIES = {
               # room for the rest; measured: UD-Q4_K_XL on the 63 GB PC and the 128 GB Spark
               "models": {"UD-Q4_K_XL": {"about": "4-bit (Unsloth Dynamic), measured on a 12 GB card and the DGX Spark",
                                         "ram_gb": 48},
-                         "UD-IQ4_XS": {"about": "4-bit i-quant, smaller (not measured yet)", "ram_gb": 42},
-                         "UD-IQ3_XXS": {"about": "3-bit i-quant, smaller (not measured yet)", "ram_gb": 38}},
+                         "UD-IQ4_XS": {"about": "4-bit i-quant, smaller and faster, measured on a 12 GB card", "ram_gb": 42},
+                         "UD-IQ3_XXS": {"about": "3-bit i-quant, the smallest and fastest, measured on a 12 GB card", "ram_gb": 38}},
               "default": "UD-Q4_K_XL",
               "context": 32768, "min_vram_gb": 0,
               "mmproj": ("mmproj-BF16.gguf", 902822144, "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e"),
@@ -5647,6 +5647,50 @@ def update_q4_engine() -> None:
         warn(f"could not compile Qwen4's engine again{'' if isinstance(e, SystemExit) else f' ({e})'}: the installed one runs")
 
 
+# Momoe: what setup prepares for Qwen4 on engine-q4 carries a stamp (upstream Strata 909e30c3f, 8a25bfefd, 611dcf068): the
+# tool that made it, the version of that tool's output, and the source it was made from (size and a SHA-256 of its first
+# and last MiB: another GGUF differs in its header and its size).  It is made again when the source is another file or
+# the tool's output version is raised.  Raise a tool's number here in the commit that changes what it writes (an
+# engine-q4 update that leaves the output alone keeps it, so no 24 GB file is written again for nothing).
+Q4_PREP_VERSIONS = {"qwen4_split_gguf": 1, "iq_pack": 1, "qwen4_mtp_rt": 1}
+
+
+def prep_identity(src: Path) -> dict:
+    """A source file's identity for a prepared file's stamp: its size and a SHA-256 of its first and last MiB."""
+    size = src.stat().st_size
+    h = hashlib.sha256()
+    with open(src, "rb") as f:
+        h.update(f.read(1 << 20))
+        if size > 2 << 20:
+            f.seek(size - (1 << 20))
+            h.update(f.read(1 << 20))
+    return {"name": src.name, "size": size, "edges_sha256": h.hexdigest()}
+
+
+def prep_stamp_path(made: Path) -> Path:
+    """Where a prepared file's stamp is: <file>.prepared.json beside a file, .prepared-<tool>.json in a folder."""
+    return made.with_name(made.name + ".prepared.json") if not made.is_dir() else made / ".prepared.json"
+
+
+def prep_write_stamp(stamp: Path, tool: str, src: Path) -> None:
+    stamp.write_text(json.dumps({"tool": tool, "version": Q4_PREP_VERSIONS[tool], "source": prep_identity(src),
+                                 "made": time.strftime("%Y-%m-%d %H:%M:%S")}, indent=1) + "\n", encoding="utf-8")
+
+
+def prep_current(stamp: Path, tool: str, src: Path) -> bool:
+    """Is a prepared file (that is there) current for this source and tool?  One made before stamps (none beside it) is
+    taken as it is, once, and stamped now, as setup took it before.  Another source, or an older output version: no."""
+    try:
+        st = json.loads(stamp.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        prep_write_stamp(stamp, tool, src)
+        return True
+    except (OSError, ValueError):
+        return False
+    return (st.get("tool") == tool and int(st.get("version") or 0) >= Q4_PREP_VERSIONS[tool]
+            and st.get("source") == prep_identity(src))
+
+
 Q4_MTP_DIR = "mtp-rt-blk40"                       # the draft layer packed for engine-q4, in the model's pack folder
 
 
@@ -5656,13 +5700,16 @@ def qwen4_mtp_prepare(first: Path, pack: Path) -> Path | None:
     about 0.6 GB, a second.  None: it could not be made (the config then runs without drafting)."""
     mtp = pack / Q4_MTP_DIR
     if (mtp / "draft_vocab.bin").exists():
-        return mtp
+        if prep_current(mtp / ".prepared.json", "qwen4_mtp_rt", first):
+            return mtp
+        say("  Qwen4's draft layer was packed from another model file or an older tool: packing it again ...")
     tmp = pack / (Q4_MTP_DIR + ".tmp")
     shutil.rmtree(tmp, ignore_errors=True)
     try:
         run([sys.executable, str(ROOT / "engine-q4" / "tools" / "qwen4_mtp_rt.py"), "--gguf", str(first), "--out", str(tmp),
              "--experts", "native"], quiet=True)
         shutil.copyfile(ROOT / "engine-q4" / "data" / "draft_vocab.bin", tmp / "draft_vocab.bin")
+        prep_write_stamp(tmp / ".prepared.json", "qwen4_mtp_rt", first)
     except (Exception, SystemExit) as e:
         warn(f"Qwen4's draft layer could not be packed{'' if isinstance(e, SystemExit) else f' ({e})'}: no drafting")
         shutil.rmtree(tmp, ignore_errors=True)
@@ -5685,12 +5732,14 @@ def qwen4_draft_upgrade(cfg: dict) -> bool:
     measured there)."""
     a = cfg.get("args") or []
     if Path(str(cfg.get("exe") or "")).name != Q4_EXE or "--mtp" in a or "--spec" not in a or cfg.get("draft") == "off" \
-            or isinstance(cfg.get("gpu"), list) or "--pack" not in a or "--ple-gguf" not in a:
+            or isinstance(cfg.get("gpu"), list):
         return False
-    first = Path(a[a.index("--ple-gguf") + 1].replace("-00002-of-00002.gguf", "-00001-of-00002.gguf"))
-    if not first.exists():
+    src = qwen4_config_sources(cfg)
+    if src is None:
         return False
-    mtp = qwen4_mtp_prepare(first, Path(a[a.index("--pack") + 1]))
+    first, pack = src
+    qwen4_strata_prepare(first, pack, quiet=True)
+    mtp = qwen4_mtp_prepare(first, pack)
     if mtp is None:
         return False
     i = a.index("--spec")
@@ -5699,25 +5748,77 @@ def qwen4_draft_upgrade(cfg: dict) -> bool:
     return True
 
 
-def qwen4_strata_prepare(first: Path, pack: Path) -> tuple[Path, Path]:
+def qwen4_config_sources(cfg: dict):
+    """(the model's first file, the pack folder) of a Qwen4 config on engine-q4, or None."""
+    a = cfg.get("args") or []
+    if Path(str(cfg.get("exe") or "")).name != Q4_EXE or "--pack" not in a or "--ple-gguf" not in a:
+        return None
+    first = Path(a[a.index("--ple-gguf") + 1].replace("-00002-of-00002.gguf", "-00001-of-00002.gguf"))
+    return (first, Path(a[a.index("--pack") + 1])) if first.exists() else None
+
+
+def qwen4_prepared_check(cfg: dict) -> None:
+    """At a start or an update: a Qwen4 config's trunk view, pack and draft layer are made again when the model file or
+    the tool behind them changed (cheap when they are current: two MiB read from each file)."""
+    src = qwen4_config_sources(cfg)
+    if src is None:
+        return
+    first, pack = src
+    try:
+        qwen4_strata_prepare(first, pack, quiet=True)
+        if "--mtp" in (cfg.get("args") or []):
+            qwen4_mtp_prepare(first, pack)
+    except (OSError, SystemExit) as e:
+        warn(f"Qwen4's prepared files could not be checked ({e}): starting with them as they are")
+
+
+def qwen4_strata_prepare(first: Path, pack: Path, quiet: bool = False) -> tuple[Path, Path]:
     """Qwen4-35B-A3B on Strata's engine, from Unsloth's GGUF (upstream's recipe and tools, engine-q4/tools): the
     40-block trunk view of the first file (byte-exact slices of its tensors; ~24 GB beside it), the pack (its small
     tensors in the engine's 16-bit form) and the neutral 40 x 256 expert profile.  Each made once.  Returns
     (trunk, profile)."""
     tools = ROOT / "engine-q4" / "tools"
     trunk = first.with_name("qwen4-35b-a3b-trunk40.gguf")
-    if not trunk.exists() or trunk.stat().st_size == 0:
-        say("  Writing the model's trunk view for Qwen4's engine (one time, ~24 GB beside the model) ...")
+    trunk_stamp = prep_stamp_path(trunk)
+    fresh = trunk.exists() and trunk.stat().st_size > 0 and prep_current(trunk_stamp, "qwen4_split_gguf", first)
+    if not fresh:
+        say("  Writing the model's trunk view for Qwen4's engine (" + ("again: it was made from another model file "
+            "or by an older tool" if trunk.exists() else "one time") + ", 12-24 GB beside the model) ...")
         tmp = trunk.with_name(trunk.name + ".tmp")
         run([sys.executable, str(tools / "qwen4_split_gguf.py"), "--gguf", str(first), "--out", str(tmp)], quiet=True)
         os.replace(tmp, trunk)
-    if not (pack / "index.txt").exists():
-        run([sys.executable, str(tools / "iq_pack.py"), "--gguf", str(trunk), "--out", str(pack), "--compat-bf16"], quiet=True)
+        prep_write_stamp(trunk_stamp, "qwen4_split_gguf", first)
+    # the pack follows its trunk view (iq_pack reads the trunk); it shares its folder with the profile and the draft
+    # layer, so a stale pack is written to a folder of its own and its files moved over the old ones
+    pack_stamp = pack / ".prepared-pack.json"
+    if not (pack / "index.txt").exists() or not prep_current(pack_stamp, "iq_pack", trunk):
+        tmp = pack.with_name(pack.name + ".pack-tmp")
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir(parents=True)
+        if (pack / "tokenizer").is_dir():              # setup's own tokenizer (iq_pack makes one only where there is none)
+            shutil.copytree(pack / "tokenizer", tmp / "tokenizer")
+        try:
+            run([sys.executable, str(tools / "iq_pack.py"), "--gguf", str(trunk), "--out", str(tmp), "--compat-bf16"],
+                quiet=True)
+        except BaseException:
+            shutil.rmtree(tmp, ignore_errors=True)     # the pack before stays as it was
+            raise
+        pack.mkdir(parents=True, exist_ok=True)
+        for item in tmp.iterdir():
+            dst = pack / item.name
+            if item.name == "tokenizer" and dst.is_dir():
+                continue                               # setup's own, left as it is
+            if dst.is_dir() and not dst.is_symlink():
+                shutil.rmtree(dst)
+            os.replace(item, dst)
+        shutil.rmtree(tmp, ignore_errors=True)
+        prep_write_stamp(pack_stamp, "iq_pack", trunk)
     profile = pack / "expert-profile-40x256.bin"
     if not profile.exists():
         run([sys.executable, str(tools / "make_profile.py"), "--no-base", "--n-layer", "40", "--n-expert", "256",
              "--out", str(profile)], quiet=True)
-    ok(f"prepared for Qwen4's engine: {trunk.name}, the pack and its expert profile")
+    if not quiet:
+        ok(f"prepared for Qwen4's engine: {trunk.name}, the pack and its expert profile")
     return trunk, profile
 VISION_SOURCES = ("tools/vision",)
 
@@ -6771,6 +6872,8 @@ def upgrade_config(cfg_path: Path, cfg: dict) -> dict:
         ok("WSL: KV streaming off (the driver pins only about 1 GB of RAM); the KV cache stays in VRAM")
     if qwen4_draft_upgrade(cfg):                       # Momoe: Qwen4 on engine-q4 drafts with its own draft layer
         changed = True
+    else:
+        qwen4_prepared_check(cfg)                      # Momoe: and its prepared files follow the model file
     if changed:
         write_config(cfg_path, cfg)
     return cfg
