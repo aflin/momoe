@@ -15,7 +15,7 @@ MoMoE started as a fork of [Strata](https://github.com/Niko1221/Strata) and stil
 | `engine-q4/` (Qwen4, NVIDIA PCs) | `engine/`, whole | v0.2.29 (2026-12-08) | v0.2.29 |
 | `src/inkling2` (strata-inkling) | its engine, whole | 8db8753d5, engine 0.1.71 (2026-12-01) | 8db8753d5 (no changes to it up to v0.2.29) |
 | Main Strata engine | single changes | d6712de45 (2026-12-08, below) | v0.2.29 (2026-12-08, below) |
-| Server, setup | single changes | the 0.2.23 sync (2026-12-02) and fixes after it | 0.2.23 |
+| Server, setup | single changes | a16119dac, 0bf690c8b, the prepared-file stamps (2026-12-08, below) | v0.2.29 (2026-12-08, below) |
 | `src/dsv41` (DeepSeek, from Project Maya) | single changes | Maya v1.1.17, fixes up to v1.1.36 (`third_party/project-maya/NOTICE.md`) | Maya v1.2.0 surveyed 2026-12-05 |
 
 Not taken on purpose: upstream's engines for its own `.strata` files (`src/q4lite`, `src/ling32`), its desktop app and GUI, and its route preferring experts already on the card (measured to hurt tool use: [ROUTE_PRIOR.md](../docs/ROUTE_PRIOR.md)).
@@ -36,3 +36,19 @@ Looked at and not taken:
 - a43fe8c5a (a missing `__syncwarp`): in a top-k kernel we don't have.
 - af34ea030 (a CPU expert pool stall): in upstream's prefetch, which our pool does not have.
 - 4d8da87dc, f533df61e, 0854b4889, 9f7f0a994, 4f525ac3f, 7714422e2: RTX 50 MXFP8, test-only paths, AMD-only switches, Qwen4's file format, or Windows with 64-token windows.
+
+## Server and setup: 0.2.24 to 0.2.29 (reviewed 2026-12-08)
+
+About 200 commits, most for upstream's desktop app, Windows, Intel, AMD and Mac paths, Ling-3.2, Inkling, and its own Qwen4 `.strata` builds.
+
+Taken:
+
+- a16119dac: a code block closed together with `</think>` kept the answer inside the thinking, so the reply came back empty.
+- 0bf690c8b: a shared-prefix request whose prefix the chat template refuses to render alone (Qwen's templates, a system message only) answered 400. It now goes on without the prefix.
+- 909e30c3f, 8a25bfefd (the idea, written for our setup): Qwen4's trunk view, pack and draft layer are made again when the model file or the tool's output changes.
+
+Not taken yet:
+
+- Qwen's new draft layer for Qwen4 (2026-12-07, 0645bcfe1). Upstream builds the drafter from Qwen's own files; we use the one inside Unsloth's file, which is older. Worth measuring.
+- More Qwen4 files: Unsloth's UD-Q5_K_XL, UD-Q6_K_XL and UD-Q8_K_XL (0bc0dab2a), and ISTA-DASLab's three GSQ-RCO files (22e14549a, 1344cae5e), which engine-q4 0.2.29 can now run.
+- Opt-in extras without numbers on our cards: the DFlash2 drafter for Qwen4, Loop, 1M context.
