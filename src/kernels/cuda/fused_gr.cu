@@ -10,6 +10,7 @@
 #include "strata/kernels/bf16_bits.hpp"
 #include "strata/kernels/verify_kernels.hpp"
 #include "strata/kernels/gfx_arch.hpp"
+#include "strata/kernels/f16_bits.hpp"
 #include "s26_tsum.cuh"
 
 #include <cuda_fp16.h>
@@ -2574,7 +2575,9 @@ __global__ void __launch_bounds__(256) gr_quantize_q8_0_kernel(const uint16_t* _
     const float d = amax / 127.0f, id = d != 0.0f ? 1.0f / d : 0.0f;
     uint8_t* o = out + b * 34;
     if (lane == 0) {
-        const unsigned short h = __half_as_ushort(__float2half_rn(d));
+        // CUDA 12.9/13.0 ptxas lowers __half_as_ushort(__float2half_rn(x)) + byte stores to F2I.U8.F16 (the value, not
+        // its low byte: 4,078 of 4,096 scales wrong on an RTX 4070 Ti, CUDA 13.0); upstream d6712de45
+        const uint16_t h = strata::kernels::f16_from_f32(d);
         o[0] = (uint8_t) (h & 255u);
         o[1] = (uint8_t) (h >> 8);
     }

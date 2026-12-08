@@ -491,7 +491,9 @@ __global__ void cpu_order_quantize_kernel(const float* x, uint8_t* blocks, float
     const float s = amax > 0.0f ? __fdiv_rn(amax, 127.0f) : 0.0f;
     const float inv = s > 0.0f ? __fdiv_rn(1.0f, s) : 0.0f;
     scales[c] = s;
-    const uint16_t bits = __half_as_ushort(__float2half_rn(s));
+    // CUDA 12.9/13.0 ptxas lowers __half_as_ushort(__float2half_rn(x)) + byte stores to F2I.U8.F16 (the value, not
+    // its low byte: 4,078 of 4,096 scales wrong on an RTX 4070 Ti, CUDA 13.0); upstream d6712de45
+    const uint16_t bits = strata::kernels::f16_from_f32(s);
     out[0] = (uint8_t) bits;
     out[1] = (uint8_t) (bits >> 8);
     int sum = 0;

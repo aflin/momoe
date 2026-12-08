@@ -14,8 +14,25 @@ MoMoE started as a fork of [Strata](https://github.com/Niko1221/Strata) and stil
 | --- | --- | --- | --- |
 | `engine-q4/` (Qwen4, NVIDIA PCs) | `engine/`, whole | v0.2.29 (2026-12-08) | v0.2.29 |
 | `src/inkling2` (strata-inkling) | its engine, whole | 8db8753d5, engine 0.1.71 (2026-12-01) | 8db8753d5 (no changes to it up to v0.2.29) |
-| Main Strata engine | single changes | the 0.2.24 sync (2026-12-03: the sm_89 defaults table, the small-card prompt path) | 0.2.24; the shared-core fixes of 0.2.25 to 0.2.29 not yet reviewed |
+| Main Strata engine | single changes | d6712de45 (2026-12-08, below) | v0.2.29 (2026-12-08, below) |
 | Server, setup | single changes | the 0.2.23 sync (2026-12-02) and fixes after it | 0.2.23 |
 | `src/dsv41` (DeepSeek, from Project Maya) | single changes | Maya v1.1.17, fixes up to v1.1.36 (`third_party/project-maya/NOTICE.md`) | Maya v1.2.0 surveyed 2026-12-05 |
 
 Not taken on purpose: upstream's engines for its own `.strata` files (`src/q4lite`, `src/ling32`), its desktop app and GUI, and its route preferring experts already on the card (measured to hurt tool use: [ROUTE_PRIOR.md](../docs/ROUTE_PRIOR.md)).
+
+## Main engine: 0.2.25 to 0.2.29 (reviewed 2026-12-08)
+
+219 upstream commits touched the shared engine code. Most were for hardware or models this engine does not run: Qwen4's own build, AMD (RDNA2/3, Strix Halo), RTX 50 (sm_120), Volta and Pascal, Ling-3.2's attention, Inkling, the looped core.
+
+Taken:
+
+- d6712de45: CUDA 12.9 and 13.0 compile "store an fp16 scale as two bytes" into a conversion of its value. On the RTX 4070 Ti with CUDA 13.0, our Q8_0 quantize kernel wrote 3,805 of 4,096 scales wrong. Both places that do it are opt-in here (`STRATA_HC_Q8` on NVIDIA, the experimental CPU-order expert arithmetic), so the default path is unchanged. Test: `q8_scale_bytes_test`.
+
+Looked at and not taken:
+
+- 5228e47c6 (prompt plans per card): matters only when an RTX 50 card (the only one with the fused prompt path on by default) shares a layer split with another card. We have no RTX 50 card to test it on.
+- 44ec2414d (a hang on the RTX 3090 and 4060 Ti): in `dense_i8_tc.cu`, a kernel file added after our fork. The other two parts are opt-in switches we don't have.
+- 3d1403a3e (P2P test race): our test copies with `cudaMemcpyPeer`, which waits for the memset; the race is not there.
+- a43fe8c5a (a missing `__syncwarp`): in a top-k kernel we don't have.
+- af34ea030 (a CPU expert pool stall): in upstream's prefetch, which our pool does not have.
+- 4d8da87dc, f533df61e, 0854b4889, 9f7f0a994, 4f525ac3f, 7714422e2: RTX 50 MXFP8, test-only paths, AMD-only switches, Qwen4's file format, or Windows with 64-token windows.
