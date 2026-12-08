@@ -4,6 +4,7 @@ python tools/test_setup_qwen4_strata.py"""
 from __future__ import annotations
 
 import contextlib
+import tempfile
 import sys
 import unittest
 from pathlib import Path
@@ -32,6 +33,7 @@ class Qwen4Strata(unittest.TestCase):
                 ("build_q4_engine", dict(side_effect=shape)),
                 ("qwen4_strata_prepare", dict(side_effect=lambda f, p: (f.with_name("t40.gguf"), p / "prof.bin"))),
                 ("momoe_vision", dict(return_value=None)), ("done", dict(return_value=True)),
+                ("qwen4_mtp_prepare", dict(side_effect=lambda f, p: p / setup.Q4_MTP_DIR)),
                 ("download", dict(side_effect=AssertionError("downloaded"))), ("verify_sha256", {}), ("check_shards", {}),
                 ("name_config", dict(side_effect=lambda p, a: p)),
                 ("write_setup_config", dict(side_effect=lambda p, c: written.update(c)))]
@@ -52,11 +54,19 @@ class Qwen4Strata(unittest.TestCase):
         d = "/m/qwen4-35b-UD-Q4_K_XL/"
         self.assertEqual(a[a.index("--native") + 1], d + "t40.gguf")
         self.assertEqual(a[a.index("--ple-gguf") + 1], d + "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf")
-        for opt, v in (("--spec", "2"), ("--kv", "int8"), ("--prefill", "4096"), ("--expert-cache", "auto")):
+        for opt, v in (("--spec", "3"), ("--spec-min-p", "0.5"), ("--kv", "int8"), ("--prefill", "4096"), ("--expert-cache", "auto")):
             self.assertEqual(a[a.index(opt) + 1], v)
+        self.assertTrue(a[a.index("--mtp") + 1].endswith(setup.Q4_MTP_DIR))   # drafting with its own draft layer
         self.assertNotIn("--vision", a)
         self.assertNotIn("vision", cfg)
         self.assertEqual(cfg["model_name"], "qwen4-35b-a3b-ud-q4_k_xl")
+
+    def test_draft_off(self):
+        cfg, built = self.run_setup(draft="off")
+        a = cfg["args"]
+        self.assertNotIn("--mtp", a)
+        self.assertEqual(a[a.index("--spec") + 1], "2")
+        self.assertEqual(cfg["draft"], "off")            # kept: a later start does not add drafting
 
     def test_vision_keeps_momoe_cuda(self):
         cfg, built = self.run_setup(vision="yes")
@@ -101,6 +111,35 @@ class OneCard(unittest.TestCase):
                 mock.patch.object(setup, "ok"), mock.patch.object(setup, "write_config"):
             got = setup.offer_together(Path("/c/qwen4-35b-ud-q4_k_xl.json"), dict(cfg), yes=True)
         self.assertEqual(got, cfg)
+
+
+class DraftUpgrade(unittest.TestCase):
+    def cfg(self, d, **extra):
+        first = Path(d) / "Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf"
+        first.write_bytes(b"")
+        return {"exe": "/r/engine/" + setup.Q4_EXE, "gpu": 1, "args": [
+            "--pack", str(Path(d) / "pack"), "--native", "t40.gguf", "--ple-gguf", str(first).replace("00001-of", "00002-of"),
+            "--kv", "int8", "--spec", "2", "--max-context", "32768"], **extra}
+
+    def test_once(self):
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(setup, "qwen4_mtp_prepare", side_effect=lambda f, p: p / setup.Q4_MTP_DIR) as prep, \
+                mock.patch.object(setup, "ok"):
+            c = self.cfg(d)
+            self.assertTrue(setup.qwen4_draft_upgrade(c))
+            a = c["args"]
+            self.assertEqual(a[a.index("--spec") + 1], "3")
+            self.assertEqual(Path(a[a.index("--mtp") + 1]), Path(d) / "pack" / setup.Q4_MTP_DIR)
+            self.assertEqual(prep.call_args[0][0].name, "Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf")
+            self.assertFalse(setup.qwen4_draft_upgrade(c))                 # once
+            self.assertEqual(a.count("--spec"), 1)
+
+    def test_left_alone(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(setup, "qwen4_mtp_prepare") as prep:
+            self.assertFalse(setup.qwen4_draft_upgrade(self.cfg(d, draft="off")))       # drafting turned off
+            self.assertFalse(setup.qwen4_draft_upgrade(self.cfg(d, gpu=[1, 0])))         # two cards: not measured
+            self.assertFalse(setup.qwen4_draft_upgrade(self.cfg(d, exe="/r/build-cuda/momoe-cuda")))
+            prep.assert_not_called()
 
 
 if __name__ == "__main__":

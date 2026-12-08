@@ -5647,6 +5647,58 @@ def update_q4_engine() -> None:
         warn(f"could not compile Qwen4's engine again{'' if isinstance(e, SystemExit) else f' ({e})'}: the installed one runs")
 
 
+Q4_MTP_DIR = "mtp-rt-blk40"                       # the draft layer packed for engine-q4, in the model's pack folder
+
+
+def qwen4_mtp_prepare(first: Path, pack: Path) -> Path | None:
+    """Qwen4-35B-A3B's own draft layer (blk.40 of the first file) packed for engine-q4's drafting, once, with the
+    draft layer's token subset (engine-q4/data/draft_vocab.bin): upstream's tools/qwen4_mtp_rt.py --experts native,
+    about 0.6 GB, a second.  None: it could not be made (the config then runs without drafting)."""
+    mtp = pack / Q4_MTP_DIR
+    if (mtp / "draft_vocab.bin").exists():
+        return mtp
+    tmp = pack / (Q4_MTP_DIR + ".tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    try:
+        run([sys.executable, str(ROOT / "engine-q4" / "tools" / "qwen4_mtp_rt.py"), "--gguf", str(first), "--out", str(tmp),
+             "--experts", "native"], quiet=True)
+        shutil.copyfile(ROOT / "engine-q4" / "data" / "draft_vocab.bin", tmp / "draft_vocab.bin")
+    except (Exception, SystemExit) as e:
+        warn(f"Qwen4's draft layer could not be packed{'' if isinstance(e, SystemExit) else f' ({e})'}: no drafting")
+        shutil.rmtree(tmp, ignore_errors=True)
+        return None
+    shutil.rmtree(mtp, ignore_errors=True)
+    os.replace(tmp, mtp)
+    return mtp
+
+
+def qwen4_draft_args(mtp: Path) -> list:
+    """engine-q4's drafting with the packed draft layer.  Measured on an RTX 4070 Ti (32K, the server's benchmark,
+    2026-12-08; --spec 3, upstream's default for Qwen4): writing +24-45% (UD-Q4_K_XL chat 94.7 -> 117.1, agent
+    103.3 -> 137.4; UD-IQ3_XXS 114.5 -> 158.5, 122.9 -> 178.8), prompts 0-3% slower."""
+    return ["--mtp", str(mtp), "--spec", "3", "--spec-min-p", "0.5"]
+
+
+def qwen4_draft_upgrade(cfg: dict) -> bool:
+    """A Qwen4 config on engine-q4 written before its drafting (--spec 2, no --mtp): the draft layer packed and its
+    arguments in place, once.  Not a config that turned drafting off ("draft": "off"), nor one on two cards (not
+    measured there)."""
+    a = cfg.get("args") or []
+    if Path(str(cfg.get("exe") or "")).name != Q4_EXE or "--mtp" in a or "--spec" not in a or cfg.get("draft") == "off" \
+            or isinstance(cfg.get("gpu"), list) or "--pack" not in a or "--ple-gguf" not in a:
+        return False
+    first = Path(a[a.index("--ple-gguf") + 1].replace("-00002-of-00002.gguf", "-00001-of-00002.gguf"))
+    if not first.exists():
+        return False
+    mtp = qwen4_mtp_prepare(first, Path(a[a.index("--pack") + 1]))
+    if mtp is None:
+        return False
+    i = a.index("--spec")
+    a[i:i + 2] = qwen4_draft_args(mtp)
+    ok("Qwen4: drafting with its own draft layer (about 25-45% faster writing): " + str(mtp))
+    return True
+
+
 def qwen4_strata_prepare(first: Path, pack: Path) -> tuple[Path, Path]:
     """Qwen4-35B-A3B on Strata's engine, from Unsloth's GGUF (upstream's recipe and tools, engine-q4/tools): the
     40-block trunk view of the first file (byte-exact slices of its tensors; ~24 GB beside it), the pack (its small
@@ -6705,6 +6757,8 @@ def upgrade_config(cfg_path: Path, cfg: dict) -> dict:
         del a[i:i + 2]
         changed = True
         ok("WSL: KV streaming off (the driver pins only about 1 GB of RAM); the KV cache stays in VRAM")
+    if qwen4_draft_upgrade(cfg):                       # Momoe: Qwen4 on engine-q4 drafts with its own draft layer
+        changed = True
     if changed:
         write_config(cfg_path, cfg)
     return cfg
@@ -8282,7 +8336,9 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
     if vision is None and getattr(a, "vision_tokens", None) is not None:
         warn("--vision-tokens: images are off for this model, so it is not used")
 
-    use_draft = draft_choice(a, fam, family, mac, unified, gpu, ram, paths, own_mtp, tag)   # None: the rules below
+    use_draft = draft_choice(a, fam, family, mac, unified, gpu, ram, paths, own_mtp, tag) \
+        if Path(str(exe)).name != Q4_EXE else {"on": True, "off": False}.get(getattr(a, "draft", None))
+    # (None: the rules below; Qwen4 on engine-q4 drafts with its own draft layer unless --draft off)
     drafter_gib = 0.0                                  # (DeepSeek: its DSpark drafter, held beside the model)
     if fam.get("drafter") and (use_draft if use_draft is not None else unified and not mac and not fam.get("draft_opt_in")):
         name, sub, flag, drafter_gib = fam["drafter"]
@@ -8405,9 +8461,10 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
                            config_dir() / f"{cfg_name.lower()}.json", a)
     if Path(str(exe)).name == Q4_EXE:                  # Momoe: Qwen4 on Strata's engine (upstream's GGUF-path arguments)
         trunk, profile = qwen4_strata_prepare(paths[0], pack)
+        mtp = qwen4_mtp_prepare(paths[0], pack) if use_draft is not False else None   # (--draft off: none)
         args = ["--pack", str(pack), "--native", str(trunk), "--native-dense-gguf", str(trunk), "--ple-gguf", str(paths[1]),
                 "--expert-profile", str(profile), "--expert-cache", "auto", "--prefill", "4096", "--vram-reserve-mib", "512",
-                "--kv", "int8", "--spec", "2", "--max-context", str(ctx)]
+                "--kv", "int8", *(qwen4_draft_args(mtp) if mtp else ["--spec", "2"]), "--max-context", str(ctx)]
     cfg = {"exe": str(exe), "args": args, "cwd": str(ROOT), "tokenizer": str(pack / "tokenizer"),
            "model_name": f"{fam['name']}-{size_of(q).lower()}", "log": str(ROOT / "logs" / (cfg_path.stem + ".log")),
            "port": port, "setup_tag": tag, "fit_max_tokens": True}   # (the model card's sampling: write_setup_config)
