@@ -1,20 +1,23 @@
 # engine-q4: Qwen4-35B-A3B's engine
 
-This is upstream Strata's engine source from version 0.2.27 (`engine/` at f73230dbd), copied as it is. It's used for one model: Qwen4-35B-A3B on a separate NVIDIA card. MoMoE's own engine (the top-level `src/`) still runs every other model.
+This is upstream Strata's engine source from version 0.2.29 (`engine/` at the v0.2.29 tag), copied as it is. It's used for one model: Qwen4-35B-A3B on a separate NVIDIA card. MoMoE's own engine (the top-level `src/`) still runs every other model.
 
-Setup compiles it at Qwen4's model shape (`-DSTRATA_GEOMETRY=q4_lite`) into `engine/momoe-q4`, and only when Qwen4 is installed. It reads Unsloth's GGUF after a one-time conversion: a trunk view of the first file beside the model (24 GB), a small pack and an expert profile. The conversion uses upstream's tools in `tools/`, which use the gguf-py in `third_party/strata-gguf-py`.
+Setup compiles it at Qwen4's model shape (`-DSTRATA_GEOMETRY=q4_lite`) into `engine/momoe-q4`, and only when Qwen4 is installed. It reads Unsloth's GGUF after a one-time conversion: a trunk view of the first file beside the model (12-24 GB, by size), a small pack, an expert profile, and the model's own draft layer packed for drafting (about 0.6 GB). The conversion uses upstream's tools in `tools/`, which use the gguf-py in `third_party/strata-gguf-py`; `data/draft_vocab.bin` is the draft layer's token subset.
 
-Measured on an RTX 4070 Ti (UD-Q4_K_XL, 32K context, no drafting):
+Measured on an RTX 4070 Ti (32K context, the server's benchmark, 2026-12-08), tok/s:
 
-| | Chat tok/s | Agent tok/s | 4K prompt tok/s | 16K prompt tok/s |
+| Size | Chat | Agent | 4K prompt | 16K prompt |
 |---|---|---|---|---|
-| This engine | 93.5 | 101 | 3,884 | 4,306 |
-| momoe-cuda | 52.6 | 57 | 1,710 | 1,983 |
+| UD-Q4_K_XL, drafting | 117.1 | 137.4 | 3,920 | 4,531 |
+| UD-Q4_K_XL, no drafting | 94.7 | 103.3 | 4,055 | 4,689 |
+| UD-IQ4_XS, drafting | 143.4 | 169.7 | 4,242 | 4,901 |
+| UD-IQ3_XXS, drafting | 158.5 | 178.8 | 4,446 | 5,086 |
+| UD-Q4_K_XL on momoe-cuda | 52.6 | 57 | 1,710 | 1,983 |
 
-Both pick the same top token as llama.cpp in 100% (this engine) and 99% (momoe-cuda) of code positions.
+Without drafting, 0.2.29 gives the same results as 0.2.27 did (the same top token at all 4,995 positions of the quality text set) and is 1-10% faster. The 0.2.27 copy picked the same top token as llama.cpp in 100% of a code answer's positions and 96.9% of a long one's. Drafting checks every drafted token, so the text is the model's own; as with drafting elsewhere, a near-tie can come out differently than without it.
 
-Macs stay on momoe-metal. Upstream's Metal build of this engine was tried on an M1 Ultra (macOS 15.6): it wrote faster (chat 82.0 / agent 77.3 tok/s against momoe-metal's 63.5 / 55.3), but it read prompts about 7x slower (176 / 175 tok/s at 4K / 16K against 1,231 / 1,053). Its fast prompt path needs a library that only macOS 26 has, so older macOS falls back to a slow path. It was not tried on macOS 26.
+Macs stay on momoe-metal. Upstream's Metal build of this engine was tried on an M1 Ultra (macOS 15.6, version 0.2.27): it wrote faster (chat 82.0 / agent 77.3 tok/s against momoe-metal's 63.5 / 55.3), but it read prompts about 7x slower (176 / 175 tok/s at 4K / 16K against 1,231 / 1,053). Its fast prompt path needs a library that only macOS 26 has. On an M4 Air with macOS 27 that path did not compile, and with the slow path it wrote no faster than momoe-metal.
 
 Left out of the copy: upstream's Metal, SYCL and Spark folders, its benches, and the engines for its .strata packs (`src/q4lite`, `src/ling32`) and for Inkling-2. Images are not supported: setup keeps momoe-cuda for `--vision yes`.
 
-To update it, copy upstream's `engine/` folder again with the same parts left out, then rebuild and measure.
+To update it (design/upstream.md has the policy): copy upstream's `engine/` folder again at a release tag with the same parts left out, the tools with `tools/` (qwen4_split_gguf, iq_pack, make_profile, qwen4_mtp_rt and what they import) and `data/draft_vocab.bin`, then rebuild and measure: speed, and the results against the copy before it.
