@@ -1,0 +1,21 @@
+# Upstream Strata: how and where its code comes in
+
+MoMoE started as a fork of [Strata](https://github.com/Niko1221/Strata) and still uses several of its engines. This page is the policy for taking upstream's changes, and the record of what was last reviewed. Each check of upstream starts here and ends by updating the table below.
+
+## The policy (2026-12-08)
+
+1. **Vendored copies are updated whole, never edited.** `engine-q4/` (Qwen4 on a PC) and `src/inkling2` (strata-inkling) are upstream's source copied as it is. An update replaces the copy with upstream's at a release tag (or a named commit), leaving out the same parts, then: build, convert, and measure speed and results against the copy before it on the machines we have. It happens when a release brings something we use, not on every release. A fix that only we need goes to upstream as a report, not into our copy.
+2. **MoMoE's forks take single changes.** The main Strata engine (top-level `src/`, `include/`; Flash-Next, Swift, Coder, the Qwen3.6 family), the server (`serve/`) and setup (`setup.py`) are ours. From upstream they take one change at a time: correctness fixes for paths we run always, speed changes only when measured faster on our machines, each with a `Co-authored-by` line for its author. No wholesale syncs: the attempt (branch `strata-0.2.27-sync`, kept locally) measured little gain beyond noise and would have made every later sync a port of MoMoE's own changes.
+3. **Where new code goes.** MoMoE's own work goes into its forks and its own engines (`momoe-cuda`, `momoe-metal`). Integration of a vendored engine (its install, config, drafting) lives in setup and the server, never inside the vendored copy.
+
+## Last reviewed
+
+| Ours | Upstream source | Last taken | Last reviewed |
+| --- | --- | --- | --- |
+| `engine-q4/` (Qwen4, NVIDIA PCs) | `engine/`, whole | v0.2.29 (2026-12-08) | v0.2.29 |
+| `src/inkling2` (strata-inkling) | its engine, whole | 8db8753d5, engine 0.1.71 (2026-12-01) | 8db8753d5 (no changes to it up to v0.2.29) |
+| Main Strata engine | single changes | the 0.2.24 sync (2026-12-03: the sm_89 defaults table, the small-card prompt path) | 0.2.24; the shared-core fixes of 0.2.25 to 0.2.29 not yet reviewed |
+| Server, setup | single changes | the 0.2.23 sync (2026-12-02) and fixes after it | 0.2.23 |
+| `src/dsv41` (DeepSeek, from Project Maya) | single changes | Maya v1.1.17, fixes up to v1.1.36 (`third_party/project-maya/NOTICE.md`) | Maya v1.2.0 surveyed 2026-12-05 |
+
+Not taken on purpose: upstream's engines for its own `.strata` files (`src/q4lite`, `src/ling32`), its desktop app and GUI, and its route preferring experts already on the card (measured to hurt tool use: [ROUTE_PRIOR.md](../docs/ROUTE_PRIOR.md)).

@@ -105,7 +105,7 @@ ahead and checks them in one step). "-" = not tried.
 | Model, size | PC | Spark | Jetson | M1 Ultra | M4 Air |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Qwen3.8-Flash-Next IQ3_XXS | 57.9* | 35.5 | - | 38.2 | 7.9* |
-| Qwen4-35B-A3B UD-Q4_K_XL | 93.9 | 57.0 | - | 63.5 | - |
+| Qwen4-35B-A3B UD-Q4_K_XL | 117.1* | 57.0 | - | 63.5 | - |
 | Flash-Next Coder IQ1_M | 54.8* | 33.3 | - | 48.9* | 12.4* |
 | Swift 1.5 IQ3_XXS | 63.4* | 34.6 | - | 37.9 | 11.4* (IQ2_XS) |
 | Flash-Next (Unsloth) UD-IQ4_XS | 18.4* | 30.2 | - | 19.0* | 6.1* |

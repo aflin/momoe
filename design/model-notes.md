@@ -40,20 +40,26 @@ Strata belong in [Strata's issues](https://github.com/Niko1221/Strata/issues).
 
 ### Qwen4-35B-A3B on a PC: upstream Strata's engine
 
-On a PC with a separate NVIDIA card, Qwen4-35B-A3B runs upstream Strata 0.2.27's engine, kept unchanged in
-[engine-q4/](../engine-q4/README.md) and compiled at Qwen4's model shape into `engine/momoe-q4` only when Qwen4 is
-installed. Measured on the RTX 4070 Ti (UD-Q4_K_XL, 32K, no drafting, 2026-12-04): chat 93.9 / agent 103.9 tok/s,
-prompts 3,864 / 4,309 tok/s (4K / 16K), against `momoe-cuda`'s 58.9 / 60.4 and 1,715 / 2,010; the same top token as
-llama.cpp at 100% of a code answer's positions and 96.9% of a long one's.
+On a PC with a separate NVIDIA card, Qwen4-35B-A3B runs upstream Strata 0.2.29's engine, kept unchanged in
+[engine-q4/](../engine-q4/README.md) (how it is updated: [upstream.md](upstream.md)) and compiled at Qwen4's model
+shape into `engine/momoe-q4` only when Qwen4 is installed. It drafts with the model's own draft layer (`--spec 3`).
+Measured on the RTX 4070 Ti (32K, the server's benchmark, 2026-12-08), chat / agent tok/s: UD-Q4_K_XL 117.1 / 137.4
+(94.7 / 103.3 without drafting; `momoe-cuda` 58.9 / 60.4), UD-IQ4_XS 143.4 / 169.7, UD-IQ3_XXS 158.5 / 178.8; prompts
+3,920-4,446 / 4,531-5,086 tok/s (4K / 16K). Without drafting it picks the same top token as llama.cpp at 100% of a code
+answer's positions and 96.9% of a long one's (UD-Q4_K_XL; 0.2.29 gives the same results as 0.2.27, where it was measured).
 
-- It reads Unsloth's GGUF after a one-time conversion at install: a 24 GB "trunk view" of the first file beside the
+- It reads Unsloth's GGUF after a one-time conversion at install: a 12-24 GB "trunk view" of the first file beside the
   model (the same bytes, the merged tensors written apart, the draft layer and the n-gram table left out), a 0.8 GB
-  pack and an expert profile. The engine reads the trunk view and the second file; the first file stays for
-  `momoe-cuda`.
+  pack, an expert profile, and the draft layer packed from the first file (about 0.6 GB). The engine reads the trunk
+  view and the second file; the first file stays for `momoe-cuda`.
+- Drafting: writing 24-45% faster, prompts 0-3% slower. Every drafted token is checked, so the text is the model's own,
+  but a near-tie can come out differently than without drafting. `--draft off` leaves it out. Measured on one card only:
+  a config on two cards does not draft.
 - Images are not supported on it: `--vision yes` keeps `momoe-cuda`. The Spark and the Jetson keep `momoe-cuda`.
-- Macs keep `momoe-metal`: upstream's Metal build of the same engine on the M1 Ultra (macOS 15.6) wrote faster (chat
-  82.0 / agent 77.3 tok/s against 63.5 / 55.3) but read prompts about 7x slower (176 / 175 tok/s against 1,231 /
-  1,053). Its fast prompt path needs a library only macOS 26 has. Not tried on macOS 26.
+- Macs keep `momoe-metal`: upstream's Metal build of the same engine (0.2.27) on the M1 Ultra (macOS 15.6) wrote
+  faster (chat 82.0 / agent 77.3 tok/s against 63.5 / 55.3) but read prompts about 7x slower (176 / 175 tok/s against
+  1,231 / 1,053): its fast prompt path needs a library only macOS 26 has. On an M4 Air with macOS 27 that path did not
+  compile (still so in 0.2.29), and with the slow path it wrote no faster than `momoe-metal` (25-27 tok/s, UD-IQ3_XXS).
 - Why only for Qwen4: tracking upstream's whole engine (branch `strata-0.2.27-sync`, kept locally) was measured on
   Flash-Next and Swift and gained little beyond run-to-run noise, at the cost of a second copy of the engine for the
   Qwen3.6 family and of porting MoMoE's engine changes again at every sync.
