@@ -25,8 +25,8 @@ def family_sizes(family, more=None):
 
 class Tables(unittest.TestCase):
     def test_counts(self):
-        self.assertEqual(len(MORE), 36)
-        self.assertEqual([len(family_sizes(f, True)) for f in ("qwen36", "qwen36-bartowski", "kat-coder")], [18, 16, 2])
+        self.assertEqual(len(MORE), 37)                      # MORE_SIZES' 36 and Ornith's AH-Q3K
+        self.assertEqual([len(family_sizes(f, True)) for f in ("qwen36", "qwen36-bartowski", "kat-coder", "ornith")], [18, 16, 2, 1])
         self.assertEqual(family_sizes("qwen36", False), [q36.IQ4, q36.IQ3])          # the regular two, unchanged
         self.assertNotIn("UD-Q8_K_XL", [setup.size_of(m) for m in MORE])             # does not load (BF16 attention)
 
@@ -159,7 +159,7 @@ class Install(q36.Base):
 
     def test_check_lists_them_in_one_line(self):
         code, out, cfg = self.main(["--check"])
-        self.assertIn("36 more files of Qwen3.6-35B-A3B and KAT-Coder", out)
+        self.assertIn("37 more files of Qwen3.6-35B-A3B, KAT-Coder and Ornith", out)
         self.assertNotIn("Qwen3.6-UD-Q4_K_XL", out)
 
 

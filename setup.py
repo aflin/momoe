@@ -74,6 +74,7 @@ HF_REVISIONS = {
     "unsloth/Qwen3.8-Flash-Next-GGUF": "38bb39ee97821de2c9009abb7e93950eec396e66",                   # 2026-09-30
     "unsloth/Qwen3.6-35B-A3B-MTP-GGUF": "5bc3e238d916f48a861bac2f8a1990a0e9b7e98d",
     "bartowski/Ornith-1.5-35B-A3B-GGUF": "64b0493d34a5ca4c1b4ad67bb99b41d74b4f07d6",
+    "ahtx/AH-Ornith-1.5-35B-A3B-Q3K-GGUF": "0518e1206903c6619b696daa87a250460f012d80",        # 2026-12-02
     "unsloth/Ornith-1.5-122B-GGUF": "3842d003341507c216295c6f28dfcd30349925c6",
     "unsloth/flint-GGUF": "9167d02e3b32c8592d94d17e2316f0be8d7caab8",
     "unsloth/Qwen4-35B-A3B-GGUF": "85a51187d937d87d799be9a10fa30732ee31432c",
@@ -333,6 +334,16 @@ MODELS = {
                            # 15,340,447,392 bytes; experts 12.38 GiB = 13.3 GB (measured)
                            "download_gb": 15.3, "ram_gb": 24, "arena_gb": 13.3, "families": ("ornith",),
                            "engine": QWEN36_ENGINE},
+    # Momoe: ahtx's AH-Ornith Q3K (Q3_K experts, the rest Q4_K / Q6_K, imatrix; its own draft layer), from its own
+    # repo.  Measured on firefly's RTX 4070 Ti against bartowski's Q8_0 (2026-12-09): the same top token 85.3% of the
+    # quality set's positions (IQ4_XS 88.3%, IQ3_XXS 83.5%; llama.cpp on wikitext: 85.9 / 89.0 / 84.1), writing 152 /
+    # agent 165 tok/s (IQ4_XS 112 / 126, IQ3_XXS 146 / 157).  An extra size ("more"): offered by name, never suggested.
+    "Ornith-1.5-AH-Q3K": {"size": "AH-Q3K", "about": "3-bit K-quant (ahtx's), between IQ3_XXS and IQ4_XS in quality "
+                                                    "and faster than both on a 12 GB card",
+                          # 15,961,769,568 bytes; experts 13.84 GB (blk 0-39, read from the GGUF header)
+                          "download_gb": 16.0, "ram_gb": 24, "arena_gb": 13.8, "families": ("ornith",),
+                          "engine": QWEN36_ENGINE, "more": True, "file": "AH-Ornith-1.5-35B-A3B-Q3K-imat.gguf",
+                          "hf": "ahtx/AH-Ornith-1.5-35B-A3B-Q3K-GGUF"},
     # Unsloth's 4-bit file (docs/UNSLOTH_Q4.md); experimental until MODEL-UPDATE Phase 2.  Its 77 GB of experts stay in
     # RAM from ~94 GB of RAM (unsloth_budget); on a 64 GB PC the engine keeps a RAM budget of them
     # (--resident-budget-gib, chosen below) and reads the rest from the GGUF on the SSD.  It runs on AMD too (R9700:
@@ -386,6 +397,7 @@ QWEN36_FILES = {
 ORNITH_FILES = {
     "Ornith-1.5-35B-A3B-IQ4_XS.gguf": (19278554784, "d6aef57fa948e9bba3ca4959b3c237ed898c605471f48c73a32cedbd24aabe70"),
     "Ornith-1.5-35B-A3B-IQ3_XXS.gguf": (15340447392, "8918ccb9ee29abe3875efec0c3e86f0e35ef0b8a03e3f0e1c422869859a518d0"),
+    "AH-Ornith-1.5-35B-A3B-Q3K-imat.gguf": (15961769568, "55ef445303e3baebdecc5bc888ca30809178578115917d7135d39b9123d58cdc"),
 }
 # The other GGUFs of Qwen3.6-35B-A3B and its KAT-Coder fine-tune, each tested against llama.cpp on the same file
 # (docs/QWEN35MOE_GGUFS.md): offered by name (--family qwen36|qwen36-bartowski|kat-coder --model SIZE) and listed after
@@ -2303,6 +2315,13 @@ def split_mmap(cfg: dict) -> bool:
          "free during long prompts. One GPU keeps them in RAM (steady RAM use): START-HERE --setup, or --gpu N for a "
          "start")
     return True
+
+
+def model_url_base(fam: dict, model: str) -> str:
+    """The download folder of a size's files: the family's repository, or the size's own (Momoe: Ornith's AH-Q3K,
+    from ahtx's repository), at its pinned revision."""
+    repo = MODELS.get(model, {}).get("hf")
+    return hf(repo) if repo else fam["hf"].format(q=size_of(model))
 
 
 def model_file(fam: dict, model: str, i: int) -> str:
@@ -7772,7 +7791,7 @@ def momoe_files(family: str, q: str) -> list:
     for i in range(1, model_shards(fam, q) + 1):
         name = model_file(fam, q, i)
         size, sha = fam.get("sha256", {}).get(name, (None, None))
-        out.append((fam["hf"].format(q=size_of(q)) + name, name, size, sha))
+        out.append((model_url_base(fam, q) + name, name, size, sha))
     return out
 
 
@@ -10846,7 +10865,7 @@ def main() -> int:
             else:
                 any_fits = any_fits or not verdict.startswith("does not fit")
             say(f"  {m:8s} needs ~{d['ram_gb']} GB RAM: {verdict}")
-        say(f"  (and {sum(1 for d in MODELS.values() if d.get('more'))} more files of Qwen3.6-35B-A3B and KAT-Coder, "
+        say(f"  (and {sum(1 for d in MODELS.values() if d.get('more'))} more files of Qwen3.6-35B-A3B, KAT-Coder and Ornith, "
             "listed with their model in step 2)")
         if qwen36_recommended(ram) and any_fits:
             say(f"\nNo Qwen3.8-Flash-Next size fits {ram:.0f} GB of RAM well: setup suggests Qwen3.6-35B-A3B "
@@ -11308,7 +11327,7 @@ def main() -> int:
                     continue
                 except OSError:
                     pass
-            download(fam["hf"].format(q=size_of(model)) + s.name, s,
+            download(model_url_base(fam, model) + s.name, s,
                      pin=tuple(fam["sha256"][s.name]) if s.name in fam.get("sha256", {}) else None)
     check_shards(shards)
     for s in shards:                                   # the Unsloth files: pinned sizes and SHA-256

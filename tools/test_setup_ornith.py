@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_setup_qwen36 as q36  # noqa: E402  (the qwen36 harness: setup imported, main() mocked)
 
 setup = q36.setup
-IQ4, IQ3 = "Ornith-1.5-IQ4_XS", "Ornith-1.5-IQ3_XXS"
+IQ4, IQ3, AH = "Ornith-1.5-IQ4_XS", "Ornith-1.5-IQ3_XXS", "Ornith-1.5-AH-Q3K"
 
 
 class Tables(unittest.TestCase):
@@ -29,8 +29,10 @@ class Tables(unittest.TestCase):
         self.assertEqual(setup.model_key("ornith", "IQ4_XS"), IQ4)          # not Flash-Next's IQ3_XXS / Unsloth's
         self.assertEqual(setup.model_key("ornith", "IQ3_XXS"), IQ3)
         self.assertEqual(setup.model_key("qwen", "IQ3_XXS"), "IQ3_XXS")
-        self.assertEqual([m for m in setup.MODELS if "ornith" in setup.MODELS[m].get("families", ())], [IQ4, IQ3])
-        for m, gb in ((IQ4, 19278554784), (IQ3, 15340447392)):
+        self.assertEqual([m for m in setup.MODELS if "ornith" in setup.MODELS[m].get("families", ())], [IQ4, IQ3, AH])
+        self.assertEqual(setup.model_key("ornith", "AH-Q3K"), AH)
+        self.assertTrue(setup.MODELS[AH]["more"])                          # offered by name, never suggested
+        for m, gb in ((IQ4, 19278554784), (IQ3, 15340447392), (AH, 15961769568)):
             name = setup.model_file(setup.FAMILIES["ornith"], m, 1)
             self.assertEqual(setup.ORNITH_FILES[name][0], gb, name)
 
@@ -38,6 +40,7 @@ class Tables(unittest.TestCase):
         self.assertEqual(setup.small_size("ornith", q36.RAM32), IQ4)
         self.assertEqual(setup.small_size("ornith", q36.RAM24), IQ3)
         self.assertEqual(setup.small_size("ornith", q36.RAM16), IQ3)      # the smallest, in the low-RAM mode
+        self.assertEqual(setup.small_size("ornith", q36.RAM16, vram_gb=8.0), IQ3)   # (AH-Q3K never suggested)
 
     def test_qwen36_stays_the_suggestion(self):
         self.assertTrue(setup.qwen36_recommended(q36.RAM16))
@@ -59,6 +62,20 @@ class Install(q36.Base):
         self.assertTrue(any("bartowski/Ornith-1.5-35B-A3B-GGUF" in u for u in self.downloads), self.downloads)
         self.assertIn(("Ornith-1.5-35B-A3B-IQ4_XS.gguf", 19278554784,
                        "d6aef57fa948e9bba3ca4959b3c237ed898c605471f48c73a32cedbd24aabe70"), self.verified)
+
+    def test_ah_q3k_from_its_own_repo(self):
+        code, out, cfg = self.main(["--family", "ornith", "--model", "AH-Q3K"])
+        self.assertEqual(code, 0, out)
+        native = q36.arg(cfg, "--native")
+        self.assertTrue(native.endswith("models/ornith15-AH-Q3K/AH-Ornith-1.5-35B-A3B-Q3K-imat.gguf"), native)
+        self.assertEqual(q36.arg(cfg, "--mtp"), native)                   # its own draft layer
+        self.assertTrue(q36.arg(cfg, "--pack").endswith("packs/ornith15-ah-q3k"))
+        self.assertEqual(cfg["model_name"], "ornith-1.5-35b-a3b-ah-q3k")
+        self.assertTrue(any("/ahtx/AH-Ornith-1.5-35B-A3B-Q3K-GGUF/resolve/0518e1206903c6619b696daa87a250460f012d80/"
+                            "AH-Ornith-1.5-35B-A3B-Q3K-imat.gguf" in u for u in self.downloads), self.downloads)
+        self.assertFalse(any("bartowski" in u and u.endswith(".gguf") and "mmproj" not in u for u in self.downloads))
+        self.assertIn(("AH-Ornith-1.5-35B-A3B-Q3K-imat.gguf", 15961769568,
+                       "55ef445303e3baebdecc5bc888ca30809178578115917d7135d39b9123d58cdc"), self.verified)
 
 
 

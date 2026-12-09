@@ -146,6 +146,7 @@ START-HERE.bat --setup --family ornith                  (Windows)
 | --- | ---: | ---: | ---: |
 | **IQ4_XS** (recommended, ~4-bit) | 19.3 GB | 15.9 GiB (measured) | 28 GB |
 | **IQ3_XXS** (smaller, faster) | 15.3 GB | 12.4 GiB (measured) | 24 GB; a 16 GB PC with a 12 GB card in the low-RAM mode |
+| AH-Q3K (ahtx's, by name only) | 16.0 GB | 12.9 GiB | 24 GB |
 
 Speed, measured as [above](#speed-measured) (the same PC, prompts and settings):
 
@@ -155,6 +156,21 @@ Speed, measured as [above](#speed-measured) (the same PC, prompts and settings):
 | IQ4_XS, 8 GB | 75 tokens/s | 3,724 tokens/s | 52 tokens/s |
 | IQ3_XXS, 12 GB | 110 tokens/s | 4,549 tokens/s | 103 tokens/s |
 | IQ3_XXS, 8 GB | 78 tokens/s | 3,739 tokens/s | 75 tokens/s |
+
+AH-Q3K is [ahtx's file](https://huggingface.co/ahtx/AH-Ornith-1.5-35B-A3B-Q3K-GGUF): 3-bit K-quant experts, the
+rest 4-bit or more, with its own draft layer. Setup installs it only when asked (`--family ornith --model AH-Q3K`).
+Measured on the RTX 4070 Ti (2026-12-09), against bartowski's Q8_0 of the same model:
+
+| Size | Same next word as Q8_0 | Short chat, writes | Agent turns, writes |
+| --- | ---: | ---: | ---: |
+| IQ4_XS | 88.3% | 112 tokens/s | 126 tokens/s |
+| AH-Q3K | 85.3% | 152 tokens/s | 165 tokens/s |
+| IQ3_XXS | 83.5% | 146 tokens/s | 157 tokens/s |
+
+The first column is how often each file picks the same most likely next word as Q8_0 across code, documentation,
+English, other languages and an agent transcript; llama.cpp on Wikipedia text gives the same order (89.0%, 85.9%,
+84.1%). The speeds are from the server's benchmark with a 256K context. So AH-Q3K sits between the two in quality and
+is the fastest of the three on a 12 GB card: its smaller experts let the card hold more of them.
 
 Its draft layer helps less than Qwen3.6's: with every draft proposed, 61% of them were accepted on a chat prompt and
 38% on a code prompt, against 80% and 98% for Qwen3.6 UD-IQ4_XS. A Q8_0 copy of the same layer (mudler's

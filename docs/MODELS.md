@@ -161,7 +161,7 @@ START-HERE.bat --setup --family qwen36
 ```
 
 **[Ornith-1.5-35B-A3B](QWEN36.md#ornith-15-35b-a3b)** - ornith-ai's fine-tune of Qwen3.6-35B-A3B for coding agents
-(bartowski's IQ4_XS and IQ3_XXS). The same engine path and the same RAM and VRAM needs; its draft layer is accepted
+(bartowski's IQ4_XS and IQ3_XXS; ahtx's AH-Q3K by name). The same engine path and the same RAM and VRAM needs; its draft layer is accepted
 less often, so it writes 102-110 tokens/s on the 4070 Ti ([measurements](QWEN36.md#ornith-15-35b-a3b)).
 
 ```
