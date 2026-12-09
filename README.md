@@ -69,7 +69,7 @@ The machines the numbers below come from:
 | **Spark** | NVIDIA DGX Spark, 128 GB shared by CPU and GPU |
 | **Jetson** | Jetson Orin Nano Super, 8 GB shared |
 | **M1 Ultra** | Mac Studio M1 Ultra, 64 GB |
-| **M4 Air** | MacBook Air M4, 32 GB, set up as if it had 8 GB |
+| **M4 Air** | MacBook Air M4, 32 GB (some October numbers: set up as if it had 8 GB) |
 | **Mac mini** | Mac mini M1, 8 GB, macOS 11 |
 
 ### How well they code
