@@ -5566,7 +5566,39 @@ def toolkit_change_undefs(bdir: Path, defs) -> list:
     return [f"-U{g}" for g in CUDA_CACHE_GLOBS]
 
 
+def cuda_compiler_change(bdir, defs) -> list:
+    """The definitions with a cached CUDA compiler's change made safe.  When -DCMAKE_CUDA_COMPILER differs from the one a
+    build folder was configured with, CMake deletes the cache and configures again with that variable alone: the
+    -DCMAKE_MAKE_PROGRAM (Ninja) and every other definition of the command are lost, and the configure stops with "unable
+    to find a build program corresponding to Ninja" and "CMAKE_C_COMPILER not set" (the DGX Spark, 2026-12-10: the
+    image encoder configured with /usr/local/cuda-13.0/bin/nvcc, then a shell whose PATH found /usr/local/cuda/bin/nvcc,
+    the same file through a link).  The same compiler under another path keeps the cached path; another compiler: the
+    folder's cache is deleted here first, so the configure takes every definition (the compiled objects stay)."""
+    cache = cmake_cache_entries(bdir)
+    had = cache.get("CMAKE_CUDA_COMPILER")
+    i = next((k for k, d in enumerate(defs) if str(d).startswith("-DCMAKE_CUDA_COMPILER=")), None)
+    if not had or i is None:
+        return list(defs)
+    want = str(defs[i]).split("=", 1)[1]
+    if want == had:
+        return list(defs)
+    try:
+        same = Path(want).resolve() == Path(had).resolve()
+    except OSError:
+        same = False
+    out = list(defs)
+    if same:
+        out[i] = f"-DCMAKE_CUDA_COMPILER={had}"
+        return out
+    (Path(bdir) / "CMakeCache.txt").unlink(missing_ok=True)
+    for f in (Path(bdir) / "CMakeFiles").glob("*/CMakeCUDACompiler.cmake"):
+        f.unlink(missing_ok=True)
+    say(f"  (the CUDA compiler changed from {had} to {want}: {Path(bdir).name} is configured afresh)")
+    return out
+
+
 def cmake_build(src, bdir, target, defs, vcvars, bat_name):
+    defs = cuda_compiler_change(bdir, defs)            # Momoe: before the cache is read for anything else
     cmake, ninja = find_tool("cmake"), find_tool("ninja")
     if cmake is None or ninja is None:
         fail("cmake / ninja not found after installing them", "run: .venv python -m pip install cmake ninja")
