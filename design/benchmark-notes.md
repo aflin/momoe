@@ -69,6 +69,10 @@ the PC's Flash-Next wrote 65.5-76.7 here against 57.9 in the speed table). The P
   45.3 / 62.6 / 77.8 / 75.1 (9 GiB does not fit); the 8 GiB cache with MTP drafting 63.5 (2 drafted; 3 does not fit).
   MoMoE's servers on the same chat, drafting as setup writes: 65.5 / 76.7 and 131.6 / 153.5 (two runs; 85% and 89% of
   the drafts kept).
+- **Qwen4-35B-A3B UD-Q4_K_XL on the Spark** (2026-12-10): MoMoE with setup's config (32K context, every expert in
+  memory, no drafting), its engine on its own, greedy, a 400-token answer, the second half (two runs); llama.cpp b13156
+  `llama-bench` tg128, every layer on the GPU (three repeats). The whole model fits, so MoMoE's expert handling has
+  nothing to save there, and llama.cpp is 6% ahead.
 - **GLM-5.3-Flash UD-IQ3_XXS on the Spark** (2026-10-22, llama.cpp a37cc46, `llama-bench` tg64 under a watchdog that
   kills it under 8 GB of available memory). Every layer on the GPU does not fit beside the system (its 112 GiB are RAM
   on the Spark: killed at 7 GB available), nor every expert on the CPU with llama.cpp's defaults (its host buffer and

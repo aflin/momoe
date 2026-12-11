@@ -168,6 +168,7 @@ on the text: Flash-Next on the PC wrote 57.9 tok/s in the table above and 65.5-7
 | **Spark** (128 GB shared) | | |
 | GLM-5.3-Flash UD-IQ3_XXS | 19.7* (13.3 without drafting) | 10.85 |
 | GLM-5.3-Flash UD-IQ4_XS | 11.7* (9.3 without drafting) | 3.52 |
+| Qwen4-35B-A3B UD-Q4_K_XL | 55.3-55.4 | 58.8 |
 | Flint / Gemma 4 / Lightning UD-Q4_K_XL | 73.2 / 59.3 / 66.9 | 76.0 / 57.5 / 69.6 |
 | Swift 1.5 IQ3_XXS | 35.2 | 36.0 |
 | **Jetson** (8 GB shared) | | |
