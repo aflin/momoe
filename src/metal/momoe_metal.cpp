@@ -26,10 +26,12 @@
 #endif
 #include "gguf.h"
 
+#if !defined(_WIN32)
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <cstdarg>
@@ -46,6 +48,83 @@
 #include <string>
 #include <vector>
 #include <array>
+
+#if defined(_WIN32)
+// Momoe: Windows (MSVC) stand-ins for the few POSIX calls this file makes - compiled on Windows only; every other
+// build is the code as before.  The model files are opened in binary mode (Windows' default text mode would change
+// the bytes), with 64-bit sizes and offsets (Windows' stat and off_t are 32-bit), read at an offset with ReadFile and
+// mapped with MapViewOfFile.  There is no O_DIRECT: the direct reads stay off (as on a Mac), experts are copied from
+// the mapped file.  After every standard header (the macros below must not rename their members).
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <io.h>
+#include <fcntl.h>
+#include <malloc.h>
+#include <intrin.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <cerrno>
+#include <cstdint>
+#include <deque>
+#include <queue>
+#include <random>
+typedef std::intptr_t ssize_t;
+static inline int momoe_win_open(const char * path, int flags) { return _open(path, flags | _O_BINARY | _O_NOINHERIT); }
+#define open(path, flags) momoe_win_open(path, flags)
+#define close _close
+#define stat _stat64                                    // struct stat / stat() -> the 64-bit size
+#define fstat _fstat64
+#define off_t long long
+static inline ssize_t pread(int fd, void * buf, size_t n, long long off) {
+    const HANDLE h = (HANDLE) _get_osfhandle(fd);
+    if (h == INVALID_HANDLE_VALUE) { errno = EBADF; return -1; }
+    OVERLAPPED ov = {};
+    ov.Offset = (DWORD) (off & 0xFFFFFFFFll);
+    ov.OffsetHigh = (DWORD) (off >> 32);
+    DWORD got = 0;
+    if (!ReadFile(h, buf, (DWORD) std::min<size_t>(n, (size_t) 1 << 30), &got, &ov))
+        { if (GetLastError() == ERROR_HANDLE_EOF) return 0; errno = EIO; return -1; }
+    return (ssize_t) got;
+}
+#define PROT_READ 1
+#define MAP_SHARED 1
+#define MAP_FAILED ((void *) -1)
+static inline void * mmap(void *, size_t len, int, int, int fd, long long off) {   // read-only, the whole file
+    const HANDLE h = (HANDLE) _get_osfhandle(fd);
+    if (h == INVALID_HANDLE_VALUE) return MAP_FAILED;
+    const HANDLE m = CreateFileMappingA(h, nullptr, PAGE_READONLY, 0, 0, nullptr);
+    if (!m) return MAP_FAILED;
+    void * p = MapViewOfFile(m, FILE_MAP_READ, (DWORD) (off >> 32), (DWORD) (off & 0xFFFFFFFFll), len);
+    CloseHandle(m);                                     // (the view keeps the mapping)
+    return p ? p : MAP_FAILED;
+}
+static inline int posix_memalign(void ** p, size_t a, size_t n) { *p = _aligned_malloc(n, a); return *p ? 0 : ENOMEM; }
+#define _SC_PHYS_PAGES 1
+#define _SC_PAGE_SIZE 2
+static inline long sysconf(int what) {
+    if (what == _SC_PAGE_SIZE) return 4096;
+    MEMORYSTATUSEX ms = {};
+    ms.dwLength = sizeof ms;
+    return GlobalMemoryStatusEx(&ms) ? (long) (ms.ullTotalPhys / 4096) : -1;
+}
+static inline int setenv(const char * k, const char * v, int overwrite) {
+    if (!overwrite && getenv(k)) return 0;
+    return _putenv_s(k, v);
+}
+static inline int unsetenv(const char * k) { return _putenv_s(k, ""); }
+#define __builtin_ia32_pause() _mm_pause()
+// GCC's atomic built-ins on plain ints (the CPU experts' read counters): MSVC's interlocked functions, full barriers
+static_assert(sizeof(int) == sizeof(long), "the interlocked stand-ins take an int as a long");
+#define __ATOMIC_ACQUIRE 2
+#define __ATOMIC_ACQ_REL 4
+#define __atomic_load_n(p, order) ((int) _InterlockedOr((volatile long *) (p), 0))
+#define __atomic_sub_fetch(p, v, order) ((int) (_InterlockedExchangeAdd((volatile long *) (p), -(long) (v)) - (long) (v)))
+#endif
 
 static double now_s() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();

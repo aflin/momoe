@@ -4033,7 +4033,7 @@ def release_ggml_ok(archs=None) -> bool:
         meta = json.loads((bdir / "BUILD.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    return bool(meta.get("release")) and (bdir / ("momoe-metal" if mac else "momoe-cuda")).exists() and \
+    return bool(meta.get("release")) and (bdir / ("momoe-metal" if mac else GGML_CUDA_EXE)).exists() and \
         meta.get("src") == source_hash(GGML_ENGINE_SOURCES) and \
         (mac or {str(x) for x in archs or ()} <= set(str(meta.get("archs") or "").split(";")))
 
@@ -5277,7 +5277,29 @@ def update_engine_gpu(toolkit=13):
 
 
 GGML_ENGINE_SOURCES = ("src/metal",)    # momoe-metal and momoe-cuda: momoe_metal.cpp, its vendored ggml, the build scripts
-GGML_BUILDS = {"build-metal": ("momoe-metal", "build.sh"), "build-cuda": ("momoe-cuda", "build_cuda.sh")}
+GGML_CUDA_EXE = "momoe-cuda.exe" if WIN else "momoe-cuda"   # Momoe: Windows builds momoe-cuda too (build_momoe_cuda_windows)
+GGML_BUILDS = {"build-metal": ("momoe-metal", "build.sh"), "build-cuda": (GGML_CUDA_EXE, "build_cuda.sh")}
+
+
+def build_momoe_cuda_windows(nvcc: str, archs) -> list:
+    """Windows only: momoe-cuda with Visual Studio's compiler, as build_cuda.sh builds it elsewhere (CMake in
+    build-cuda/cmake, the program copied to build-cuda/).  Returns the CUDA toolkit's library folders for the config's
+    lib_dirs (the program loads cudart64 and cuBLAS from them, as the main engine's cuda_dirs)."""
+    vcvars = find_vcvars()
+    if vcvars is None:
+        fail("the Visual Studio C++ build tools were not found",
+             "install them (Visual Studio 2022, workload 'Desktop development with C++') and run setup again")
+    bdir = ROOT / "build-cuda" / "cmake"
+    bdir.parent.mkdir(exist_ok=True)
+    cmake_build(ROOT / "src" / "metal", bdir, "momoe-cuda",
+                [f"-DCMAKE_CUDA_COMPILER={nvcc}", f"-DCMAKE_CUDA_ARCHITECTURES={archs or 'native'}",
+                 *toolkit_root_defs(nvcc), *host_compiler_defs(True)], vcvars, "build-momoe-cuda.bat")
+    try:
+        shutil.copy2(bdir / GGML_CUDA_EXE, ROOT / "build-cuda" / GGML_CUDA_EXE)
+    except PermissionError:
+        fail(f"{ROOT / 'build-cuda' / GGML_CUDA_EXE} is in use (a model is running on it)", "stop it (momoe stop) and run setup again")
+    bindir = Path(nvcc).parent                            # the toolkit's own libraries (bin, bin/x64, lib64)
+    return [str(d) for d in (bindir, bindir / "x64", bindir.parent / "lib64") if d.is_dir()]
 
 
 def stamp_ggml_build(bdir: Path, archs: str | None = None) -> None:
@@ -5331,7 +5353,10 @@ def update_ggml_engines() -> None:
             if archs:                                  # the architectures it was built for, not "native" on this PC
                 env["CUDA_ARCHS"] = archs
         try:
-            run(["sh", str(ROOT / "src" / "metal" / script)], env=env)
+            if WIN and name == "build-cuda":               # Momoe: Visual Studio's build (no sh there)
+                build_momoe_cuda_windows(env["NVCC"], env.get("CUDA_ARCHS"))
+            else:
+                run(["sh", str(ROOT / "src" / "metal" / script)], env=env)
         except (Exception, SystemExit) as e:
             warn(f"could not compile {exe_name} again{'' if isinstance(e, SystemExit) else f' ({e})'}: the installed one is kept")
             continue
@@ -5664,7 +5689,7 @@ def build_q4_engine(archs, yes=True) -> Path:
 def qwen4_old_engine_note(cfg: dict, found=None) -> str | None:
     """Momoe: a Qwen4-35B-A3B config made before Qwen4 got its own engine on a PC still runs momoe-cuda: the note a
     start prints (None: not such a config, pictures on, or no separate NVIDIA card here, as on the Spark)."""
-    if not str(cfg.get("model_name") or "").startswith("qwen4-35b") or Path(str(cfg.get("exe"))).name != "momoe-cuda" \
+    if not str(cfg.get("model_name") or "").startswith("qwen4-35b") or Path(str(cfg.get("exe"))).name not in ("momoe-cuda", "momoe-cuda.exe") \
             or cfg.get("vision") or sys.platform != "linux":
         return None
     try:
@@ -6992,7 +7017,7 @@ def settings_summary(cfg: dict, port=None) -> str:
 def ggml_engine(cfg: dict) -> bool:
     """Momoe's ggml engine (src/metal): momoe-metal on a Mac, momoe-cuda on Linux (Nemotron 3.5 Bolt). One GPU, its
     own expert pool: none of the Strata engine's GPU offers, engine checks or layer splits apply to it."""
-    return Path(cfg.get("exe", "")).name in ("momoe-metal", "momoe-cuda")
+    return Path(cfg.get("exe", "")).name in ("momoe-metal", "momoe-cuda", "momoe-cuda.exe")
 
 
 def start(cfg_path: Path, port: int | None, gpu: int | list | None = None, yes=False,
@@ -8129,7 +8154,8 @@ def build_momoe_vision(cuda: tuple | None = None) -> Path:
         defs.append("-DGGML_BLAS=OFF")                 # ggml's BLAS backend, is macOS 13.3+; the encoder runs on Metal
     if cuda:
         defs += [f"-DCMAKE_CUDA_ARCHITECTURES={cuda[1]}", f"-DCMAKE_CUDA_COMPILER={cuda[0]}", *toolkit_root_defs(cuda[0])]
-    cmake_build(ROOT / "tools" / "vision", bdir, "strata-vision", defs, None, "build-vision-momoe.bat")
+    cmake_build(ROOT / "tools" / "vision", bdir, "strata-vision", defs, find_vcvars() if WIN else None,   # (Windows: MSVC's)
+                "build-vision-momoe.bat")
     if not exe.exists():
         fail("the image encoder did not build", f"see the output above (build folder {bdir})")
     stamp.write_text(json.dumps({"src": src}), encoding="utf-8")
@@ -8289,7 +8315,7 @@ def draft_choice(a, fam: dict, family: str, mac: bool, unified: bool, gpu, ram: 
 
 
 def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
-    """A model on Momoe's ggml engine: momoe-metal on an Apple Silicon Mac, momoe-cuda on Linux with an NVIDIA card.
+    """A model on Momoe's ggml engine: momoe-metal on an Apple Silicon Mac, momoe-cuda on Linux or Windows with an NVIDIA card.
     Every GGUF family: the ggml families (Bolt, GLM-5.3-Flash, LFM2.5) everywhere, the Qwen families on a Mac and on a
     GPU that shares the system's memory (the DGX Spark, a Jetson: Strata's engine is not built there).  The machine,
     the size, the engine compiled here, the files (pinned sizes and SHA-256 where setup has them), the tokenizer, the
@@ -8297,8 +8323,7 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
     the experts that do not fit beside macOS (MAC_KEEP_GIB) are read from the SSD (--pool-gib, --nocache)."""
     mac = sys.platform == "darwin"
     step(1, "checking your " + ("Mac" if mac else "PC"))
-    if WIN:
-        fail("Momoe's ggml engine runs on Linux with an NVIDIA card and on Apple Silicon Macs for now")
+    # (Windows: momoe-cuda with Visual Studio's compiler, build_momoe_cuda_windows; an NVIDIA card, as on Linux)
     if mac:
         chip = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True, text=True).stdout.strip()
         ram = mac_memory_gib()
@@ -8418,15 +8443,18 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
     else:
         step(2, "building the engine (momoe-cuda: only what changed is compiled; the first build takes 10-20 minutes)")
         pip_install(requirement_lines() if REQUIREMENTS.exists() else PY_PACKAGES, "Python packages (cmake, the server's)")
-        exe = ROOT / "build-cuda" / "momoe-cuda"
+        exe = ROOT / "build-cuda" / GGML_CUDA_EXE
         archs = ";".join(sorted({g["arch"] for g in found}))
         if prebuilt:
             ggml_dirs = release_cuda_dirs(a.yes)
             ok(f"{exe} (the release's, for sm {archs.replace(';', ', ')} and more)")
         else:
-            env = dict(os.environ, NVCC=nvcc, CUDA_ARCHS=archs,
-                       PATH=str(Path(nvcc).parent) + os.pathsep + os.environ.get("PATH", ""))
-            run(["sh", str(ROOT / "src" / "metal" / "build_cuda.sh")], env=env)
+            if WIN:                                    # Momoe: Visual Studio's build (no sh there)
+                ggml_dirs = build_momoe_cuda_windows(nvcc, archs)
+            else:
+                env = dict(os.environ, NVCC=nvcc, CUDA_ARCHS=archs,
+                           PATH=str(Path(nvcc).parent) + os.pathsep + os.environ.get("PATH", ""))
+                run(["sh", str(ROOT / "src" / "metal" / "build_cuda.sh")], env=env)
             if not exe.exists():
                 fail("the engine did not build", f"see {ROOT / 'build-cuda' / 'cmake.build.log'}")
             stamp_ggml_build(exe.parent, archs)        # what update_ggml_engines compares against (and builds for)

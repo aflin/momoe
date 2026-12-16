@@ -42,7 +42,7 @@ SPEC = {k: kind for k, kind, _ in EDITABLE}
 def ggml_engine(cfg: dict) -> bool:
     """Momoe's ggml engine (momoe-cuda, momoe-metal; setup.py's ggml_engine): it takes none of the options the server
     adds for Strata's engine, and ends at an option it does not know."""
-    return Path(str(cfg.get("exe", ""))).name in ("momoe-metal", "momoe-cuda")
+    return Path(str(cfg.get("exe", ""))).name in ("momoe-metal", "momoe-cuda", "momoe-cuda.exe")
 
 
 def _arg(cfg: dict, flag: str):
