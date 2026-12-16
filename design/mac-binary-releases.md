@@ -1,6 +1,6 @@
 # Ready-made Mac engine, downloaded from GitHub Releases
 
-**Status:** Planned, for after the repository is public (2026-10-12). Nothing built yet.
+**Status:** Planned, for after the repository is public (2026-10-12). Nothing built yet. The plan for every platform: [binary-releases.md](binary-releases.md).
 
 ## The decision
 

@@ -1,0 +1,82 @@
+# Ready-made builds for every platform
+
+**Status:** planned (2026-12-16). The Linux CUDA 13 builds exist ([docker/README.md](../docker/README.md), November
+2026) and were tested from fresh copies; nothing is published yet. The Mac's own plan is
+[mac-binary-releases.md](mac-binary-releases.md).
+
+## The builds
+
+| Platform | CUDA | Built with | Where |
+|---|---|---|---|
+| Linux x86-64 | 12 and 13 | the Docker oven in `docker/` (manylinux_2_28) | firefly |
+| Linux ARM (aarch64) | 12 and 13 | the same oven | mo |
+| Windows x86-64 | 12 and 13 | Visual Studio 2022 on Windows, no Docker | the Windows VM |
+| macOS (Apple Silicon) | - (Metal) | `docker/build-macos.sh` on a Mac | zephyr or en |
+
+Docker builds Linux only. Windows and the Mac are built natively, as rampart-langtools does for Windows
+(`build-win-cu12`, `build-win-cu13`).
+
+## CUDA architectures: the same as rampart-langtools
+
+The lists are rampart-langtools' (`docker/build-in-oven.sh` there), so both projects cover the same cards:
+
+| | x86-64 (Linux and Windows) | ARM |
+|---|---|---|
+| CUDA 12 (12.8) | 80, 86, 89, 90, 100, 120, PTX 120 | 87, 90, 100, 120, PTX 120 |
+| CUDA 13 (13.0) | 75, 80, 86, 89, 90, 100, 120, PTX 120 | 87, 90, 100, 110, 120, 121, PTX 121 |
+
+What the lists mean in practice:
+
+- RTX 20 cards (Turing, 75) are only in the CUDA 13 build.
+- The DGX Spark (121) is only in the CUDA 13 ARM build: CUDA 12 cannot compile the variant ggml needs for it.
+- The PTX entry lets a newer card run the code once the driver compiles it at the first start.
+- ARM includes the Jetson Orin (87), so a Jetson could use the ready-made build. Until now it compiled from source
+  (`docker/README.md`).
+- The current Linux release list (`MOMOE_RELEASE_ARCHS`) changes to these: x86-64 gets the PTX entry, ARM gets 87.
+
+## glibc 2.28 only
+
+The Linux builds need glibc 2.28 or newer: RHEL and Rocky 8 and later, Debian 10 and later, Ubuntu 18.10 and later,
+every current distribution. There is no glibc 2.17 build (manylinux2014):
+
+- the systems older than 2.28 are CentOS and RHEL 7 (end of life in 2024) and Ubuntu 18.04, unlikely beside a card
+  and driver new enough for CUDA 12.8 or 13;
+- MoMoE needs gcc 13, which manylinux_2_28 has (gcc-toolset-13) and manylinux2014 does not;
+- current CUDA toolkits are no longer packaged for RHEL 7 (to confirm for 12.8).
+
+## Which build a PC gets
+
+The NVIDIA driver decides: CUDA 13 needs driver 580 or newer, so an older driver gets the CUDA 12 build (CUDA 12.8's
+minimum driver to confirm). The CUDA runtime is not in the download, as now: setup looks for the version the build
+needs on the PC, then installs NVIDIA's pip packages, then says what to install.
+
+## What is left to do
+
+- The oven: a CUDA 12 image (`cuda-toolkit-12-8`), the architecture list per CUDA version, the download named by it.
+- setup: choosing the CUDA 12 or 13 build from the driver, and finding the CUDA 12 runtime (`release_cuda_dirs` knows
+  only 13 now).
+- Qwen4's engine (`engine-q4`, upstream's) built with CUDA 12: upstream builds it so on Windows; to check on Linux.
+- Windows: the packaging (a zip), and the same build steps as Linux's `setup.py --build-release`.
+- The Mac: as in its own plan.
+
+## Publishing
+
+- A release is a tag on main (for example `v0.3.0`), not a branch: a tag cannot move or take a commit by accident.
+  There are no release branches; one is made from a tag only if an old version ever needs a fix while main moves on.
+- Each tag gets a GitHub Release carrying the builds, named by platform and CUDA version:
+  `momoe-0.3.0-linux-x86_64-cu13.tar.gz`, `momoe-0.3.0-linux-aarch64-cu12.tar.gz`, `momoe-0.3.0-windows-x86_64-cu13.zip`,
+  `momoe-0.3.0-macos-arm64.tar.gz` and so on. setup picks the one for the machine and its driver from the latest
+  release.
+- GitHub's limits: each file under 2 GiB (2 GB on a free plan's large-file rule, the safer reading), up to 1,000 files
+  a release, no limit on a release's total size or on downloads. Old releases stay: they cost nothing, and a user can
+  go back to one.
+- Size: the Linux x86-64 CUDA 13 build was 1.05 GB in November, before Qwen4's engine joined. If a file nears 2 GB,
+  Qwen4's engine becomes a file of its own (downloaded only when Qwen4 is installed), or the archive is compressed
+  harder (xz or zstd instead of gzip).
+
+## The build machines
+
+firefly and mo also build rampart-langtools with its own Docker images. The two do not get in each other's way as long
+as MoMoE keeps its own image names (`momoe-oven-cu12-*`, `momoe-oven-cu13-*`), never builds on rampart-langtools'
+images, and does not build at the same time (each build takes about an hour and 10 GB images). mo's Docker has no
+network of its own: the ARM builds use host networking. Ask before using mo.
