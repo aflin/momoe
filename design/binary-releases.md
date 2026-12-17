@@ -65,8 +65,7 @@ needs on the PC, then installs NVIDIA's pip packages, then says what to install.
 ## What is left to do
 
 - The oven: a CUDA 12 image (`cuda-toolkit-12-8`), the architecture list per CUDA version, the download named by it.
-- setup: choosing the CUDA 12 or 13 build from the driver, and finding the CUDA 12 runtime (`release_cuda_dirs` knows
-  only 13 now).
+- setup: done for the CUDA 12 release (its engines and runtime); the choice between builds is the installer's.
 - Qwen4's engine (`engine-q4`, upstream's) built with CUDA 12: upstream builds it so on Windows; to check on Linux.
 - Windows: the packaging (a zip), and the same build steps as Linux's `setup.py --build-release`.
 - The Mac: as in its own plan.
@@ -85,6 +84,24 @@ needs on the PC, then installs NVIDIA's pip packages, then says what to install.
 - Size: the Linux x86-64 CUDA 13 build was 1.05 GB in November, before Qwen4's engine joined. If a file nears 2 GB,
   Qwen4's engine becomes a file of its own (downloaded only when Qwen4 is installed), or the archive is compressed
   harder (xz or zstd instead of gzip).
+
+## Making a release
+
+1. Tag the main commit to release: `git tag v0.3.0`.
+2. Build the four Linux files from that commit with its name: `MOMOE_VERSION=v0.3.0 MOMOE_CU=13 docker/build.sh build`,
+   then `package`, and the same with `MOMOE_CU=12`, on firefly (x86-64) and mo (ARM, `OVEN_NETWORK=host`). Copy mo's
+   `dist/` files into firefly's.
+3. `docker/publish-release.sh v0.3.0` checks everything and says what it would publish; `--publish` pushes the tag and
+   creates the GitHub release with the four files, their `.sha256` files, `install-manifest.txt` and `install-momoe.sh`.
+
+Users then install or update with one line:
+
+    curl -fsSL https://github.com/aflin/momoe/releases/latest/download/install-momoe.sh | sh
+
+The installer (`install-momoe.sh`) picks the build from the driver (580 or newer: CUDA 13; else CUDA 12, with the
+warnings above), checks it against the manifest, unpacks it into `~/momoe` (an update moves the models, packs and
+configs over and keeps the previous version as `~/momoe.previous`), and runs setup. In an unpacked CUDA 12 release,
+setup uses its CUDA 12 engines and finds the CUDA 12 runtime (the PC's, else NVIDIA's pip packages) by itself.
 
 ## The build machines
 
