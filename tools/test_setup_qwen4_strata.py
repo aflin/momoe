@@ -57,6 +57,7 @@ class Qwen4Strata(unittest.TestCase):
         for opt, v in (("--spec", "3"), ("--spec-min-p", "0.5"), ("--kv", "int8"), ("--prefill", "4096"), ("--expert-cache", "auto")):
             self.assertEqual(a[a.index(opt) + 1], v)
         self.assertTrue(a[a.index("--mtp") + 1].endswith(setup.Q4_MTP_DIR))   # drafting with its own draft layer
+        self.assertEqual(cfg["env"]["STRATA_NATIVE_DENSE_ARENA"], "1")      # the dense projections in one slab
         self.assertNotIn("--vision", a)
         self.assertNotIn("vision", cfg)
         self.assertEqual(cfg["model_name"], "qwen4-35b-a3b-ud-q4_k_xl")
@@ -141,6 +142,26 @@ class DraftUpgrade(unittest.TestCase):
             self.assertFalse(setup.qwen4_draft_upgrade(self.cfg(d, gpu=[1, 0])))         # two cards: not measured
             self.assertFalse(setup.qwen4_draft_upgrade(self.cfg(d, exe="/r/build-cuda/momoe-cuda")))
             prep.assert_not_called()
+
+
+class DenseArena(unittest.TestCase):
+    def test_added_once_and_left_alone(self):
+        c = {"exe": "/r/engine/" + setup.Q4_EXE, "gpu": 1, "args": []}
+        self.assertTrue(setup.qwen4_arena(c))
+        self.assertEqual(c["env"], {"STRATA_NATIVE_DENSE_ARENA": "1"})
+        self.assertFalse(setup.qwen4_arena(c))                                  # once
+        off = {"exe": "/r/engine/" + setup.Q4_EXE, "gpu": 1, "env": {"STRATA_NATIVE_DENSE_ARENA": "0", "X": "1"}}
+        self.assertFalse(setup.qwen4_arena(off))
+        self.assertEqual(off["env"]["STRATA_NATIVE_DENSE_ARENA"], "0")          # the config's own value stays
+        for other in ({"exe": "/r/engine/" + setup.Q4_EXE, "gpu": [1, 0]}, {"exe": "/r/build-cuda/momoe-cuda", "gpu": 1}):
+            self.assertFalse(setup.qwen4_arena(other))
+            self.assertNotIn("env", other)
+
+    def test_a_new_config_has_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            c = {"exe": "/r/engine/" + setup.Q4_EXE, "gpu": 1, "env": {"OTHER": "2"}, "args": []}
+            self.assertTrue(setup.qwen4_arena(c))
+            self.assertEqual(c["env"], {"OTHER": "2", "STRATA_NATIVE_DENSE_ARENA": "1"})
 
 
 class PreparedStamps(unittest.TestCase):

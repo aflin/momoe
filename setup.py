@@ -5802,6 +5802,23 @@ def qwen4_draft_args(mtp: Path) -> list:
     return ["--mtp", str(mtp), "--spec", "3", "--spec-min-p", "0.5"]
 
 
+Q4_ARENA_ENV = "STRATA_NATIVE_DENSE_ARENA"
+
+
+def qwen4_arena(cfg: dict) -> bool:
+    """engine-q4 with its dense projections in one VRAM slab (upstream Strata c3ae105ee: STRATA_NATIVE_DENSE_ARENA=1, the
+    allocation granules back to the expert cache).  Measured on an RTX 4070 Ti (UD-Q4_K_XL, 32K, drafting, engine-q4
+    0.2.33, 2026-12-16): 3,196 -> 3,486 cached experts, chat 113.7 / 116.5 -> 119.2 tok/s, 16K prompt 4,536 / 4,512 ->
+    4,617, agent and 4K level; the same results (the quality text set: the same top token at all 4,995 positions, KL 0).
+    Set on a one-card engine-q4 config that does not name it already (a config's own value, 0 included, stays), once.
+    True when it was added."""
+    env = cfg.get("env") or {}
+    if Path(str(cfg.get("exe") or "")).name != Q4_EXE or isinstance(cfg.get("gpu"), list) or Q4_ARENA_ENV in env:
+        return False
+    cfg["env"] = {**env, Q4_ARENA_ENV: "1"}
+    return True
+
+
 def qwen4_draft_upgrade(cfg: dict) -> bool:
     """A Qwen4 config on engine-q4 written before its drafting (--spec 2, no --mtp): the draft layer packed and its
     arguments in place, once.  Not a config that turned drafting off ("draft": "off"), nor one on two cards (not
@@ -6947,6 +6964,8 @@ def upgrade_config(cfg_path: Path, cfg: dict) -> dict:
         changed = True
         ok("WSL: KV streaming off (the driver pins only about 1 GB of RAM); the KV cache stays in VRAM")
     if qwen4_draft_upgrade(cfg):                       # Momoe: Qwen4 on engine-q4 drafts with its own draft layer
+        changed = True
+    if qwen4_arena(cfg):                               # Momoe: and keeps its dense projections in one VRAM slab
         changed = True
     else:
         qwen4_prepared_check(cfg)                      # Momoe: and its prepared files follow the model file
@@ -8662,6 +8681,7 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
     cfg = {"exe": str(exe), "args": args, "cwd": str(ROOT), "tokenizer": str(pack / "tokenizer"),
            "model_name": f"{fam['name']}-{size_of(q).lower()}", "log": str(ROOT / "logs" / (cfg_path.stem + ".log")),
            "port": port, "setup_tag": tag, "fit_max_tokens": True}   # (the model card's sampling: write_setup_config)
+    qwen4_arena(cfg)                                   # Momoe: engine-q4's dense projections in one slab
     if fam.get("arch"):                                # (DeepSeek: the server's family - its tool calls, end token, effort)
         cfg["arch"] = fam["arch"]
     if ggml_dirs:                                      # the release's momoe-cuda: NVIDIA's pip packages
