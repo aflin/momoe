@@ -53,7 +53,13 @@ RTX 50 cards (sm_120) are the exception to keep in mind. Upstream Strata reports
 crashed on long prompts on them (its issues #220, #224, still warned about in 0.2.33); we have not seen it ourselves.
 The CUDA 12 build still has sm_120 code (the lists stay rampart-langtools'), but setup gives an RTX 50 card the CUDA 13
 build. Where the driver is too old for it, setup uses the CUDA 12 build with a strong warning: what upstream reported,
-that we have not checked it, and that driver 580 or newer gets the CUDA 13 build. (Decided 2026-12-16.) The CUDA runtime is not in the download, as now: setup looks for the version the build
+that we have not checked it, and that driver 580 or newer gets the CUDA 13 build. (Decided 2026-12-16.)
+
+Qwen4-35B-A3B gets the same treatment on cards from sm_100 up (B200-class, RTX 50 and RTX PRO Blackwell): upstream
+reports its engine's CUDA 12 build about 9 times slower there than the CUDA 13 one (also still in 0.2.33; not measured
+by us). Such a card gets the CUDA 13 build; with a driver too old for it, setup installs Qwen4 on the CUDA 12 build
+with a strong warning saying the same: what upstream reported, that we have not measured it, and that driver 580 or
+newer gets the CUDA 13 build. (Decided 2026-12-16.) The CUDA runtime is not in the download, as now: setup looks for the version the build
 needs on the PC, then installs NVIDIA's pip packages, then says what to install.
 
 ## What is left to do
