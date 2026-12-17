@@ -5935,7 +5935,10 @@ def source_hash(parts) -> str:
     h = hashlib.sha256(LLAMA_CPP_COMMIT.encode())
     for part in parts:
         base = ROOT / part
-        for f in [base] if base.is_file() else sorted(x for x in base.rglob("*") if x.is_file()):
+        # Momoe: not Python's caches (git ignores them): setup runs engine-q4's tools to prepare Qwen4, and their
+        # __pycache__ made the next start compile engine-q4 again (10-20 minutes, and an unpacked release's too)
+        for f in [base] if base.is_file() else sorted(x for x in base.rglob("*") if x.is_file()
+                                                      and "__pycache__" not in x.parts and x.suffix != ".pyc"):
             h.update(f.relative_to(ROOT).as_posix().encode() + b"\0" + f.read_bytes().replace(b"\r\n", b"\n"))
     return h.hexdigest()[:16]
 
