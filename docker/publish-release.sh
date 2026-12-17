@@ -5,8 +5,8 @@
 #   docker/publish-release.sh v0.3.0 --publish   # push the tag and create the release with its files (public)
 #
 # Before it: tag main's commit (git tag v0.3.0), build every Linux file from that commit with MOMOE_VERSION=v0.3.0
-# (MOMOE_CU=13 and 12; x86_64 here, aarch64 on an ARM machine, its dist/ files copied into this dist/). The release
-# holds the four tar.gz files, their .sha256 files, install-manifest.txt (every .sha256 line: the installer picks its
+# (MOMOE_CU=13 and 12 for x86_64 here; MOMOE_CU=13 for aarch64 on an ARM machine, its dist/ files copied into this dist/). The release
+# holds the three tar.gz files, their .sha256 files, install-manifest.txt (every .sha256 line: the installer picks its
 # file and checks it from there) and install-momoe.sh, so that
 #     curl -fsSL https://github.com/aflin/momoe/releases/latest/download/install-momoe.sh | sh
 # installs it. design/binary-releases.md has the plan. Needs gh (GitHub's command line), logged in.
@@ -17,7 +17,7 @@ MODE="${2:-}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 DIST="$REPO/dist"
-BUILDS="linux-x86_64-cu13 linux-x86_64-cu12 linux-aarch64-cu13 linux-aarch64-cu12"
+BUILDS="linux-x86_64-cu13 linux-x86_64-cu12 linux-aarch64-cu13"   # (no ARM CUDA 12: design/binary-releases.md)
 
 die() { printf 'publish-release: %s\n' "$*" >&2; exit 1; }
 cd "$REPO"
@@ -58,7 +58,8 @@ Install or update:
     curl -fsSL https://github.com/aflin/momoe/releases/latest/download/install-momoe.sh | sh
 
 The installer picks the CUDA 13 build with NVIDIA driver 580 or newer, else the CUDA 12 build, checks its SHA-256 and
-runs setup. Builds: Linux x86-64 and ARM64 (DGX Spark, GH200, Jetson Orin), CUDA 12.8 and 13.0, glibc 2.28 or newer.
+runs setup. Builds: Linux x86-64 (CUDA 12.8 and 13.0) and ARM64 (CUDA 13.0: DGX Spark, GH200, GB200, Jetson Orin
+and Thor with a CUDA 13 driver), glibc 2.28 or newer.
 Other systems: clone the repository and run ./setup.sh (Linux, macOS) or START-HERE.bat (Windows).
 EOF
 

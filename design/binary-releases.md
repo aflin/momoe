@@ -9,7 +9,7 @@
 | Platform | CUDA | Built with | Where |
 |---|---|---|---|
 | Linux x86-64 | 12 and 13 | the Docker oven in `docker/` (manylinux_2_28) | firefly |
-| Linux ARM (aarch64) | 12 and 13 | the same oven | mo |
+| Linux ARM (aarch64) | 13 | the same oven | mo |
 | Windows x86-64 | 12 and 13 | Visual Studio 2022 on Windows, no Docker | the Windows VM |
 | macOS (Apple Silicon) | - (Metal) | `docker/build-macos.sh` on a Mac | zephyr or en |
 
@@ -18,17 +18,20 @@ Docker builds Linux only. Windows and the Mac are built natively, as rampart-lan
 
 ## CUDA architectures: the same as rampart-langtools
 
-The lists are rampart-langtools' (`docker/build-in-oven.sh` there), so both projects cover the same cards:
+The lists are rampart-langtools' (`docker/build-in-oven.sh` there), except that MoMoE has no ARM CUDA 12 build:
 
 | | x86-64 (Linux and Windows) | ARM |
 |---|---|---|
-| CUDA 12 (12.8) | 80, 86, 89, 90, 100, 120, PTX 120 | 87, 90, 100, 120, PTX 120 |
+| CUDA 12 (12.8) | 80, 86, 89, 90, 100, 120, PTX 120 | none (compiled from source) |
 | CUDA 13 (13.0) | 75, 80, 86, 89, 90, 100, 120, PTX 120 | 87, 90, 100, 110, 120, 121, PTX 121 |
 
 What the lists mean in practice:
 
 - RTX 20 cards (Turing, 75) are only in the CUDA 13 build.
-- The DGX Spark (121) is only in the CUDA 13 ARM build: CUDA 12 cannot compile the variant ggml needs for it.
+- There is no ARM CUDA 12 build (decided 2026-12-17). Its list could not include the DGX Spark (CUDA 12 cannot compile
+  the variant ggml needs for sm_121), it lacked the A100 and L40S an ARM server may hold, and the ARM machines that would
+  use it (GH200 and GB200 on older drivers, a Jetson Orin on JetPack 6) are ones we cannot test. An ARM machine with a
+  driver older than 580 compiles from source; the installer says so.
 - The PTX entry lets a newer card run the code once the driver compiles it at the first start.
 - ARM includes the Jetson Orin (87), so a Jetson could use the ready-made build. Until now it compiled from source
   (`docker/README.md`).
@@ -75,7 +78,7 @@ needs on the PC, then installs NVIDIA's pip packages, then says what to install.
 - A release is a tag on main (for example `v0.3.0`), not a branch: a tag cannot move or take a commit by accident.
   There are no release branches; one is made from a tag only if an old version ever needs a fix while main moves on.
 - Each tag gets a GitHub Release carrying the builds, named by platform and CUDA version:
-  `momoe-0.3.0-linux-x86_64-cu13.tar.gz`, `momoe-0.3.0-linux-aarch64-cu12.tar.gz`, `momoe-0.3.0-windows-x86_64-cu13.zip`,
+  `momoe-0.3.0-linux-x86_64-cu13.tar.gz`, `momoe-0.3.0-linux-aarch64-cu13.tar.gz`, `momoe-0.3.0-windows-x86_64-cu13.zip`,
   `momoe-0.3.0-macos-arm64.tar.gz` and so on. setup picks the one for the machine and its driver from the latest
   release.
 - GitHub's limits: each file under 2 GiB (2 GB on a free plan's large-file rule, the safer reading), up to 1,000 files
@@ -88,11 +91,12 @@ needs on the PC, then installs NVIDIA's pip packages, then says what to install.
 ## Making a release
 
 1. Tag the main commit to release: `git tag v0.3.0`.
-2. Build the four Linux files from that commit with its name: `MOMOE_VERSION=v0.3.0 MOMOE_CU=13 docker/build.sh build`,
-   then `package`, and the same with `MOMOE_CU=12`, on firefly (x86-64) and mo (ARM, `OVEN_NETWORK=host`). Copy mo's
+2. Build the three Linux files from that commit with its name: `MOMOE_VERSION=v0.3.0 MOMOE_CU=13 docker/build.sh build`,
+   then `package`, and the same with `MOMOE_CU=12`, on firefly (x86-64); on mo only `MOMOE_CU=13` (ARM,
+   `OVEN_NETWORK=host`). Copy mo's
    `dist/` files into firefly's.
 3. `docker/publish-release.sh v0.3.0` checks everything and says what it would publish; `--publish` pushes the tag and
-   creates the GitHub release with the four files, their `.sha256` files, `install-manifest.txt` and `install-momoe.sh`.
+   creates the GitHub release with the three files, their `.sha256` files, `install-manifest.txt` and `install-momoe.sh`.
 
 Users then install or update with one line:
 

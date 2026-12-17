@@ -5,7 +5,7 @@
 #
 # What it does, in order (and nothing else):
 #   1. finds out which computer this is (processor, graphics card, driver) to pick the right download: the CUDA 13 build
-#      with driver 580 or newer, the CUDA 12 build with an older one;
+#      with driver 580 or newer, the CUDA 12 build with an older one (x86-64 only; an ARM machine needs driver 580);
 #   2. downloads that file from the release (its name and SHA-256 are in the release's install-manifest.txt) and checks it;
 #   3. unpacks it into ~/momoe (MOMOE_DIR to choose another folder). A MoMoE installed there before by this script is
 #      updated: the new version is unpacked beside it and your models, packs, configs and logs are moved into it; the
@@ -64,6 +64,9 @@ main() {
     if [ "$major" -ge 580 ]; then cu=13; else cu=12; fi
   fi
   case "$cu" in 12|13) ;; *) die "MOMOE_CUDA is 12 or 13 (it is '$cu')";; esac
+  if [ "$cu" = 12 ] && [ "$arch" = aarch64 ]; then
+    die "there is no ready-made ARM build for driver $driver (the ARM build needs NVIDIA driver 580 or newer, CUDA 13). Update the driver, or clone https://github.com/aflin/momoe and run ./setup.sh (it compiles for this machine)."
+  fi
   if [ "$cu" = 12 ] && [ "$major" -lt 570 ]; then
     die "driver $driver is too old: MoMoE's builds need NVIDIA driver 570 or newer (580 or newer for the CUDA 13 build). Update the driver and run this again."
   fi

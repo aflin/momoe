@@ -31,8 +31,8 @@ CU="${MOMOE_CU:-13}"                                   # the CUDA version of the
 case "$ARCH-$CU" in
     x86_64-12)  CUDA_ARCHDIR=x86_64; ARCHS_DEFAULT="80-real;86-real;89-real;90-real;100-real;120-real;120-virtual" ;;
     x86_64-13)  CUDA_ARCHDIR=x86_64; ARCHS_DEFAULT="75-real;80-real;86-real;89-real;90-real;100-real;120-real;120-virtual" ;;
-    aarch64-12) CUDA_ARCHDIR=sbsa;   ARCHS_DEFAULT="87-real;90-real;100-real;120-real;120-virtual" ;;
     aarch64-13) CUDA_ARCHDIR=sbsa;   ARCHS_DEFAULT="87-real;90-real;100-real;110-real;120-real;121-real;121-virtual" ;;
+    aarch64-12) echo "no ARM CUDA 12 release (design/binary-releases.md): an ARM machine with an older driver compiles from source" >&2; exit 1 ;;
     *)          echo "no release for $ARCH with CUDA $CU (MOMOE_CU: 12 or 13)" >&2; exit 1 ;;
 esac
 case "$CU" in
