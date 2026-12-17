@@ -122,7 +122,7 @@ main() {
   # ---- 4. setup
   if [ -n "${MOMOE_NO_SETUP:-}" ]; then
     say "Next: $DIR/momoe setup"
-  elif [ -r /dev/tty ] && [ -w /dev/tty ]; then
+  elif (: < /dev/tty) 2>/dev/null; then              # (a terminal to ask on: curl | sh reads the script on stdin)
     say "Starting MoMoE's setup ..."
     # shellcheck disable=SC2086  # (MOMOE_SETUP_ARGS holds several options: split on purpose)
     "$DIR/momoe" setup ${MOMOE_SETUP_ARGS:-} < /dev/tty
