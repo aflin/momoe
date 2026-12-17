@@ -47,7 +47,13 @@ every current distribution. There is no glibc 2.17 build (manylinux2014):
 ## Which build a PC gets
 
 The NVIDIA driver decides: CUDA 13 needs driver 580 or newer, so an older driver gets the CUDA 12 build (CUDA 12.8's
-minimum driver to confirm). The CUDA runtime is not in the download, as now: setup looks for the version the build
+minimum driver to confirm).
+
+RTX 50 cards (sm_120) are the exception to keep in mind. Upstream Strata reports that its engines built with CUDA 12.8
+crashed on long prompts on them (its issues #220, #224, still warned about in 0.2.33); we have not seen it ourselves.
+The CUDA 12 build still has sm_120 code (the lists stay rampart-langtools'), but setup gives an RTX 50 card the CUDA 13
+build. Where the driver is too old for it, setup uses the CUDA 12 build with a strong warning: what upstream reported,
+that we have not checked it, and that driver 580 or newer gets the CUDA 13 build. (Decided 2026-12-16.) The CUDA runtime is not in the download, as now: setup looks for the version the build
 needs on the PC, then installs NVIDIA's pip packages, then says what to install.
 
 ## What is left to do
