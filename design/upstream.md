@@ -12,10 +12,10 @@ MoMoE started as a fork of [Strata](https://github.com/Niko1221/Strata) and stil
 
 | Ours | Upstream source | Last taken | Last reviewed |
 | --- | --- | --- | --- |
-| `engine-q4/` (Qwen4, NVIDIA PCs) | `engine/`, whole | v0.2.29 (2026-12-08) | v0.2.29 |
+| `engine-q4/` (Qwen4, NVIDIA PCs) | `engine/`, whole | v0.2.33 (2026-12-16) | v0.2.33 |
 | `src/inkling2` (strata-inkling) | its engine, whole | 8db8753d5, engine 0.1.71 (2026-12-01) | 8db8753d5 (no changes to it up to v0.2.29) |
-| Main Strata engine | single changes | d6712de45 (2026-12-08, below) | v0.2.29 (2026-12-08, below) |
-| Server, setup | single changes | a16119dac, 0bf690c8b, the prepared-file stamps (2026-12-08, below) | v0.2.29 (2026-12-08, below) |
+| Main Strata engine | single changes | d6712de45 (2026-12-08, below) | v0.2.33 (2026-12-16, below) |
+| Server, setup | single changes | a16119dac, 0bf690c8b, the prepared-file stamps (2026-12-08); the dense arena for engine-q4 (2026-12-16, below) | v0.2.33 (2026-12-16, below) |
 | `src/dsv41` (DeepSeek, from Project Maya) | single changes | Maya v1.1.17, fixes up to v1.1.36 (`third_party/project-maya/NOTICE.md`) | Maya v1.2.0 surveyed 2026-12-05 |
 
 Not taken on purpose: upstream's engines for its own `.strata` files (`src/q4lite`, `src/ling32`), its desktop app and GUI, and its route preferring experts already on the card (measured to hurt tool use: [ROUTE_PRIOR.md](../docs/ROUTE_PRIOR.md)).
@@ -52,3 +52,16 @@ Not taken yet:
 - Qwen's new draft layer for Qwen4 (2026-12-07, 0645bcfe1). Upstream builds the drafter from Qwen's own files; we use the one inside Unsloth's file, which is older. Worth measuring.
 - More Qwen4 files: Unsloth's UD-Q5_K_XL, UD-Q6_K_XL and UD-Q8_K_XL (0bc0dab2a), and ISTA-DASLab's three GSQ-RCO files (22e14549a, 1344cae5e), which engine-q4 0.2.29 can now run.
 - Opt-in extras without numbers on our cards: the DFlash2 drafter for Qwen4, Loop, 1M context.
+
+## 0.2.30 to 0.2.33 (reviewed 2026-12-13 and 2026-12-16)
+
+`engine-q4` took 0.2.33 whole. `src/q4lite` is now part of the copy: upstream's shared CPU code compiles three of its files. Without drafting the results are the same as 0.2.29's (the same top token at all 4,995 positions), and with drafting the speed is level (RTX 4070 Ti, the same day).
+
+Main engine: nothing taken. The fixes are for RTX 30, AMD (R9700, Strix Halo), Qwen4's own build, or a shared K/V pool this engine does not have; one corrects opt-in debug switches set to 0.
+
+Server and setup: of upstream's three new start options for Qwen4 on NVIDIA, measured on the RTX 4070 Ti with drafting:
+
+- taken: `STRATA_NATIVE_DENSE_ARENA=1` (c3ae105ee), the dense projections in one VRAM slab: 9% more cached experts, chat 3-5% and the 16K prompt 2% faster, the same results;
+- not taken: the calibrated expert profile (eb09281d3) and drafting less past a 3K prompt (b90337aab), no gain beyond the noise on this card.
+
+The rest is upstream's app, Intel Arc, AMD and its own `.strata` builds.
