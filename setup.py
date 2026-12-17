@@ -4035,7 +4035,7 @@ def release_ggml_ok(archs=None) -> bool:
         return False
     return bool(meta.get("release")) and (bdir / ("momoe-metal" if mac else GGML_CUDA_EXE)).exists() and \
         meta.get("src") == source_hash(GGML_ENGINE_SOURCES) and \
-        (mac or {str(x) for x in archs or ()} <= set(str(meta.get("archs") or "").split(";")))
+        (mac or {int(x) for x in archs or ()} <= set(release_arch_numbers(meta.get("archs") or "")))
 
 
 # ------------------------------------------------------------------------------------------------ AMD
@@ -5658,7 +5658,20 @@ Q4_EXE = "momoe-q4.exe" if WIN else "momoe-q4"
 Q4_STAMP = "BUILD-q4.json"
 
 
-def build_q4_engine(archs, yes=True) -> Path:
+def release_cuda_archs(archs) -> str:
+    """CMAKE_CUDA_ARCHITECTURES: the cards' numbers; in a release build (the oven, STRATA_RELEASE_BUILD) the list
+    MOMOE_RELEASE_ARCHS gives, as it is - real code for each card and PTX for the newest (75-real;...;120-virtual,
+    rampart-langtools' lists: design/binary-releases.md)."""
+    given = os.environ.get("MOMOE_RELEASE_ARCHS", "")
+    return given if RELEASE_BUILD and given else ";".join(str(x) for x in archs)
+
+
+def release_arch_numbers(given: str) -> list:
+    """The card numbers of an architecture list with CMake's suffixes (89-real, 120-virtual -> 89, 120)."""
+    return sorted({int(str(x).split("-")[0]) for x in str(given).split(";") if str(x).strip()})
+
+
+def build_q4_engine(archs, yes=True, toolkit=13) -> Path:
     """engine/momoe-q4 from engine-q4/ for these CUDA architectures; compiled when missing, when its source changed or
     when a card it has no code for is added."""
     eng = engine_dir(13)
@@ -5669,7 +5682,7 @@ def build_q4_engine(archs, yes=True) -> Path:
     archs = sorted({int(x) for x in archs} | {int(x) for x in meta.get("archs", [])})
     if (eng / Q4_EXE).exists() and meta.get("src") == src and set(archs) <= set(meta.get("archs", [])):
         return eng / Q4_EXE
-    nvcc, vcvars = install_build_tools({"arch": archs[-1], "archs": archs, "toolkit": 13}, yes)
+    nvcc, vcvars = install_build_tools({"arch": archs[-1], "archs": archs, "toolkit": toolkit}, yes)
     if not nvcc:
         fail("no CUDA toolkit to compile Qwen4's engine", "install the NVIDIA CUDA toolkit and run setup again")
     say("  Compiling Qwen4's engine (engine-q4, 10-20 minutes, once) ...")
@@ -5677,7 +5690,7 @@ def build_q4_engine(archs, yes=True) -> Path:
     cmake_build(ROOT / "engine-q4", bdir, "strata",
                 ["-DSTRATA_ENABLE_CUDA=ON", "-DSTRATA_BUILD_TESTS=OFF", "-DSTRATA_Q6K_EXPERTS=ON", "-DSTRATA_GEOMETRY=q4_lite",
                  "-DSTRATA_BUILD_INKLING=OFF", "-DSTRATA_BUILD_INKLING2=OFF", "-DSTRATA_BUILD_LING32=OFF",
-                 f"-DCMAKE_CUDA_ARCHITECTURES={';'.join(str(x) for x in archs)}", f"-DCMAKE_CUDA_COMPILER={nvcc}",
+                 f"-DCMAKE_CUDA_ARCHITECTURES={release_cuda_archs(archs)}", f"-DCMAKE_CUDA_COMPILER={nvcc}",
                  *toolkit_root_defs(nvcc), *host_compiler_defs(True)],
                 vcvars, "build-q4.bat")
     shutil.copy2(bdir / ("strata.exe" if WIN else "strata"), eng / Q4_EXE)
@@ -5998,7 +6011,7 @@ def build_engine(gpu, vision, yes, llama, toolkit=None, more=False) -> Path:
     if local:
         archs = sorted(built | set(archs))
     nvcc, vcvars = install_build_tools({**gpu, "archs": archs, "toolkit": toolkit}, yes)
-    cuda_archs = ";".join(str(x) for x in archs)
+    cuda_archs = release_cuda_archs(archs)
     bdir, vdir = (ROOT / "build-cuda12", ROOT / "build-vision-cuda12") if t12 else (ROOT / "build", ROOT / "build-vision")
     if not engine_ok:
         say("  Compiling the engine for " + ", ".join(f"sm_{x}" for x in archs) + " (a card it had no code for; "
@@ -9384,7 +9397,7 @@ def build_dsv41_engine(gpu, yes, llama, toolkit=13) -> tuple[Path, list]:
     say("  Compiling DeepSeek's engine for " + ", ".join(f"sm_{x}" for x in archs) + " (10-20 minutes, once) ...")
     cmake_build(ROOT, bdir, "strata-dsv41",
                 ["-DSTRATA_ENABLE_CUDA=ON", "-DSTRATA_BUILD_TESTS=OFF", "-DSTRATA_BUILD_DSV41=ON",
-                 f"-DCMAKE_CUDA_ARCHITECTURES={';'.join(str(x) for x in archs)}", f"-DCMAKE_CUDA_COMPILER={nvcc}",
+                 f"-DCMAKE_CUDA_ARCHITECTURES={release_cuda_archs(archs)}", f"-DCMAKE_CUDA_COMPILER={nvcc}",
                  *toolkit_root_defs(nvcc), f"-DSTRATA_GGML_DIR={llama}", *host_compiler_defs(True),
                  *engine_defs(archs, toolkit), *(["-DSTRATA_PORTABLE=ON"] if RELEASE_BUILD else [])],
                 vcvars, "build-dsv41.bat")
@@ -10441,26 +10454,31 @@ def build_release() -> int:
                          encoding="utf-8")
         ok("the release's engines are built")
         return 0
-    archs = sorted(int(x) for x in os.environ["MOMOE_RELEASE_ARCHS"].split(";"))
-    gpu = {"index": 0, "name": "release", "arch": str(archs[-1]), "archs": archs, "vram_gb": 0.0}
+    archs = release_arch_numbers(os.environ["MOMOE_RELEASE_ARCHS"])     # (the CMake list itself: release_cuda_archs)
+    nvcc, cuda_v = find_nvcc()
+    toolkit = 12 if cuda_v and cuda_v[0] == 12 else 13  # the oven's toolkit: the CUDA 12 build's engine is engine-cuda12/
+    gpu = {"index": 0, "name": "release", "arch": str(archs[-1]), "archs": archs, "vram_gb": 0.0, "toolkit": toolkit}
     # arm64: a GPU that shares the memory (the DGX Spark) runs every family on momoe-cuda, whose image encoder is then the
     # CUDA one; Strata's engine is for an arm64 machine whose GPU has its own memory (GH200, a PCIe card)
     arm = is_arm64()
     llama = get_llama_cpp()
     step(1, "the engine (momoe) and its image encoder")
-    build_engine(gpu, "gpu", True, llama, toolkit=13)
+    build_engine(gpu, "gpu", True, llama, toolkit=toolkit)
     step(2, "DeepSeek's engine (strata-dsv41)")
-    build_dsv41_engine(gpu, True, llama)
+    build_dsv41_engine(gpu, True, llama, toolkit=toolkit)
     step(3, "the ggml engine (momoe-cuda)")
-    nvcc, _ = find_nvcc()
-    cuda_archs = ";".join(map(str, archs))
+    cuda_archs = release_cuda_archs(archs)
     run(["sh", str(ROOT / "src" / "metal" / "build_cuda.sh")],
         env=dict(os.environ, NVCC=nvcc, CUDA_ARCHS=cuda_archs, MOMOE_PORTABLE="1",
                  PATH=str(Path(nvcc).parent) + os.pathsep + os.environ.get("PATH", "")))
     stamp_ggml_build(ROOT / "build-cuda", cuda_archs)
     step(4, "the ggml engine's image encoder" + (" (CUDA)" if arm else " (CPU)"))
     build_momoe_vision((nvcc, cuda_archs) if arm else None)
-    for stamp in (engine_dir(13) / "BUILD.json", ROOT / "engine-dsv41" / "BUILD.json", ROOT / "build-cuda" / "BUILD.json"):
+    if not arm:                                        # Momoe: Qwen4's engine (a PC's separate NVIDIA card)
+        step(5, "Qwen4's engine (engine-q4)")
+        build_q4_engine(archs, True, toolkit=toolkit)
+    for stamp in (engine_dir(toolkit) / "BUILD.json", ROOT / "engine-dsv41" / "BUILD.json", ROOT / "build-cuda" / "BUILD.json",
+                  engine_dir(13) / Q4_STAMP):
         if not stamp.exists():
             continue
         meta = json.loads(stamp.read_text(encoding="utf-8"))

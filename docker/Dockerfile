@@ -1,4 +1,4 @@
-# Momoe's release oven: manylinux_2_28 (AlmaLinux 8, glibc 2.28) with gcc-toolset-13 and the CUDA 13.0 toolkit.  What
+# Momoe's release oven: manylinux_2_28 (AlmaLinux 8, glibc 2.28) with gcc-toolset-13 and the CUDA 12.8 or 13.0 toolkit (CUDA_PKGS, from docker/build.sh).  What
 # is compiled here runs on glibc 2.28 and newer (Ubuntu 20.04+, Debian 11+, RHEL/Alma/Rocky 8+, Fedora, Arch).  CUDA 13
 # needs glibc 2.28, so there is no older floor.  Momoe needs no CPU BLAS (ggml's is off, the GPU math is cuBLAS), so
 # unlike rampart-langtools' oven there is no OpenBLAS layer.

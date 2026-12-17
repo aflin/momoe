@@ -29,7 +29,8 @@ case "$STAGE" in
 import json, sys
 path, version, commit, name, archs, cuda = sys.argv[1:]
 json.dump({"version": version, "commit": commit, "build": name, "cuda": cuda, "glibc": "2.28",
-           "archs": [int(x) for x in archs.split(";")]}, open(path, "w"), indent=1)
+           "archs": sorted({int(x.split("-")[0]) for x in archs.split(";") if x}), "cuda_archs": archs},
+          open(path, "w"), indent=1)
 EOF
     echo "==> build OK: $TREE"
     ;;
@@ -41,10 +42,11 @@ EOF
     pkg="$WORK/package"
     rm -rf "$pkg" && mkdir -p "$pkg/$top"
     # the source tree without the build folders and downloads; the engines and their BUILD.json stamps go in below
-    rsync -a --exclude '/build*/' --exclude '/engine/' --exclude '/engine-dsv41/' --exclude '/third_party/llama.cpp*' \
+    rsync -a --exclude '/build*/' --exclude '/engine/' --exclude '/engine-cuda12/' --exclude '/engine-dsv41/' --exclude '/third_party/llama.cpp*' \
         "$TREE/" "$pkg/$top/"
     # each engine with its BUILD.json stamp, where it was built
-    for f in engine/BUILD.json engine/momoe engine/momoe-vision engine/libstrata_kq.so \
+    for f in engine/BUILD.json engine/momoe engine/momoe-vision engine/libstrata_kq.so engine/BUILD-q4.json engine/momoe-q4 \
+             engine-cuda12/BUILD.json engine-cuda12/momoe engine-cuda12/momoe-vision engine-cuda12/libstrata_kq.so \
              engine-dsv41/BUILD.json engine-dsv41/strata-dsv41 build-cuda/BUILD.json build-cuda/momoe-cuda \
              build-vision-momoe/BUILD.json build-vision-momoe/bin/momoe-vision \
              build-vision-momoe-cuda/BUILD.json build-vision-momoe-cuda/bin/momoe-vision; do

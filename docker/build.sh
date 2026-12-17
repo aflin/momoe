@@ -1,43 +1,52 @@
 #!/bin/sh
-# build.sh <stage> -- Momoe's Linux release, built in a manylinux_2_28 + CUDA 13 "oven" (docker/Dockerfile).
+# build.sh <stage> -- Momoe's Linux release, built in a manylinux_2_28 + CUDA 12 or 13 "oven" (docker/Dockerfile).
 #
-#   build.sh build        # the committed HEAD -> oven/linux-<arch>-cu13/momoe/, every engine compiled there
-#   build.sh package      # that build -> dist/momoe-<version>-linux-<arch>-cu13.tar.gz
+#   build.sh build        # the committed HEAD -> oven/linux-<arch>-cu<12|13>/momoe/, every engine compiled there
+#   build.sh package      # that build -> dist/momoe-<version>-linux-<arch>-cu<12|13>.tar.gz
 #   build.sh shell        # an interactive shell in the oven
-#   build.sh save-image   # the oven image -> oven/momoe-oven-cu13-<arch>.image.tar.gz
+#   build.sh save-image   # the oven image -> oven/momoe-oven-cu<12|13>-<arch>.image.tar.gz
 #
 #   Flags:
 #      --rebuild-image <stage>   # build the oven image afresh first (after a Dockerfile edit)
 #
 #   Environment:
-#      MOMOE_RELEASE_ARCHS   the CUDA architectures (default: x86_64 75;80;86;89;90;100;120 = RTX 20 to RTX 50 and
-#                            the A100/H100/B200; aarch64 90;100;110;120;121 = GH200, GB200, Thor, RTX PRO, DGX Spark)
+#      MOMOE_CU              the CUDA version: 13 (default) or 12; the image, the build and the file are named by it
+#      MOMOE_RELEASE_ARCHS   the CUDA architectures (default: rampart-langtools' list for the CUDA version and the processor,
+#                            e.g. 75-real;...;120-real;120-virtual for x86_64 and CUDA 13; design/binary-releases.md)
 #      MOMOE_VERSION         the version in the file name (default: git describe)
 #      JOBS                  momoe-cuda's parallel compiles (default: all cores)
 #      OVEN_NETWORK          docker's network for the image build and the oven, e.g. host where containers on the
 #                            default bridge cannot resolve names (mo)
 #
-# Only what is committed is built (git archive HEAD); a dirty tree is named, not included.  The Jetson (Orin, sm_87)
-# is not a release target: it compiles from source.  The tar.gz holds no NVIDIA file: setup.py finds the CUDA 13
-# runtime on the PC, else installs NVIDIA's pip packages, else says what to install.
-set -e
+# Only what is committed is built (git archive HEAD); a dirty tree is named, not included.  The tar.gz holds no NVIDIA
+# file: setup.py finds the CUDA runtime on the PC, else installs NVIDIA's pip packages, else says what to install.
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 
 ARCH=$(uname -m)
-case "$ARCH" in
-    x86_64)  CUDA_ARCHDIR=x86_64; ARCHS_DEFAULT="75;80;86;89;90;100;120" ;;
-    aarch64) CUDA_ARCHDIR=sbsa;   ARCHS_DEFAULT="90;100;110;120;121" ;;
-    *)       echo "no release for $ARCH" >&2; exit 1 ;;
+CU="${MOMOE_CU:-13}"                                   # the CUDA version of the build: 12 or 13
+# The architectures: rampart-langtools' lists (its docker/build-in-oven.sh), real code for each card and PTX for the
+# newest (a newer card runs it once the driver compiles it); design/binary-releases.md
+case "$ARCH-$CU" in
+    x86_64-12)  CUDA_ARCHDIR=x86_64; ARCHS_DEFAULT="80-real;86-real;89-real;90-real;100-real;120-real;120-virtual" ;;
+    x86_64-13)  CUDA_ARCHDIR=x86_64; ARCHS_DEFAULT="75-real;80-real;86-real;89-real;90-real;100-real;120-real;120-virtual" ;;
+    aarch64-12) CUDA_ARCHDIR=sbsa;   ARCHS_DEFAULT="87-real;90-real;100-real;120-real;120-virtual" ;;
+    aarch64-13) CUDA_ARCHDIR=sbsa;   ARCHS_DEFAULT="87-real;90-real;100-real;110-real;120-real;121-real;121-virtual" ;;
+    *)          echo "no release for $ARCH with CUDA $CU (MOMOE_CU: 12 or 13)" >&2; exit 1 ;;
 esac
-IMG="momoe-oven-cu13-$ARCH"
-NAME="linux-$ARCH-cu13"
+case "$CU" in
+    12) CUDA_PKGS="cuda-toolkit-12-8" ;;
+    13) CUDA_PKGS="cuda-toolkit-13-0" ;;
+esac
+IMG="momoe-oven-cu$CU-$ARCH"
+NAME="linux-$ARCH-cu$CU"
 WORK="$REPO/oven/$NAME"
 
 build_image() {
-    echo "==> building the oven image '$IMG' (manylinux_2_28 + CUDA 13.0, $ARCH)..."
-    docker build ${OVEN_NETWORK:+--network "$OVEN_NETWORK"} --build-arg ARCH="$ARCH" --build-arg CUDA_ARCHDIR="$CUDA_ARCHDIR" -t "$IMG" "$HERE"
+    echo "==> building the oven image '$IMG' (manylinux_2_28 + $CUDA_PKGS, $ARCH)..."
+    docker build ${OVEN_NETWORK:+--network "$OVEN_NETWORK"} --build-arg ARCH="$ARCH" --build-arg CUDA_ARCHDIR="$CUDA_ARCHDIR" \
+        --build-arg CUDA_PKGS="$CUDA_PKGS" -t "$IMG" "$HERE"
 }
 ensure_image() {
     docker image inspect "$IMG" >/dev/null 2>&1 && { echo "==> using the oven image '$IMG'"; return; }
@@ -56,7 +65,7 @@ export_source() {
     rm -rf "$stage" && mkdir -p "$stage" "$WORK/momoe"
     git archive HEAD | tar -x -C "$stage"
     rsync -rlc --delete \
-        --exclude '/build*/' --exclude '/engine/' --exclude '/engine-dsv41/' \
+        --exclude '/build*/' --exclude '/engine/' --exclude '/engine-cuda12/' --exclude '/engine-dsv41/' \
         --exclude '/third_party/llama.cpp/' --exclude '/third_party/llama.cpp-vision/' --exclude '/third_party/*.zip*' \
         "$stage/" "$WORK/momoe/"
     rm -rf "$stage"
