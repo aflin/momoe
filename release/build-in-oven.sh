@@ -1,5 +1,5 @@
 #!/bin/bash
-# docker/build-in-oven.sh <stage> <name> -- runs INSIDE the oven (docker/build.sh starts it; the repository is /momoe).
+# release/build-in-oven.sh <stage> <name> -- runs INSIDE the oven (release/build.sh starts it; the repository is /momoe).
 #
 #   build    setup.py --build-release in oven/<name>/momoe (the committed tree build.sh exported there): the Strata
 #            engine and its image encoder (engine/), DeepSeek's (engine-dsv41/), momoe-cuda (build-cuda/) and its image

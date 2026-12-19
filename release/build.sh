@@ -1,5 +1,5 @@
 #!/bin/sh
-# build.sh <stage> -- Momoe's Linux release, built in a manylinux_2_28 + CUDA 12 or 13 "oven" (docker/Dockerfile).
+# build.sh <stage> -- Momoe's Linux release, built in a manylinux_2_28 + CUDA 12 or 13 "oven" (release/Dockerfile).
 #
 #   build.sh build        # the committed HEAD -> oven/linux-<arch>-cu<12|13>/momoe/, every engine compiled there
 #   build.sh package      # that build -> dist/momoe-<version>-linux-<arch>-cu<12|13>.tar.gz
@@ -91,12 +91,12 @@ case "${1:-}" in
     build)
         ensure_image
         export_source
-        oven_run /momoe/docker/build-in-oven.sh build "$NAME" ;;
+        oven_run /momoe/release/build-in-oven.sh build "$NAME" ;;
     package)
         ensure_image
-        [ -f "$WORK/momoe/RELEASE.json" ] || { echo "no finished build in $WORK: run 'docker/build.sh build' first" >&2; exit 1; }
+        [ -f "$WORK/momoe/RELEASE.json" ] || { echo "no finished build in $WORK: run 'release/build.sh build' first" >&2; exit 1; }
         mkdir -p "$REPO/dist"
-        oven_run /momoe/docker/build-in-oven.sh package "$NAME" ;;
+        oven_run /momoe/release/build-in-oven.sh package "$NAME" ;;
     save-image)
         docker image inspect "$IMG" >/dev/null 2>&1 || { echo "image '$IMG' is not built yet" >&2; exit 1; }
         mkdir -p "$REPO/oven"

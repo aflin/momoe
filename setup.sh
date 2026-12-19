@@ -4,7 +4,7 @@
 # Python (with venv) is installed through apt/dnf if it is missing (asks for sudo).
 # NixOS (or STRATA_UV=1) with uv installed: uv makes the project venv; every other Linux uses the standard venv.
 cd "$(dirname "$0")" || exit 1
-# The macOS release (docker/build-macos.sh), unpacked from a browser's download: macOS marks every file as downloaded and
+# The macOS release (release/build-macos.sh), unpacked from a browser's download: macOS marks every file as downloaded and
 # would stop the engines when they start (they are not signed with a developer ID).  The folder's own files lose the mark.
 if [ "$(uname -s)" = Darwin ] && [ -f RELEASE.json ]; then
   xattr -dr com.apple.quarantine . 2>/dev/null || true

@@ -220,11 +220,11 @@ ENGINE12_DIR = "engine-cuda12"
 # The Linux release (docker/: a tar.gz with the engines compiled in the oven; RELEASE_FILE names it).  The CUDA 13 runtime
 # they load is this PC's own (ldconfig, or a CUDA 13 toolkit), else NVIDIA's pip packages into .venv (the tar.gz holds no
 # NVIDIA file), else setup says what to install: release_cuda_dirs.  STRATA_RELEASE_BUILD=1: setup's builds are the
-# release's (any AVX2 CPU, every card in MOMOE_RELEASE_ARCHS), run by docker/build-in-oven.sh through --build-release.
+# release's (any AVX2 CPU, every card in MOMOE_RELEASE_ARCHS), run by release/build-in-oven.sh through --build-release.
 RELEASE_FILE = "RELEASE.json"
 CUDA_WHEELS = ["nvidia-cublas==13.1.1.3", "nvidia-cuda-runtime==13.0.96"]   # the oven's own (cuda-toolkit-13-0)
 CUDA_RUNTIME_LIBS = ("libcudart.so.13", "libcublas.so.13", "libcublasLt.so.13")
-# Momoe: the CUDA 12 release (docker/build.sh MOMOE_CU=12, cuda-toolkit-12-8): its runtime, the same versions as pip packages,
+# Momoe: the CUDA 12 release (release/build.sh MOMOE_CU=12, cuda-toolkit-12-8): its runtime, the same versions as pip packages,
 # and the driver CUDA 12.8 needs
 CUDA12_WHEELS = ["nvidia-cublas-cu12==12.8.5.5", "nvidia-cuda-runtime-cu12==12.8.90"]
 CUDA12_RUNTIME_LIBS = ("libcudart.so.12", "libcublas.so.12", "libcublasLt.so.12")
@@ -3969,7 +3969,7 @@ def cuda_lib_dirs(toolkit=13):
 
 
 def release_info() -> dict:
-    """The Linux release's RELEASE.json (docker/build-in-oven.sh writes it): {} in a git checkout."""
+    """The Linux release's RELEASE.json (release/build-in-oven.sh writes it): {} in a git checkout."""
     try:
         return json.loads((ROOT / RELEASE_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -8211,7 +8211,7 @@ def build_momoe_vision(cuda: tuple | None = None) -> Path:
     say("  Compiling the image encoder (" + ("with CUDA, 10-20 minutes" if cuda else "a few minutes") + ", once) ...")
     defs = [f"-DLLAMA_DIR={llama}", f"-DSTRATA_VISION_CUDA={'ON' if cuda else 'OFF'}",
             f"-DSTRATA_VISION_METAL={'ON' if mac else 'OFF'}", f"-DSTRATA_PORTABLE={'ON' if RELEASE_BUILD else 'OFF'}", *host_compiler_defs(bool(cuda))]
-    if RELEASE_BUILD and mac:                          # the macOS release (docker/build-macos.sh): Accelerate's cblas_sgemm,
+    if RELEASE_BUILD and mac:                          # the macOS release (release/build-macos.sh): Accelerate's cblas_sgemm,
         defs.append("-DGGML_BLAS=OFF")                 # ggml's BLAS backend, is macOS 13.3+; the encoder runs on Metal
     if cuda:
         defs += [f"-DCMAKE_CUDA_ARCHITECTURES={cuda[1]}", f"-DCMAKE_CUDA_COMPILER={cuda[0]}", *toolkit_root_defs(cuda[0])]
@@ -10466,12 +10466,12 @@ def byo_draft_layer(fam: dict, a, shards: list, pack: Path, mtp: Path, env: dict
 
 
 def build_release() -> int:
-    """--build-release (docker/build-in-oven.sh, in the manylinux oven): every engine a Linux PC can need, compiled as
+    """--build-release (release/build-in-oven.sh, in the manylinux oven): every engine a Linux PC can need, compiled as
     setup compiles them on a PC but for every card in MOMOE_RELEASE_ARCHS and any AVX2 CPU (STRATA_RELEASE_BUILD=1).
     Their BUILD.json files are marked "release": where the tar.gz is unpacked, setup finds them built for this source
     and looks for their CUDA runtime there (release_cuda_dirs)."""
     if not RELEASE_BUILD or sys.platform not in ("linux", "darwin"):
-        fail("--build-release is for docker/build-in-oven.sh and docker/build-macos.sh (STRATA_RELEASE_BUILD=1)")
+        fail("--build-release is for release/build-in-oven.sh and release/build-macos.sh (STRATA_RELEASE_BUILD=1)")
     if sys.platform == "darwin":                       # an Apple Silicon Mac: momoe-metal and its Metal image encoder
         step(1, "the ggml engine (momoe-metal)")
         run(["sh", str(ROOT / "src" / "metal" / "build.sh")], env=dict(os.environ, MOMOE_PORTABLE="1"))
@@ -10603,7 +10603,7 @@ def main() -> int:
                     help="update the installed engine, Python packages and model settings as a start would, without "
                          "starting the model (UPDATE.bat / update.sh run it after a git pull)")
     ap.add_argument("--build", action="store_true", help=argparse.SUPPRESS)   # Momoe always compiles its engine
-    ap.add_argument("--build-release", action="store_true", help=argparse.SUPPRESS)   # docker/build-in-oven.sh
+    ap.add_argument("--build-release", action="store_true", help=argparse.SUPPRESS)   # release/build-in-oven.sh
     ap.add_argument("--source", choices=SOURCES, default=None,
                     help="where the model files come from: auto (default: Hugging Face), huggingface or modelscope "
                          "(mainland China: the same files, checked against ModelScope's published SHA-256; "

@@ -70,7 +70,7 @@ EOF
     ;;
 
   package)
-    [ -f "$TREE/RELEASE.json" ] || { echo "no finished build in $TREE: run 'docker/build-macos.sh build' first" >&2; exit 1; }
+    [ -f "$TREE/RELEASE.json" ] || { echo "no finished build in $TREE: run 'release/build-macos.sh build' first" >&2; exit 1; }
     version=$(sed -n 's/.*"version": "\(.*\)".*/\1/p' "$TREE/RELEASE.json")
     top="momoe-$version"
     out="$REPO/dist/$top-$NAME.tar.gz"

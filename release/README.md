@@ -1,23 +1,29 @@
-# Momoe's Linux release oven
+# Momoe's release builds
+
+The Linux builds come from a Docker oven (below); the macOS build from `build-macos.sh` on a Mac, and publishing
+from `publish-release.sh` (see [design/binary-releases.md](../design/binary-releases.md)).
+
+## Linux
 
 Builds Momoe's Linux release, a tar.gz with every engine already compiled, inside a
-[manylinux_2_28](https://github.com/pypa/manylinux) container with the CUDA 13.0 toolkit. A release
+[manylinux_2_28](https://github.com/pypa/manylinux) container with the CUDA 12.8 or 13.0 toolkit (`MOMOE_CU=12|13`;
+there is no ARM CUDA 12 build). A release
 built this way runs on glibc 2.28 and newer: Ubuntu 20.04+, Debian 11+, RHEL / Alma / Rocky 8+, Fedora
 and Arch. CUDA 13 needs glibc 2.28, so there is no older floor. The layout follows rampart-langtools'
 `docker/` oven. Momoe needs no CPU BLAS, so the image has no OpenBLAS layer.
 
 ```
-docker/build.sh build      # the committed HEAD -> oven/linux-<arch>-cu13/momoe/, every engine compiled there
-docker/build.sh package    # -> dist/momoe-<version>-linux-<arch>-cu13.tar.gz and its .sha256
-docker/build.sh shell      # a shell in the oven
-docker/build.sh save-image # the oven image -> oven/momoe-oven-cu13-<arch>.image.tar.gz
+release/build.sh build      # the committed HEAD -> oven/linux-<arch>-cu13/momoe/, every engine compiled there
+release/build.sh package    # -> dist/momoe-<version>-linux-<arch>-cu13.tar.gz and its .sha256
+release/build.sh shell      # a shell in the oven
+release/build.sh save-image # the oven image -> oven/momoe-oven-cu13-<arch>.image.tar.gz
 ```
 
 `--rebuild-image <stage>` builds the oven image afresh first (after a Dockerfile edit). `JOBS` caps
 momoe-cuda's parallel compiles. `OVEN_NETWORK=host` runs the image build and the oven on the host's
 network, for a machine whose containers cannot resolve names on docker's default bridge (mo).
 
-The macOS release has its own script, `docker/build-macos.sh` (no Docker): see [macOS](#macos).
+The macOS release has its own script, `release/build-macos.sh` (no Docker): see [macOS](#macos).
 
 ## What is in the tar.gz
 
@@ -85,8 +91,8 @@ compiles every architecture: about an hour or more on a 16-core machine.
 ## macOS
 
 ```
-docker/build-macos.sh build     # on an Apple Silicon Mac: the committed HEAD -> oven/macos12-arm64/momoe/
-docker/build-macos.sh package   # -> dist/momoe-<version>-macos12-arm64.tar.gz and its .sha256
+release/build-macos.sh build     # on an Apple Silicon Mac: the committed HEAD -> oven/macos12-arm64/momoe/
+release/build-macos.sh package   # -> dist/momoe-<version>-macos12-arm64.tar.gz and its .sha256
 ```
 
 It builds momoe-metal and its Metal image encoder through `setup.py --build-release`, for

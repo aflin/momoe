@@ -1,8 +1,8 @@
 #!/bin/sh
 # publish-release.sh <version> [--publish] -- a GitHub release of MoMoE from the builds in dist/.
 #
-#   docker/publish-release.sh v0.3.0             # check everything and say what would be published (nothing is sent)
-#   docker/publish-release.sh v0.3.0 --publish   # push the tag and create the release with its files (public)
+#   release/publish-release.sh v0.3.0             # check everything and say what would be published (nothing is sent)
+#   release/publish-release.sh v0.3.0 --publish   # push the tag and create the release with its files (public)
 #
 # Before it: tag main's commit (git tag v0.3.0), build every Linux file from that commit with MOMOE_VERSION=v0.3.0
 # (MOMOE_CU=13 and 12 for x86_64 here; MOMOE_CU=13 for aarch64 on an ARM machine, its dist/ files copied into this dist/). The release

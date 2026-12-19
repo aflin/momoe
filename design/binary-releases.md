@@ -1,6 +1,6 @@
 # Ready-made builds for every platform
 
-**Status:** planned (2026-12-16). The Linux CUDA 13 builds exist ([docker/README.md](../docker/README.md), November
+**Status:** planned (2026-12-16). The Linux CUDA 13 builds exist ([release/README.md](../release/README.md), November
 2026) and were tested from fresh copies; nothing is published yet. The Mac's own plan is
 [mac-binary-releases.md](mac-binary-releases.md).
 
@@ -8,10 +8,10 @@
 
 | Platform | CUDA | Built with | Where |
 |---|---|---|---|
-| Linux x86-64 | 12 and 13 | the Docker oven in `docker/` (manylinux_2_28) | firefly |
+| Linux x86-64 | 12 and 13 | the Docker oven in `release/` (manylinux_2_28) | firefly |
 | Linux ARM (aarch64) | 13 | the same oven | mo |
 | Windows x86-64 | 12 and 13 | Visual Studio 2022 on Windows, no Docker | the Windows VM |
-| macOS (Apple Silicon) | - (Metal) | `docker/build-macos.sh` on a Mac | zephyr or en |
+| macOS (Apple Silicon) | - (Metal) | `release/build-macos.sh` on a Mac | zephyr or en |
 
 Docker builds Linux only. Windows and the Mac are built natively, as rampart-langtools does for Windows
 (`build-win-cu12`, `build-win-cu13`).
@@ -34,7 +34,7 @@ What the lists mean in practice:
   driver older than 580 compiles from source; the installer says so.
 - The PTX entry lets a newer card run the code once the driver compiles it at the first start.
 - ARM includes the Jetson Orin (87), so a Jetson could use the ready-made build. Until now it compiled from source
-  (`docker/README.md`).
+  (`release/README.md`).
 - The current Linux release list (`MOMOE_RELEASE_ARCHS`) changes to these: x86-64 gets the PTX entry, ARM gets 87.
 
 ## glibc 2.28 only
@@ -91,11 +91,11 @@ needs on the PC, then installs NVIDIA's pip packages, then says what to install.
 ## Making a release
 
 1. Tag the main commit to release: `git tag v0.3.0`.
-2. Build the three Linux files from that commit with its name: `MOMOE_VERSION=v0.3.0 MOMOE_CU=13 docker/build.sh build`,
+2. Build the three Linux files from that commit with its name: `MOMOE_VERSION=v0.3.0 MOMOE_CU=13 release/build.sh build`,
    then `package`, and the same with `MOMOE_CU=12`, on firefly (x86-64); on mo only `MOMOE_CU=13` (ARM,
    `OVEN_NETWORK=host`). Copy mo's
    `dist/` files into firefly's.
-3. `docker/publish-release.sh v0.3.0` checks everything and says what it would publish; `--publish` pushes the tag and
+3. `release/publish-release.sh v0.3.0` checks everything and says what it would publish; `--publish` pushes the tag and
    creates the GitHub release with the three files, their `.sha256` files, `install-manifest.txt` and `install-momoe.sh`.
 
 Users then install or update with one line:

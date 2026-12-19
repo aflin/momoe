@@ -6,7 +6,7 @@ export PATH="$PWD/../../.venv/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"   # cm
 python3 patch_ggml_pause.py ggml
 B=../../build-metal/cmake
 mkdir -p ../../build-metal
-# MOMOE_PORTABLE=1 (the release, docker/build-macos.sh): ggml's CPU code for any Apple Silicon (the compiler's arm64
+# MOMOE_PORTABLE=1 (the release, release/build-macos.sh): ggml's CPU code for any Apple Silicon (the compiler's arm64
 # default, the M1) instead of this Mac's, and no OpenMP (Homebrew's libomp is not on other Macs).  The oldest macOS it
 # runs on is MACOSX_DEPLOYMENT_TARGET's.
 PORT=""
