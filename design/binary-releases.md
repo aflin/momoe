@@ -75,12 +75,13 @@ needs on the PC, then installs NVIDIA's pip packages, then says what to install.
 
 ## Publishing
 
-- A release is a tag on main (for example `v0.3.0`), not a branch: a tag cannot move or take a commit by accident.
+- A release is a tag on main (`momoe-<version>`, for example `momoe-0.1.0`: the `v0.x.y` tags in a clone are upstream
+  Strata's), not a branch: a tag cannot move or take a commit by accident.
   There are no release branches; one is made from a tag only if an old version ever needs a fix while main moves on.
 - Each tag gets a GitHub Release carrying the builds, named by platform and CUDA version:
-  `momoe-0.3.0-linux-x86_64-cu13.tar.gz`, `momoe-0.3.0-linux-aarch64-cu13.tar.gz`, `momoe-0.3.0-windows-x86_64-cu13.zip`,
-  `momoe-0.3.0-macos-arm64.tar.gz` and so on. setup picks the one for the machine and its driver from the latest
-  release.
+  `momoe-0.1.0-linux-x86_64-cu13.tar.gz`, `momoe-0.1.0-linux-aarch64-cu13.tar.gz`, `momoe-0.1.0-windows-x86_64-cu13.zip`,
+  `momoe-0.1.0-macos12-arm64.tar.gz` and so on. The installers pick the one for the machine and its driver from the
+  latest release.
 - GitHub's limits: each file under 2 GiB (2 GB on a free plan's large-file rule, the safer reading), up to 1,000 files
   a release, no limit on a release's total size or on downloads. Old releases stay: they cost nothing, and a user can
   go back to one.
@@ -90,13 +91,13 @@ needs on the PC, then installs NVIDIA's pip packages, then says what to install.
 
 ## Making a release
 
-1. Tag the main commit to release: `git tag v0.3.0`.
-2. Build every file from that commit with its name (`MOMOE_VERSION=v0.3.0`): the three Linux files with
+1. Tag the main commit to release: `git tag momoe-0.1.0`.
+2. Build every file from that commit with its name (`MOMOE_VERSION=0.1.0`): the three Linux files with
    `release/build.sh build` then `package` (`MOMOE_CU=13` and `12` on firefly; `MOMOE_CU=13` on mo, ARM,
    `OVEN_NETWORK=host`), the Mac file with `release/build-macos.sh` on en, and the two Windows files with
    `py release\build-windows.py build` then `package` (`MOMOE_CU=13` and `12`) on the Windows VM. Copy them into one
    `dist/` (from the VM with `scp -O`: plain scp stops after 200 KB there).
-3. `release/publish-release.sh v0.3.0` checks everything and says what it would publish; `--publish` pushes the tag and
+3. `release/publish-release.sh momoe-0.1.0` checks everything and says what it would publish; `--publish` pushes the tag and
    creates the GitHub release with the six files, their `.sha256` files, `install-manifest.txt`, `install-momoe.sh` and
    `install-momoe.ps1`. mo's `gh` is logged in with the rights to do it (checked 2026-12-19).
 

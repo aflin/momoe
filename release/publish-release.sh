@@ -1,10 +1,13 @@
 #!/bin/sh
-# publish-release.sh <version> [--publish] -- a GitHub release of MoMoE from the builds in dist/.
+# publish-release.sh <tag> [--publish] -- a GitHub release of MoMoE from the builds in dist/.
 #
-#   release/publish-release.sh v0.3.0             # check everything and say what would be published (nothing is sent)
-#   release/publish-release.sh v0.3.0 --publish   # push the tag and create the release with its files (public)
+#   release/publish-release.sh momoe-0.1.0             # check everything and say what would be published (nothing sent)
+#   release/publish-release.sh momoe-0.1.0 --publish   # push the tag and create the release with its files (public)
 #
-# Before it: tag main's commit (git tag v0.3.0) and build every file from that commit with MOMOE_VERSION=v0.3.0: Linux
+# MoMoE's tags are momoe-<version>: the v0.x.y tags in a clone are upstream Strata's (fetched from it), so a plain
+# v0.1.0 would be theirs.  The files carry the version alone (momoe-0.1.0-linux-x86_64-cu13.tar.gz).
+#
+# Before it: tag main's commit (git tag momoe-0.1.0) and build every file from that commit with MOMOE_VERSION=0.1.0: Linux
 # x86_64 with MOMOE_CU=13 and 12 (release/build.sh), Linux aarch64 with MOMOE_CU=13 on an ARM machine, macOS with
 # release/build-macos.sh on a Mac, Windows with MOMOE_CU=13 and 12 (release/build-windows.py); copy them all into this
 # dist/ (from Windows: scp -O). The release holds the six files, their .sha256 files, install-manifest.txt (every
@@ -15,7 +18,9 @@
 # design/binary-releases.md has the plan. Needs gh (GitHub's command line), logged in, and python3.
 set -eu
 
-VERSION="${1:?usage: publish-release.sh <version> [--publish]}"
+TAG="${1:?usage: publish-release.sh <tag, e.g. momoe-0.1.0> [--publish]}"
+case "$TAG" in momoe-[0-9]*) ;; *) echo "publish-release: the tag is momoe-<version> (e.g. momoe-0.1.0), not $TAG" >&2; exit 1 ;; esac
+VERSION="${TAG#momoe-}"
 MODE="${2:-}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
@@ -27,10 +32,10 @@ die() { printf 'publish-release: %s\n' "$*" >&2; exit 1; }
 cd "$REPO"
 
 # ---- the tag: on main's commit, the one the files were built from
-git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null || die "there is no tag $VERSION: tag the commit first (git tag $VERSION)"
-commit=$(git rev-list -n 1 "$VERSION")
+git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || die "there is no tag $TAG: tag the commit first (git tag $TAG)"
+commit=$(git rev-list -n 1 "$TAG")
 git merge-base --is-ancestor "$commit" origin/main 2>/dev/null || git merge-base --is-ancestor "$commit" main || \
-    die "$VERSION ($commit) is not on main"
+    die "$TAG ($commit) is not on main"
 
 # ---- the files: one per build, built from that commit, each matching its .sha256
 work=$(mktemp -d)
@@ -52,7 +57,7 @@ except Exception:
     print("")
 EOF
 )
-    [ "$built" = "$commit" ] || die "$f was built from ${built:-an unknown commit}, not $VERSION ($commit)"
+    [ "$built" = "$commit" ] || die "$f was built from ${built:-an unknown commit}, not $TAG ($commit)"
     size=$(wc -c < "$DIST/$f" | tr -d ' ')
     [ "$size" -lt 2000000000 ] || die "$f is $size bytes: GitHub takes files under 2 GB (design/binary-releases.md: split it)"
     cat "$DIST/$f.sha256" >> "$work/install-manifest.txt"
@@ -79,17 +84,24 @@ The installer picks the CUDA 13 build with NVIDIA driver 580 or newer, else the 
 runs setup. Builds: Linux x86-64 (CUDA 12.8 and 13.0, glibc 2.28 or newer), Linux ARM64 (CUDA 13.0: DGX Spark, GH200,
 GB200, Jetson Orin and Thor with a CUDA 13 driver), Windows x86-64 (CUDA 12.9 and 13.0), macOS 12 or newer on Apple
 Silicon. Other systems or cards (AMD): clone the repository and run ./setup.sh or START-HERE.bat.
+
+Known limits:
+- macOS 12, 13 and 14 are untested (tested on macOS 15 and 27).
+- On Windows, a model that does not fit on the card with momoe-cuda (for example Gemma 4 26B on a 12 GB card) runs
+  several times slower than on Linux.
+- RTX 50 cards with a driver older than 580 get the CUDA 12 build, which upstream Strata reports crashing on long
+  prompts there (not checked by us); the installer warns.
 EOF
 
 if [ "$MODE" != "--publish" ]; then
-    echo "dry run: would push tag $VERSION ($commit) and create the release with:"
+    echo "dry run: would push tag $TAG ($commit) and create the release \"MoMoE $VERSION\" with:"
     for f in $files "$work/install-manifest.txt" "$work/install-momoe.sh" "$work/install-momoe.ps1"; do echo "    $(basename "$f")"; done
     echo "run it again with --publish to do it"
     exit 0
 fi
 command -v gh >/dev/null 2>&1 || die "gh (GitHub's command line) is not installed"
-git push origin "refs/tags/$VERSION"
+git push origin "refs/tags/$TAG"
 # shellcheck disable=SC2086  # ($files: one argument per file, split on purpose)
-gh release create "$VERSION" --title "MoMoE $VERSION" --notes-file "$notes" --verify-tag \
+gh release create "$TAG" --title "MoMoE $VERSION" --notes-file "$notes" --verify-tag \
     $files "$work/install-manifest.txt" "$work/install-momoe.sh" "$work/install-momoe.ps1"
-echo "published: https://github.com/aflin/momoe/releases/tag/$VERSION"
+echo "published: https://github.com/aflin/momoe/releases/tag/$TAG"

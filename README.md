@@ -46,9 +46,9 @@ MoMoE's aims:
 - **more MoE models**, each installed with `momoe setup`;
 - **agents first:** `momoe run claude` (or Codex, OpenCode, Unsloth Studio, LM Studio) starts the model and the tool,
   already connected; there is no web page;
-- **Linux with NVIDIA, and Apple Silicon Macs** (Windows and AMD or Intel cards may work, but need help from people
+- **Linux and Windows with NVIDIA, and Apple Silicon Macs** (AMD or Intel cards may work, but need help from people
   who run them);
-- **built from source:** setup compiles the engine on your machine.
+- **ready-made or from source:** a one-line install, or setup compiles the engine on your machine.
 
 Status: early, and maintained by one person.
 
@@ -205,7 +205,26 @@ In short:
 
 ## Install
 
-You need:
+One line installs a ready-made MoMoE, with nothing to compile, then starts setup, which asks which model to install.
+
+On Linux with an NVIDIA card (x86-64, or ARM64 such as the DGX Spark), or on an Apple Silicon Mac (macOS 12 or newer):
+
+```sh
+curl -fsSL https://rampart.dev/install-momoe.sh | sh
+```
+
+On Windows with an NVIDIA card, in PowerShell:
+
+```powershell
+irm https://rampart.dev/install-momoe.ps1 | iex
+```
+
+It installs into `momoe` in your home folder. Running it again updates MoMoE and keeps your models and settings. The
+NVIDIA card needs to be an RTX 20 series or newer with a current driver; the installer says if yours needs an update.
+
+### From source
+
+To try an AMD card, or to follow the newest changes, clone it and let setup compile it. You need:
 - an NVIDIA card, RTX 20 series or newer, or an Apple Silicon Mac;
 - enough RAM for the model;
 - Python 3 (3.10 or newer on a Mac: `brew install python`);
