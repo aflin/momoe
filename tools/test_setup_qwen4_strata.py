@@ -16,8 +16,12 @@ import setup  # noqa: E402
 
 
 class Qwen4Strata(unittest.TestCase):
-    def run_setup(self, unified=False, **extra):
+    def run_setup(self, unified=False, stamp=None, release_dirs=None, **extra):
         written, built = {}, []
+        eng = Path("/r/engine")
+        if stamp is not None:                          # engine/BUILD-q4.json as the engine's build left it
+            eng = Path(self.enterContext(tempfile.TemporaryDirectory()))
+            (eng / setup.Q4_STAMP).write_text(__import__("json").dumps(stamp), encoding="utf-8")
         a = mock.Mock(gpu=None, gpus=None, family="qwen4", model="UD-Q4_K_XL", context=None, host=None, api_key=None,
                       check=False, vision_tokens=None, gguf_dir=None, config_name=None, no_start=True, yes=True,
                       draft_vocab=None, models_dir="/m", helper_tier=False, layer_split=None, backend=None, vision=None,
@@ -25,12 +29,13 @@ class Qwen4Strata(unittest.TestCase):
         for k, v in extra.items():
             setattr(a, k, v)
         card = [{"index": 0, "name": "RTX 4070 Ti", "vram_gb": 12.0, "arch": "89", "driver": "580", "unified": unified}]
-        shape = lambda archs, *r, **k: built.append(archs) or Path("/r/engine") / setup.Q4_EXE
+        shape = lambda archs, *r, **k: built.append(archs) or eng / setup.Q4_EXE
         pats = [("gpus", dict(return_value=card)), ("gpu_problem", dict(return_value=None)), ("WIN", False),
                 ("ram_gb", dict(return_value=63.0)), ("say", {}), ("ok", {}), ("warn", {}), ("step", {}),
                 ("find_nvcc", dict(return_value=("/nvcc", (13, 0)))), ("pip_install", {}), ("run", {}),
                 ("stamp_ggml_build", {}), ("get_llama_cpp", dict(return_value="/l")),
                 ("build_q4_engine", dict(side_effect=shape)),
+                ("release_cuda_dirs", dict(return_value=release_dirs or [])),
                 ("qwen4_strata_prepare", dict(side_effect=lambda f, p: (f.with_name("t40.gguf"), p / "prof.bin"))),
                 ("momoe_vision", dict(return_value=None)), ("done", dict(return_value=True)),
                 ("qwen4_mtp_prepare", dict(side_effect=lambda f, p: p / setup.Q4_MTP_DIR)),
@@ -45,6 +50,16 @@ class Qwen4Strata(unittest.TestCase):
             st.enter_context(mock.patch.object(setup.Path, "exists", return_value=True))
             setup.momoe_setup(a, Path("/d"), 8080, "qwen4")
         return written, built
+
+    def test_cuda_runtime_folders(self):
+        """Qwen4's config carries its engine's CUDA runtime folders, as momoe-cuda's does: a release's are the ones setup
+        found (the PC's own or NVIDIA's pip packages), a local build's its toolkit's; a stamp without them adds none."""
+        cfg, _ = self.run_setup(stamp={"release": True, "src": "x"}, release_dirs=["/venv/nvidia/cu12/lib"])
+        self.assertEqual(cfg["lib_dirs"], ["/venv/nvidia/cu12/lib"])
+        cfg, _ = self.run_setup(stamp={"source": "local", "cuda_dirs": ["/cuda/bin"]})
+        self.assertEqual(cfg["lib_dirs"], ["/cuda/bin"])
+        cfg, _ = self.run_setup(stamp={"source": "local"})
+        self.assertNotIn("lib_dirs", cfg)
 
     def test_strata_engine_on_a_card(self):
         cfg, built = self.run_setup()

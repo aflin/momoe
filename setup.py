@@ -5734,7 +5734,10 @@ def build_q4_engine(archs, yes=True, toolkit=13) -> Path:
                  *toolkit_root_defs(nvcc), *host_compiler_defs(True)],
                 vcvars, "build-q4.bat")
     shutil.copy2(bdir / ("strata.exe" if WIN else "strata"), eng / Q4_EXE)
-    stamp.write_text(json.dumps({"src": src, "archs": archs, "source": "local"}, indent=1), encoding="utf-8")
+    bindir = Path(nvcc).parent                         # (the toolkit's runtime folders, as build_dsv41_engine records)
+    dirs = [str(d) for d in (bindir, bindir / "x64", bindir.parent / "lib64") if d.is_dir()]
+    stamp.write_text(json.dumps({"src": src, "archs": archs, "source": "local", "cuda_dirs": dirs}, indent=1),
+                     encoding="utf-8")
     ok(f"Qwen4's engine: {eng / Q4_EXE}")
     return eng / Q4_EXE
 
@@ -8515,6 +8518,13 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
         step(2, "building Qwen4's engine (only what changed is compiled; the first build takes 10-20 minutes)")
         pip_install(requirement_lines() if REQUIREMENTS.exists() else PY_PACKAGES, "Python packages (cmake, the server's)")
         exe = build_q4_engine(sorted({int(g["arch"]) for g in found}), a.yes)
+        # its CUDA runtime's folders in the config, as momoe-cuda's below: the release's (the PC's own or NVIDIA's pip
+        # packages, release_cuda_dirs), else the toolkit it was compiled with (none in a stamp from before: as before)
+        try:
+            q4meta = json.loads((exe.parent / Q4_STAMP).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            q4meta = {}
+        ggml_dirs = release_cuda_dirs(a.yes) if q4meta.get("release") else q4meta.get("cuda_dirs") or None
     else:
         step(2, "building the engine (momoe-cuda: only what changed is compiled; the first build takes 10-20 minutes)")
         pip_install(requirement_lines() if REQUIREMENTS.exists() else PY_PACKAGES, "Python packages (cmake, the server's)")
@@ -8740,7 +8750,7 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
     qwen4_arena(cfg)                                   # Momoe: engine-q4's dense projections in one slab
     if fam.get("arch"):                                # (DeepSeek: the server's family - its tool calls, end token, effort)
         cfg["arch"] = fam["arch"]
-    if ggml_dirs:                                      # the release's momoe-cuda: NVIDIA's pip packages
+    if ggml_dirs:                                      # momoe-cuda's / Qwen4's engine's CUDA runtime (NVIDIA's pip packages)
         cfg["lib_dirs"] = ggml_dirs
     if use_draft is not None:                          # an explicit choice: kept for later setup runs (draft_choice)
         cfg["draft"] = "on" if use_draft else "off"
