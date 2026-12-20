@@ -91,21 +91,27 @@ needs on the PC, then installs NVIDIA's pip packages, then says what to install.
 ## Making a release
 
 1. Tag the main commit to release: `git tag v0.3.0`.
-2. Build the three Linux files from that commit with its name: `MOMOE_VERSION=v0.3.0 MOMOE_CU=13 release/build.sh build`,
-   then `package`, and the same with `MOMOE_CU=12`, on firefly (x86-64); on mo only `MOMOE_CU=13` (ARM,
-   `OVEN_NETWORK=host`). Copy mo's
-   `dist/` files into firefly's.
+2. Build every file from that commit with its name (`MOMOE_VERSION=v0.3.0`): the three Linux files with
+   `release/build.sh build` then `package` (`MOMOE_CU=13` and `12` on firefly; `MOMOE_CU=13` on mo, ARM,
+   `OVEN_NETWORK=host`), the Mac file with `release/build-macos.sh` on en, and the two Windows files with
+   `py release\build-windows.py build` then `package` (`MOMOE_CU=13` and `12`) on the Windows VM. Copy them into one
+   `dist/` (from the VM with `scp -O`: plain scp stops after 200 KB there).
 3. `release/publish-release.sh v0.3.0` checks everything and says what it would publish; `--publish` pushes the tag and
-   creates the GitHub release with the three files, their `.sha256` files, `install-manifest.txt` and `install-momoe.sh`.
+   creates the GitHub release with the six files, their `.sha256` files, `install-manifest.txt`, `install-momoe.sh` and
+   `install-momoe.ps1`. mo's `gh` is logged in with the rights to do it (checked 2026-12-19).
 
-Users then install or update with one line:
+Users then install or update with one line, from rampart.dev (copies of the repository's scripts, which download from
+the latest GitHub release; upload a changed script with `scp install-momoe.sh install-momoe.ps1
+le:/usr/local/etc/httpd/htdocs/`):
 
-    curl -fsSL https://github.com/aflin/momoe/releases/latest/download/install-momoe.sh | sh
+    curl -fsSL https://rampart.dev/install-momoe.sh | sh          (Linux, macOS)
+    irm https://rampart.dev/install-momoe.ps1 | iex               (Windows, in PowerShell)
 
-The installer (`install-momoe.sh`) picks the build from the driver (580 or newer: CUDA 13; else CUDA 12, with the
-warnings above), checks it against the manifest, unpacks it into `~/momoe` (an update moves the models, packs and
-configs over and keeps the previous version as `~/momoe.previous`), and runs setup. In an unpacked CUDA 12 release,
-setup uses its CUDA 12 engines and finds the CUDA 12 runtime (the PC's, else NVIDIA's pip packages) by itself.
+The installer picks the build: on Linux and Windows from the driver (580 or newer: CUDA 13; else CUDA 12, with the
+warnings above), on a Mac the one macOS build (macOS 12 or newer, Apple Silicon). It checks the file against the
+manifest, unpacks it into `~/momoe` (`%USERPROFILE%\momoe` on Windows; an update moves the models, packs and configs
+over and keeps the previous version as `momoe.previous`), and runs setup. In an unpacked CUDA 12 release, setup uses
+its CUDA 12 engines and finds the CUDA 12 runtime (the PC's, else NVIDIA's pip packages) by itself.
 
 ## The build machines
 

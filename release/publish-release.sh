@@ -4,12 +4,15 @@
 #   release/publish-release.sh v0.3.0             # check everything and say what would be published (nothing is sent)
 #   release/publish-release.sh v0.3.0 --publish   # push the tag and create the release with its files (public)
 #
-# Before it: tag main's commit (git tag v0.3.0), build every Linux file from that commit with MOMOE_VERSION=v0.3.0
-# (MOMOE_CU=13 and 12 for x86_64 here; MOMOE_CU=13 for aarch64 on an ARM machine, its dist/ files copied into this dist/). The release
-# holds the three tar.gz files, their .sha256 files, install-manifest.txt (every .sha256 line: the installer picks its
-# file and checks it from there) and install-momoe.sh, so that
-#     curl -fsSL https://github.com/aflin/momoe/releases/latest/download/install-momoe.sh | sh
-# installs it. design/binary-releases.md has the plan. Needs gh (GitHub's command line), logged in.
+# Before it: tag main's commit (git tag v0.3.0) and build every file from that commit with MOMOE_VERSION=v0.3.0: Linux
+# x86_64 with MOMOE_CU=13 and 12 (release/build.sh), Linux aarch64 with MOMOE_CU=13 on an ARM machine, macOS with
+# release/build-macos.sh on a Mac, Windows with MOMOE_CU=13 and 12 (release/build-windows.py); copy them all into this
+# dist/ (from Windows: scp -O). The release holds the six files, their .sha256 files, install-manifest.txt (every
+# .sha256 line: the installers pick their file and check it from there), install-momoe.sh and install-momoe.ps1, so that
+#     curl -fsSL https://rampart.dev/install-momoe.sh | sh          (Linux, macOS)
+#     irm https://rampart.dev/install-momoe.ps1 | iex               (Windows)
+# install it (rampart.dev's copies of the two scripts are the repository's; they download from the latest release).
+# design/binary-releases.md has the plan. Needs gh (GitHub's command line), logged in, and python3.
 set -eu
 
 VERSION="${1:?usage: publish-release.sh <version> [--publish]}"
@@ -17,7 +20,8 @@ MODE="${2:-}"
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 DIST="$REPO/dist"
-BUILDS="linux-x86_64-cu13 linux-x86_64-cu12 linux-aarch64-cu13"   # (no ARM CUDA 12: design/binary-releases.md)
+BUILDS="linux-x86_64-cu13.tar.gz linux-x86_64-cu12.tar.gz linux-aarch64-cu13.tar.gz macos12-arm64.tar.gz
+        windows-x86_64-cu13.zip windows-x86_64-cu12.zip"          # (no ARM CUDA 12: design/binary-releases.md)
 
 die() { printf 'publish-release: %s\n' "$*" >&2; exit 1; }
 cd "$REPO"
@@ -34,38 +38,52 @@ trap 'rm -rf "$work"' EXIT INT TERM
 : > "$work/install-manifest.txt"
 files=""
 for b in $BUILDS; do
-    f="momoe-$VERSION-$b.tar.gz"
+    f="momoe-$VERSION-$b"
     [ -f "$DIST/$f" ] || die "missing $DIST/$f (build it with MOMOE_VERSION=$VERSION)"
     [ -f "$DIST/$f.sha256" ] || die "missing $DIST/$f.sha256"
     (cd "$DIST" && sha256sum -c --quiet "$f.sha256") || die "$f does not match its .sha256"
-    built=$(tar -xzOf "$DIST/$f" "momoe-$VERSION/RELEASE.json" | sed -n 's/.*"commit": *"\([0-9a-f]*\)".*/\1/p')
+    built=$(python3 - "$DIST/$f" "momoe-$VERSION/RELEASE.json" <<'EOF'
+import json, sys, tarfile, zipfile
+path, name = sys.argv[1:]
+try:
+    data = zipfile.ZipFile(path).read(name) if path.endswith(".zip") else tarfile.open(path).extractfile(name).read()
+    print(json.loads(data).get("commit", ""))
+except Exception:
+    print("")
+EOF
+)
     [ "$built" = "$commit" ] || die "$f was built from ${built:-an unknown commit}, not $VERSION ($commit)"
-    size=$(stat -c %s "$DIST/$f")
+    size=$(wc -c < "$DIST/$f" | tr -d ' ')
     [ "$size" -lt 2000000000 ] || die "$f is $size bytes: GitHub takes files under 2 GB (design/binary-releases.md: split it)"
     cat "$DIST/$f.sha256" >> "$work/install-manifest.txt"
     files="$files $DIST/$f $DIST/$f.sha256"
     printf '  %-48s %6d MB  ok\n' "$f" $((size / 1000000))
 done
-cp "$REPO/install-momoe.sh" "$work/install-momoe.sh"
+cp "$REPO/install-momoe.sh" "$REPO/install-momoe.ps1" "$work/"
 sh -n "$work/install-momoe.sh" || die "install-momoe.sh does not parse"
 
 notes="$work/notes.md"
 cat > "$notes" <<EOF
-MoMoE $VERSION: ready-made builds for Linux with an NVIDIA card (nothing to compile).
+MoMoE $VERSION: ready-made builds (nothing to compile) for Linux and Windows with an NVIDIA card, and for Apple
+Silicon Macs.
 
-Install or update:
+Install or update, on Linux or a Mac:
 
-    curl -fsSL https://github.com/aflin/momoe/releases/latest/download/install-momoe.sh | sh
+    curl -fsSL https://rampart.dev/install-momoe.sh | sh
+
+On Windows, in PowerShell:
+
+    irm https://rampart.dev/install-momoe.ps1 | iex
 
 The installer picks the CUDA 13 build with NVIDIA driver 580 or newer, else the CUDA 12 build, checks its SHA-256 and
-runs setup. Builds: Linux x86-64 (CUDA 12.8 and 13.0) and ARM64 (CUDA 13.0: DGX Spark, GH200, GB200, Jetson Orin
-and Thor with a CUDA 13 driver), glibc 2.28 or newer.
-Other systems: clone the repository and run ./setup.sh (Linux, macOS) or START-HERE.bat (Windows).
+runs setup. Builds: Linux x86-64 (CUDA 12.8 and 13.0, glibc 2.28 or newer), Linux ARM64 (CUDA 13.0: DGX Spark, GH200,
+GB200, Jetson Orin and Thor with a CUDA 13 driver), Windows x86-64 (CUDA 12.9 and 13.0), macOS 12 or newer on Apple
+Silicon. Other systems or cards (AMD): clone the repository and run ./setup.sh or START-HERE.bat.
 EOF
 
 if [ "$MODE" != "--publish" ]; then
     echo "dry run: would push tag $VERSION ($commit) and create the release with:"
-    for f in $files "$work/install-manifest.txt" "$work/install-momoe.sh"; do echo "    $(basename "$f")"; done
+    for f in $files "$work/install-manifest.txt" "$work/install-momoe.sh" "$work/install-momoe.ps1"; do echo "    $(basename "$f")"; done
     echo "run it again with --publish to do it"
     exit 0
 fi
@@ -73,5 +91,5 @@ command -v gh >/dev/null 2>&1 || die "gh (GitHub's command line) is not installe
 git push origin "refs/tags/$VERSION"
 # shellcheck disable=SC2086  # ($files: one argument per file, split on purpose)
 gh release create "$VERSION" --title "MoMoE $VERSION" --notes-file "$notes" --verify-tag \
-    $files "$work/install-manifest.txt" "$work/install-momoe.sh"
+    $files "$work/install-manifest.txt" "$work/install-momoe.sh" "$work/install-momoe.ps1"
 echo "published: https://github.com/aflin/momoe/releases/tag/$VERSION"
