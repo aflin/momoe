@@ -29,6 +29,14 @@ class ReleaseCuda12(unittest.TestCase):
             self.assertIn("WARNING", why)                          # RTX 50: the strong warning
             self.assertEqual(setup.cuda_choice([89], cuda="13")[0], 13)   # --cuda still wins
 
+    def test_no_runtime_search_in_the_oven(self):
+        """A rebuild in the oven keeps an earlier build's release-stamped engines (DeepSeek's): no CUDA runtime is looked
+        for there (the CUDA 12 oven has no CUDA 13 one, and RELEASE.json is not written yet)."""
+        with mock.patch.object(setup, "RELEASE_BUILD", True), mock.patch.object(setup, "_RELEASE_DIRS", None), \
+                mock.patch.object(setup, "pip_install", side_effect=AssertionError("pip in the oven")), \
+                mock.patch.object(setup, "gpus", side_effect=AssertionError("a GPU looked for")):
+            self.assertEqual(setup.release_cuda_dirs(True), [])
+
     def test_cuda_13_release_and_git_checkout_unchanged(self):
         for cuda in ("13.0", None):
             with tempfile.TemporaryDirectory() as d, self.tree(d, cuda):

@@ -4021,6 +4021,8 @@ def release_cuda_dirs(yes=False) -> list:
     global _RELEASE_DIRS
     if _RELEASE_DIRS is not None:
         return _RELEASE_DIRS
+    if RELEASE_BUILD:                                  # Momoe: in the oven (--build-release) a release-stamped engine
+        return []                                      # left by an earlier build is kept: no runtime to look for there
     cu = 12 if release_cuda_major() == 12 else 13     # Momoe: the CUDA 12 release loads CUDA 12's runtime
     min_driver, libs, wheels = (MIN_DRIVER_12, CUDA12_RUNTIME_LIBS, CUDA12_WHEELS) if cu == 12 else \
         (MIN_DRIVER, CUDA_RUNTIME_LIBS, CUDA_WHEELS)
