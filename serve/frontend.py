@@ -59,11 +59,16 @@ class ChatTemplate:
         # the bos token, for a template that writes it (LFM2's starts with {{ bos_token }}), when the tokenizer pack
         # next to it names one (tools/strata_tokenizer.py writes it for the tokenizers llama.cpp adds a bos to)
         try:
-            bos = json.loads((Path(path).parent / "tokenizer.json").read_text(encoding="utf-8")).get("bos_token")
+            pack = json.loads((Path(path).parent / "tokenizer.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            bos = None
+            pack = {}
+        bos = pack.get("bos_token") if isinstance(pack, dict) else None
         if bos:
             env.globals["bos_token"] = bos
+        # the eos token, for a template that ends each assistant turn with it (Mistral 5's), when the pack names one
+        eos = pack.get("eos_token") if isinstance(pack, dict) else None
+        if eos:
+            env.globals["eos_token"] = eos
         self.template = env.from_string(src)
         self.caps = self._detect_caps()
 

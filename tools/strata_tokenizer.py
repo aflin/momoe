@@ -179,7 +179,11 @@ PRE_ALIASES = {"joyai-llm": "deepseek3", "deepseek-v3": "deepseek3", "deepseek-v
 IGNORE_MERGES = {"glm4", "glm5", "lfm2", "pixtral", "o200k", "qwen4"}
 # llama.cpp adds a bos token to these (add_bos); their chat templates write it as {{ bos_token }}: the pack names it
 # (`bos_token` in tokenizer.json) for the server's ChatTemplate
-ADD_BOS = {"lfm2", "pixtral", "gemma4", "deepseek3", "gigachat4"}
+ADD_BOS = {"lfm2", "pixtral", "gemma4", "deepseek3", "gigachat4", "tekken-num3"}
+# ... and these templates end each assistant turn with {{ eos_token }} (Mistral 5's: NemoChonk): the pack names it
+# (`eos_token`) too - left empty, a reply in the history lost its </s> (the model's format, and the conversation cache
+# after it)
+EOS_TOKEN = {"tekken-num3"}
 
 
 class Tokenizer:
@@ -634,6 +638,9 @@ def extract(gguf_path, out_dir) -> dict:
     bos = tk.special_ids.get("tokenizer.ggml.bos_token_id")
     if tk.pre in ADD_BOS and bos is not None and 0 <= bos < len(tk.tokens):
         cfg["bos_token"] = tk.tokens[bos]
+    eos = tk.special_ids.get("tokenizer.ggml.eos_token_id")
+    if tk.pre in EOS_TOKEN and eos is not None and 0 <= eos < len(tk.tokens):
+        cfg["eos_token"] = tk.tokens[eos]
     (out / "vocab.json").write_text(json.dumps(tk.ids, ensure_ascii=False), encoding="utf-8")
     (out / "merges.txt").write_text("\n".join("%s %s" % k for k, _ in
                                               sorted(tk.ranks.items(), key=lambda kv: kv[1])), encoding="utf-8")
