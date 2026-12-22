@@ -293,6 +293,10 @@ struct Model {
     std::vector<int32_t> eos_ids;                            // the tokens that end a reply (<|im_end|>, <|endoftext|>,
                                                              // the file's eos), from the vocabulary
     int32_t im_start = -1;                                   // <|im_start|>: the conversation checkpoints go before it
+                                                             // (none: at the prompt's end - nemochonk's prompt ends
+                                                             // with [/INST] or [/TOOL_RESULTS], the reply right after
+                                                             // it; before its last [INST] each turn read its newest
+                                                             // user message again)
     // nemochonk: the (opener, closer) of the blocks its template writes right in front of the last user turn's [INST]
     // ([AVAILABLE_TOOLS] ..., [MODEL_SETTINGS] ...): they move to the next user turn, so the checkpoint goes before them
     std::vector<std::pair<int32_t, int32_t>> ck_blocks;
@@ -1844,8 +1848,6 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
                                                              // checkpoint in front of the reply's own <|Assistant|>)
             else if (!strcmp(s, "]~b]") && m.mm3) m.im_start = (int32_t) i;   // (minimax-m3: a turn starts there,
                                                              // ]~b]ai; it ends at [e~[, the file's eos)
-            else if (!strcmp(s, "[INST]") && m.nc) m.im_start = (int32_t) i;   // (nemochonk: a user turn starts there;
-                                                             // a reply ends at </s>, the file's eos)
             else if (!strcmp(s, "<role>") && m.ling) m.im_start = (int32_t) i;   // (ling: <role>ASSISTANT</role>; a
                                                              // reply ends at <|role_end|>, the file's eos)
             else if (!strcmp(s, "<|turn>") && m.gemma4) m.im_start = (int32_t) i;   // (gemma4: a turn starts there;
