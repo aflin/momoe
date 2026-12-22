@@ -132,6 +132,7 @@ ahead and checks them in one step). "-" = not tried.
 | Inkling-2-Mini UD-IQ4_XS | 46.4 | 51.5 | - | 41.6 | 14.8 |
 | GigaChat4 37B-A4B Q4_K_M | 58.4 | 68.2 | - | 68.2 | 18.2 |
 | Hy4-flash Maya-XS (IQ2_XXS) | 20.8 (two cards: 22.3) | 29.7* | - | 13.3 | 3.8 |
+| NemoChonk Nano 95B-A7B | 50.0 (UD-IQ2_XXS) / 33.2 (UD-IQ3_XXS) | 36.3 (UD-Q4_K_XL) | - | 51.9 (UD-IQ2_XXS) | - |
 
 These are short tests: short prompts on setup's config, whose context is small (16K to 64K tokens). Real use is
 slower. A longer conversation makes each new token cost more, and a larger context leaves less memory for the
@@ -165,12 +166,14 @@ on the text: Flash-Next on the PC wrote 57.9 tok/s in the table above and 65.5-7
 | Flint UD-IQ3_XXS / UD-Q4_K_XL | 113.1 / 71.9 | 102.6 / 58.5 |
 | LFM2.5-24B-A2B UD-Q4_K_XL | 75.9 | 105.1 |
 | LFM2.5-8B-A1B UD-Q4_K_XL | 305.5 | 305.8 |
+| NemoChonk Nano UD-IQ2_XXS / UD-IQ3_XXS | 45.1-47.1 / 31.7-32.1 | 57.2 / 33.1 |
 | **Spark** (128 GB shared) | | |
 | GLM-5.3-Flash UD-IQ3_XXS | 19.7* (13.3 without drafting) | 10.85 |
 | GLM-5.3-Flash UD-IQ4_XS | 11.7* (9.3 without drafting) | 3.52 |
 | Qwen4-35B-A3B UD-Q4_K_XL | 55.3-55.4 | 58.8 |
 | Flint / Gemma 4 / Lightning UD-Q4_K_XL | 73.2 / 59.3 / 66.9 | 76.0 / 57.5 / 69.6 |
 | Swift 1.5 IQ3_XXS | 35.2 | 36.0 |
+| NemoChonk Nano UD-Q4_K_XL | 31.9-32.2 | 32.6 |
 | **Jetson** (8 GB shared) | | |
 | LFM2.5-24B-A2B UD-IQ3_XXS | 6.9 | 4.8 |
 | LFM2.5-8B-A1B UD-Q4_K_XL / UD-IQ3_XXS | 16.6 / 20.3 | 17.2 / 20.5 |
@@ -182,6 +185,7 @@ on the text: Flash-Next on the PC wrote 57.9 tok/s in the table above and 65.5-7
 | Nemotron 3.5 Bolt UD-Q3_K_XL | 37.5 | 38.5 (but it cannot read a prompt) |
 | Flint / Gemma 4 / Lightning UD-Q4_K_XL | 84.4 / 85.2 / 89.9 | 77.8 / 86.7 / 92.1 |
 | LFM2.5-24B-A2B UD-IQ3_XXS / LFM2.5-8B-A1B UD-Q4_K_XL | 104.3 / 185.3 | 108.7 / 169-190 |
+| NemoChonk Nano UD-IQ2_XXS | 51.4 | 48.3-48.4 |
 | **M4 Air** (32 GB), with / without drafting where two | | |
 | Qwen3.6-35B-A3B (Unsloth) UD-IQ4_XS | 60.8* / 33.2 | 47.6* / 28.9 |
 | Ornith-1.5-35B-A3B IQ4_XS | 49.3* / 40.9 | 36.1* / 35.3 |
@@ -200,8 +204,8 @@ In short:
   on the Mac mini.
 - **When the whole model fits in memory, the two are about the same.**
 - **When the model is larger than the RAM too, they are about the same,** both waiting for the SSD (MiMo on the PC).
-- **llama.cpp is ahead in a few places:** Flint IQ3_XXS and LFM2.5-24B on the PC, LFM2.5-8B on the Mac mini, and
-  Qwen3.6 with drafting on the M1 Ultra.
+- **llama.cpp is ahead in a few places:** Flint IQ3_XXS, LFM2.5-24B and NemoChonk UD-IQ2_XXS on the PC (NemoChonk:
+  llama.cpp's own expert cache), LFM2.5-8B on the Mac mini, and Qwen3.6 with drafting on the M1 Ultra.
 
 ## Install
 

@@ -69,6 +69,14 @@ the PC's Flash-Next wrote 65.5-76.7 here against 57.9 in the speed table). The P
   45.3 / 62.6 / 77.8 / 75.1 (9 GiB does not fit); the 8 GiB cache with MTP drafting 63.5 (2 drafted; 3 does not fit).
   MoMoE's servers on the same chat, drafting as setup writes: 65.5 / 76.7 and 131.6 / 153.5 (two runs; 85% and 89% of
   the drafts kept).
+- **NemoChonk Nano** (2026-12-22, llama.cpp e251ff1fd built on each machine): both greedy on the same 40-token
+  code prompt, a 400-token answer; MoMoE its engine with setup's config (64K context), the answer's second half (two
+  runs); llama.cpp its server's own timing (after a warm-up answer). The PC (RTX 4070 Ti, in the 62 GiB test cap):
+  llama.cpp's best of its default fit (40.5 / 30.4 tok/s for UD-IQ2_XXS / UD-IQ3_XXS), every expert in RAM (34.5),
+  `--n-cpu-moe` 30 / 34 (36.6 / 36.3; 24 does not fit) and its expert cache `--cpu-moe --moe-cache-fit` (57.2 / 33.1,
+  a 3.6 GiB cache); MoMoE computes the experts the card does not hold on the CPU (it measured that path at 19-25 ms
+  a token against 28-36 for copying them). The Spark (UD-Q4_K_XL) and the M1 Ultra (UD-IQ2_XXS): every weight on the
+  GPU for both. The speed table's numbers are the server benchmark's (shorter answers).
 - **Qwen4-35B-A3B UD-Q4_K_XL on the Spark** (2026-12-10): MoMoE with setup's config (32K context, every expert in
   memory, no drafting), its engine on its own, greedy, a 400-token answer, the second half (two runs); llama.cpp b13156
   `llama-bench` tg128, every layer on the GPU (three repeats). The whole model fits, so MoMoE's expert handling has

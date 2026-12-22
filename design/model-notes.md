@@ -12,7 +12,7 @@ How the numbers were measured is in [benchmark-notes.md](benchmark-notes.md); th
 | **Strata's DeepSeek engine** (`strata-dsv41`) | Linux + NVIDIA | DeepSeek-V4.1-Flash on a PC ([docs/DEEPSEEK41.md](../docs/DEEPSEEK41.md)) |
 | **Strata's Inkling engine** (`strata-inkling`) | Linux + NVIDIA, the DGX Spark, Apple Silicon Macs | Inkling-2-Mini ([docs/INKLING.md](../docs/INKLING.md)) |
 | **Upstream Strata's engine** (`momoe-q4`) | Linux + NVIDIA | Qwen4-35B-A3B on a PC (below) |
-| **`momoe-cuda`** (MoMoE's own) | Linux + NVIDIA, the DGX Spark, a Jetson | every family below (DeepSeek-V4.1-Flash on the Spark); on a PC: Nemotron 3.5 Bolt and Lightning, GLM-5.3-Flash, Ornith-1.5-122B, Ling-3.0-flash, MiMo-V2.6 and V2.5, MiniMax M3.1 Flash (two cards), GigaChat4, Hy4-flash, Qwen4-35B (with pictures), Flint, Gemma 4, LFM2.5 |
+| **`momoe-cuda`** (MoMoE's own) | Linux + NVIDIA, the DGX Spark, a Jetson | every family below (DeepSeek-V4.1-Flash on the Spark); on a PC: Nemotron 3.5 Bolt and Lightning, GLM-5.3-Flash, Ornith-1.5-122B, Ling-3.0-flash, MiMo-V2.6 and V2.5, MiniMax M3.1 Flash (two cards), GigaChat4, Hy4-flash, NemoChonk Nano, Qwen4-35B (with pictures), Flint, Gemma 4, LFM2.5 |
 | **`momoe-metal`** (MoMoE's own) | Apple Silicon Macs | every family below |
 
 - **Strata's engine** is Strata's, with MoMoE's additions (the Qwen3.6 family's path began as
@@ -91,7 +91,7 @@ answer's positions and 96.9% of a long one's (UD-Q4_K_XL; 0.2.29 gives the same 
   exception: about 24 tok/s with both engines, against 38.7 on 2026-10-22, measured the same way; an earlier change
   slowed it, not found yet.
 - **Checked:** every model's output against llama.cpp's, and the server's chat and tool calls (whole, streamed, after
-  the result). For the newer ports (Ling-3.0-flash, MiMo, MiniMax, GigaChat4, Hy4-flash, Qwen4) the check is the KL of the
+  the result). For the newer ports (Ling-3.0-flash, MiMo, MiniMax, GigaChat4, Hy4-flash, Qwen4, NemoChonk) the check is the KL of the
   next-token probabilities on llama.cpp's own answer, in their [bench/results](../bench/results) folders.
 - **Reading prompts on the PC** (Strata's engine, 4K / 16K tokens): Flash-Next IQ3_XXS 1,178 / 2,133 tok/s, the
   Coder 1,931 / 2,615, Swift 1,196 / 2,163, Unsloth's UD-IQ4_XS 213 / 265 (88 GB, more than the RAM: with ~52 GB
@@ -115,6 +115,17 @@ answer's positions and 96.9% of a long one's (UD-Q4_K_XL; 0.2.29 gives the same 
   agent session from 63.9 down to 57.9 ([bench/results/2026-11-28-gigachat4-mtp](../bench/results/2026-11-28-gigachat4-mtp)).
   Q6_K and Q8_0 are in setup's size menu (measured on the Spark: 51.6 / 48.0 tok/s, Q4_K_M's KL against Q8_0
   0.028-0.116); setup suggests Q4_K_M.
+- **NemoChonk Nano 95B-A7B** (Mistral 5's preview, December 2026; Unsloth's GGUFs): three residual streams, 32
+  delta-product blocks (three steps a token) and 8 attention blocks with one key/value head that keep the 2,048 best
+  positions past that, 512 experts of which 10 are used, in Mistral's own 4-bit MXFP4. It always thinks (low, high or
+  max; no off). Checked against llama.cpp (e251ff1fd) on the three machines: KL 0.0002-0.0072, the same top token on
+  98-100% of the steps; on long prompts this model moves about as much when only MoMoE's own prompt chunks change. Prompts
+  read at 1,118 / 1,126 tok/s on the PC (UD-IQ2_XXS; UD-IQ3_XXS 751 / 762), 1,324 / 1,290 on the Spark (UD-Q4_K_XL), 462 /
+  447 on the M1 Ultra (UD-IQ2_XXS). On the PC the CPU computes the experts the card does not hold; llama.cpp's own expert
+  cache (`--cpu-moe --moe-cache-fit`) writes faster there with UD-IQ2_XXS (57.2 against 45.1-47.1 tok/s) and level with
+  UD-IQ3_XXS. On the Spark both write about 32 tok/s on a 400-token answer: llama.cpp's newer matrix-vector kernels
+  are ahead of the ggml MoMoE carries. Its draft layer (a separate file) and pictures are not used yet
+  ([bench/results/2026-12-22-nemochonk](../bench/results/2026-12-22-nemochonk)).
 - **Hy4-flash** (Tencent, 220B; Project Maya's Maya-XS: a 45 GB model file and the 63 GB FP8 Engram table, read from
   the SSD as needed): checked against llama.cpp (15fcfc735: later llama.cpp refuses these files) on the PC and the
   Spark, KL 0.0027-0.0082. Prompts read at 594 / 632 tok/s on the PC (llama.cpp at its best 189, writing 18.0), 578 /

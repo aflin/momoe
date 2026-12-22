@@ -976,14 +976,17 @@ GGML_FAMILIES = {
                            "thinks (low, high or max); 27-53 GB",
                   "hf": hf("unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF"), "tag": "nemochonk-",
                   "name": "nemochonk-nano-95b-a7b", "parts": NEMOCHONK_FILES,
-                  # ram_gb: the file and ~8 GB beside it (not measured but on the DGX Spark: UD-Q4_K_XL, every expert
-                  # in memory, 28 tok/s writing, its tokens and log-probabilities as llama.cpp's: KL 0.002-0.007)
-                  "models": {"UD-IQ2_XXS": {"about": "2-bit, the smallest (not measured)", "ram_gb": 35},
+                  # ram_gb: the memory the size was measured with (UD-IQ2_XXS / UD-IQ3_XXS on a 12 GB card in 62 GB,
+                  # UD-Q4_K_XL on the DGX Spark); the unmeasured larger ones need more than a 64 GB PC, so it gets the
+                  # measured UD-IQ3_XXS (writing 33 tok/s there, UD-IQ2_XXS 50; llama.cpp's answers matched: KL
+                  # 0.0002-0.0072 on the three machines, bench/results/2026-12-22-nemochonk)
+                  "models": {"UD-IQ2_XXS": {"about": "2-bit, the smallest and fastest; measured on a 12 GB card with 62 GB "
+                                                     "of RAM and on a 64 GB Mac", "ram_gb": 35},
                              "UD-Q2_K_XL": {"about": "2-bit, larger (not measured)", "ram_gb": 46},
-                             "UD-IQ3_XXS": {"about": "3-bit (not measured)", "ram_gb": 50},
-                             "UD-Q3_K_XL": {"about": "3-bit, larger (not measured)", "ram_gb": 58},
+                             "UD-IQ3_XXS": {"about": "3-bit, measured on a 12 GB card with 62 GB of RAM", "ram_gb": 50},
+                             "UD-Q3_K_XL": {"about": "3-bit, larger (not measured)", "ram_gb": 66},
                              "UD-Q4_K_XL": {"about": "4-bit, measured on the DGX Spark (the experts are Mistral's own "
-                                                     "4-bit MXFP4)", "ram_gb": 62}},
+                                                     "4-bit MXFP4)", "ram_gb": 70}},
                   "context": 65536, "min_vram_gb": 11,
                   "license": "Mistral 5 Ecosystem Open-Weight License: "
                              "https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview"},
