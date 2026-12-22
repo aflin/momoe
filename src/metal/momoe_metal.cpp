@@ -293,6 +293,9 @@ struct Model {
     std::vector<int32_t> eos_ids;                            // the tokens that end a reply (<|im_end|>, <|endoftext|>,
                                                              // the file's eos), from the vocabulary
     int32_t im_start = -1;                                   // <|im_start|>: the conversation checkpoints go before it
+    // nemochonk: the (opener, closer) of the blocks its template writes right in front of the last user turn's [INST]
+    // ([AVAILABLE_TOOLS] ..., [MODEL_SETTINGS] ...): they move to the next user turn, so the checkpoint goes before them
+    std::vector<std::pair<int32_t, int32_t>> ck_blocks;
     int32_t img_pad = -1;                                    // a picture's cells in the prompt (<|image_pad|>)
     int part0() const { return nemo || nc || gemma4 ? 1 : 0; }     // the first expert part: gate (0) or, without a gate, up
                                                              // (gemma4: gate and up in one, ffn_gate_up_exps)
@@ -1852,6 +1855,15 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         if (m.glm5 || m.flint) {                             // (flint: llama.cpp ends its replies there too)
             m.eos_ids.insert(m.eos_ids.end(), glm_ends.begin(), glm_ends.end());
             if (m.im_start < 0) m.im_start = glm_asst;
+        }
+        if (m.nc) {                                          // the blocks in front of the last [INST] (see ck_blocks)
+            int32_t ids[4] = {-1, -1, -1, -1};
+            const char * names[4] = {"[AVAILABLE_TOOLS]", "[/AVAILABLE_TOOLS]", "[MODEL_SETTINGS]", "[/MODEL_SETTINGS]"};
+            for (size_t i = 0; i < nt; ++i)
+                for (int j = 0; j < 4; ++j)
+                    if (!strcmp(gguf_get_arr_str(g, ti, i), names[j])) ids[j] = (int32_t) i;
+            for (int j = 0; j < 4; j += 2)
+                if (ids[j] >= 0 && ids[j + 1] >= 0) m.ck_blocks.push_back({ids[j], ids[j + 1]});
         }
         const int64_t ei = gguf_find_key(g, "tokenizer.ggml.eos_token_id");
         if (ei >= 0) {
@@ -9305,6 +9317,15 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
         size_t ck_pos = prompt.size();                      // this prompt's checkpoint: in front of its last
         for (size_t j = prompt.size(); j-- > (size_t) reused + 1;)   // <|im_start|>, else at its end
             if (prompt[j] == im_start) { ck_pos = j; break; }
+        for (bool moved = ck_pos < prompt.size(); moved;) {  // (nemochonk) and in front of the blocks right before it
+            moved = false;
+            for (const auto & bl : m.ck_blocks) {
+                if (ck_pos == 0 || prompt[ck_pos - 1] != bl.second) continue;
+                for (size_t j = ck_pos - 1; j-- > (size_t) reused + 1;)
+                    if (prompt[j] == bl.first) { ck_pos = j; moved = true; break; }
+                if (moved) break;
+            }
+        }
         for (size_t i = reused; i < prompt.size();) {
             if (sv.stop) { cancelled = true; break; }
             size_t end = std::min(prompt.size(), i + (size_t) e.max_batch);
