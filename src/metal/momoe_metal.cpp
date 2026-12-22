@@ -5052,18 +5052,29 @@ static ggml_tensor * nemo_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * 
 // Mistral 5 NemoChonk: llama.cpp's nemochonk.cpp (graph::build_trunk, build_gdp, build_mqa, build_indexer_top_k), op for
 // op, for one sequence.  The residual is hc streams laid out [hc, n_embd * T] (the streams innermost, as llama.cpp's).
 
-// a sublayer's input: the streams summed with its read weights [hc], RMS-normed with w
+// a sublayer's input: the streams summed with its read weights [hc], RMS-normed with w.  The mixing is done with
+// elementwise F32 ops, not products: llama.cpp's matmuls with an inner dimension of 3 (or 1) run in its exact
+// mm-small-k CUDA kernel; ggml b12177 would send them through mmf's TF32 tensor cores (0.1% per block, measured: the
+// output's KL against llama.cpp 3x its own CPU-vs-GPU noise)
 static ggml_tensor * nc_read(const Model & m, ggml_context * c, ggml_tensor * streams, ggml_tensor * rd, ggml_tensor * w, int T) {
-    ggml_tensor * sum = ggml_mul_mat(c, rd, streams);                                     // [1, n_embd * T]
+    ggml_tensor * sum = ggml_sum_rows(c, ggml_mul(c, streams, ggml_reshape_2d(c, rd, m.hc, 1)));   // [1, n_embd * T]
     return norm(c, ggml_reshape_2d(c, sum, m.n_embd, T), w, m.rms_eps);
 }
 
-// the streams mixed [hc, hc], plus the sublayer's output [n_embd, T] times its write weights [hc]
+// the streams mixed by [hc, hc] (stream i <- sum over j of mix[j, i] * stream j), plus the sublayer's output
+// [n_embd, T] times its write weights [hc]
 static ggml_tensor * nc_write(const Model & m, ggml_context * c, ggml_tensor * streams, ggml_tensor * mix, ggml_tensor * wr,
                               ggml_tensor * upd, int T) {
-    ggml_tensor * w = ggml_reshape_2d(c, wr, 1, m.hc);
-    ggml_tensor * u = ggml_reshape_2d(c, ggml_is_contiguous(upd) ? upd : ggml_cont(c, upd), 1, (int64_t) m.n_embd * T);
-    return ggml_add(c, ggml_mul_mat(c, mix, streams), ggml_mul_mat(c, w, u));
+    const int64_t N = (int64_t) m.n_embd * T;
+    ggml_tensor * u = ggml_reshape_2d(c, ggml_is_contiguous(upd) ? upd : ggml_cont(c, upd), 1, N);
+    ggml_tensor * out = ggml_mul(c, ggml_repeat_4d(c, u, m.hc, N, 1, 1), ggml_reshape_2d(c, wr, m.hc, 1));   // [hc, N]
+    ggml_tensor * mixed = nullptr;
+    for (int i = 0; i < m.hc; ++i) {                         // row i: the streams weighted by mix's column i
+        ggml_tensor * col = ggml_view_2d(c, mix, m.hc, 1, mix->nb[1], (size_t) i * mix->nb[1]);
+        ggml_tensor * r = ggml_sum_rows(c, ggml_mul(c, streams, col));                    // [1, N]
+        mixed = mixed ? ggml_concat(c, mixed, r, 0) : r;
+    }
+    return ggml_add(c, mixed, out);
 }
 
 // the gated delta product (build_gdp): q | k | v (the r steps' keys and values) through the short convolution and silu;
