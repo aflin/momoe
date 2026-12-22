@@ -2345,8 +2345,7 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         for (int il = 0; il < m.n_layer; ++il) {
             Layer & L = m.layers[il];
             L.kind = kv[il] > 0 ? 'q' : 'g';
-            if (kv[il] > 1) die("nemochonk: block %s has %s KV heads (MQA: 1)", std::to_string(il).c_str(),
-                                std::to_string(kv[il]).c_str());
+            if (kv[il] > 1) die("nemochonk: block %s has more than one KV head (MQA: 1)", std::to_string(il).c_str());
             L.dense_ffn = ff[il] > 0;
             if (fe[il] > 0) {
                 if (m.n_ff_exp && m.n_ff_exp != (int) fe[il]) die("nemochonk: MoE blocks with different expert widths");
