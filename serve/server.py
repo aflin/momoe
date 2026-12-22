@@ -63,7 +63,7 @@ SHUTDOWN = threading.Event()                      # set by POST /shutdown (momoe
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT))   # run as a script (run-<model>.bat) as well as a module
 from serve.frontend import (THINK_END, THINK_START, ChatTemplate, Event, OutputParser, anthropic_to_messages,  # noqa: E402
-                            forced_call, glm_forced, lfm_forced, gemma_forced, minimax_forced, MM_NS, MM_THINK, images_of, literal_tags, UnaskedThought, mark_think_literals,
+                            forced_call, glm_forced, lfm_forced, gemma_forced, minimax_forced, mistral_forced, MISTRAL_CALL, MISTRAL_THINK, MM_NS, MM_THINK, images_of, literal_tags, UnaskedThought, mark_think_literals,
                             openai_to_messages, require_messages, tool_choice_of,
                             unmark_think_literals)
 from serve.mcp import McpCancelled, hub_from_config  # noqa: E402
@@ -3861,10 +3861,14 @@ class Service:
         # <mm:think> and </mm:think>, left to the model): rewritten too (MinimaxRewriter)
         self.minimax = not self.glm and not self.lfm and not self.gemma and MM_NS in src and MM_THINK in src   # (its template
         # builds its markers at run time: `ns_token ~ '<tool_call>'`)
+        # Mistral's v15 format (NemoChonk: [TOOL_CALLS]NAME[ARGS]{json}, its thinking between [THINK] and [/THINK], left to
+        # the model; efforts low, high, max): rewritten too (MistralRewriter)
+        self.mistral = (not self.glm and not self.lfm and not self.gemma and not self.minimax and MISTRAL_CALL in src
+                        and MISTRAL_THINK in src)
         # does the template's generation prompt open the thinking (Qwen, GLM-5, LFM2.5-24B: "<think>")?  One that does
         # not (LFM2.5-8B-A1B, Gemma 4) leaves it to the model, which may answer at once: the parser waits for the
         # reply's start
-        self.think_opened = template_opens_think(template) and not self.gemma and not self.minimax
+        self.think_opened = template_opens_think(template) and not self.gemma and not self.minimax and not self.mistral
         # #567: a prompt re-encodes only what follows the last special token it shares with a recent prompt (the
         # same ids as a full encode: tools/strata_tokenizer.py PromptEncoder).  Tokenizers without resume points
         # encode in full.
@@ -4766,7 +4770,16 @@ class Service:
                                                     "max": "xhigh"}[kwargs["reasoning_effort"]]}
         if self.gemma and kwargs.get("reasoning_effort") and "enable_thinking" not in kwargs:
             kwargs = {**kwargs, "enable_thinking": True}   # (Gemma 4 thinks only when asked: an effort asks)
-        if (self.gemma or self.minimax) and tools:     # (Gemma 4's and MiniMax's templates read tool['function']: OpenAI's form)
+        if self.mistral:                               # its template takes low, high (its default) and max, and refuses the
+            e = kwargs.get("reasoning_effort")         # others; no thinking-off: the least is low
+            if kwargs.get("enable_thinking") is False:
+                e = "low"
+            kwargs = {k: v for k, v in kwargs.items() if k not in ("reasoning_effort", "enable_thinking")}
+            if e:
+                kwargs["reasoning_effort"] = {"none": "low", "minimal": "low", "low": "low", "medium": "high", "high": "high",
+                                              "xhigh": "max", "max": "max"}.get(e, "high")
+        if (self.gemma or self.minimax or self.mistral) and tools:   # (Gemma 4's, MiniMax's and Mistral's templates read
+            # tool['function']: OpenAI's form)
             tools = [t if isinstance(t, dict) and "function" in t else {"type": "function", "function": t} for t in tools]
         effort = kwargs.get("reasoning_effort")
         off = kwargs.get("enable_thinking") is False
@@ -5292,10 +5305,11 @@ class Service:
                       f"the answer (budget {budget})", flush=True)
                 budget = max(1, max_new - reserve)
         # (Gemma 4 writes an empty thought block of its own after a tool result, thinking or not: the reply's start says)
-        parser = self.parser_cls(thinking=thinking or self.gemma or self.minimax, tools=with_history_tools(tools, sampling), stream_tools=True, recover=self.tool_call_recovery,
-                              glm=self.glm, lfm=self.lfm, gemma=self.gemma, minimax=self.minimax, opened=opened is not None,
-                              declared_only=declared_only)
-        if self.gemma and not thinking:
+        parser = self.parser_cls(thinking=thinking or self.gemma or self.minimax or self.mistral, tools=with_history_tools(tools, sampling), stream_tools=True, recover=self.tool_call_recovery,
+                              glm=self.glm, lfm=self.lfm, gemma=self.gemma, minimax=self.minimax, mistral=self.mistral,
+                              opened=opened is not None, declared_only=declared_only)
+        if (self.gemma or self.mistral) and not thinking:   # (NemoChonk always thinks: an answer that did not ask for it
+                                                             # gets its thought as reasoning, not as the answer)
             parser = UnaskedThought(parser)
         detok, n, finish = Detokenizer(self.tok), 0, "length"
         run_tok, run_len, repeated = None, 0, False     # #606: the current run of one repeated token
@@ -7276,6 +7290,8 @@ def make_handler(svc: Service):
                 force = gemma_forced(force)
             elif svc.minimax:
                 force = minimax_forced(force)
+            elif svc.mistral:
+                force = mistral_forced(force)
             messages, validator = prepare_format(req.get("response_format"), messages, with_tools=bool(tools))
             if validator is not None and req.get("strata_mcp"):
                 raise ValueError("structured response_format with MCP is not supported")
@@ -7576,6 +7592,8 @@ def make_handler(svc: Service):
                 force = gemma_forced(force)
             elif svc.minimax:
                 force = minimax_forced(force)
+            elif svc.mistral:
+                force = mistral_forced(force)
             max_new = int(req.get("max_tokens") or 0)                  # 0/-1: the rest of the context
             svc.reasoning_budget(req)                         # a bad value is a 400 before anything is sent
             stop_strings(req)                                 # ... and so is a bad stop / stop_sequences

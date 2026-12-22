@@ -87,6 +87,7 @@ HF_REVISIONS = {
     "AesSedai/MiMo-V2.6-Flash-MOPD-GGUF": "b6e95d58c343b59b48a1dcbe98815d19abcae001",                  # 2026-09-29
     "unsloth/MiniMax-M3.1-Flash-GGUF": "b17b7f5459c0b8f127ea12ee774409b282521d6a",                     # 2026-11-03
     "ai-sage/GigaChat4-37B-A4B-GGUF": "67a25353c47fd2900865916af388a0cc6ff94699",                      # 2026-11-20
+    "unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF": "230bd63684ec5070de38c6feecec8ce2767de429",
     "peasantsmith/Hy4-Flash-Maya-GGUF": "61b46da72d98a5227bfb5fd41505d4ca337af1d3",                    # Project Maya's
     "AngelSlim/Hy4-flash-GGUF": "c50d4dd30be42f2b91138e5731de0e2f32ad56b2",   # (its Q4_K_M_MTP_Q8_0: Hy4's MTP block)
     "bartowski/Qwen_Qwen3.6-35B-A3B-GGUF": "5c2410d71524f4f72b023ce8daf7a80528226d5f",   # its mmproj (images)
@@ -734,6 +735,23 @@ GIGACHAT4_FILES = {
     "Q8_0": [("GigaChat4-37B-A4B-Q8_0/GigaChat4-37B-A4B-Q8_0.gguf", 40737835200,
               "7ad7fcf484bc02059e553128a99a0233d3a2dd16c93046c7307dd267dc8a1eac")],
 }
+# Mistral 5 NemoChonk Nano (95.2B, 6.7B active; Unsloth's GGUFs, rev 230bd636): three residual streams around gated
+# delta-product and sparse MQA blocks, 512 latent experts (10 used) in MXFP4.  Momoe's ggml engine runs it as nemochonk
+# (src/metal: nc)
+NEMOCHONK_FILES = {
+    "UD-IQ2_XXS": [("NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf", 26760020512,
+                    "72a642e0b534291b6af359d08813d31d674d33cd0c5312ee035c0dc081b55839")],
+    "UD-Q2_K_XL": [("NemoChonk-Nano-95B-A7B-Preview-UD-Q2_K_XL.gguf", 38325811744,
+                    "fd09188dc98e3e33729367362be9d7287440c0c5a727de7b8f621d54efbad329")],
+    "UD-IQ3_XXS": [("NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf", 41400149536,
+                    "188ff74867fc4e4658269c961164232537bb8a7bc1666b6d91a780c1a5861e29")],
+    "UD-Q3_K_XL": [("NemoChonk-Nano-95B-A7B-Preview-UD-Q3_K_XL.gguf", 49906151968,
+                    "47fc2bff47fa9bfa7298aac15229bb436e843fd4d1340b29928a1d7f48687821")],
+    "UD-Q4_K_XL": [("UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf", 49524185280,
+                    "acaa1922b5c5ec587179a7781ae1d144a985b7929406e9a21c4d59dc0a594c8d"),
+                   ("UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf", 3858659584,
+                    "c874ab8b2eac25887ac94889ef1bf966f91945e35f107f020d1f1b84b94ff5c4")],
+}
 # Hy4-flash (Tencent, 220B: 155.5B of trunk with 512 experts a block, 16 used, + 63.5B of Engram tables; Project
 # Maya's GGUFs): iHC, gated MLA with sinks (sliding-window and sparse blocks, a pooled indexer), latent experts, the
 # Engram.  Each size is its model file and the same FP8 Engram table (the second file), read from the SSD as needed.
@@ -953,6 +971,22 @@ GGML_FAMILIES = {
                   "draft_args": ["--mtp", "1"], "draft_opt_in": True,
                   "license": "Noncommercial License for individuals 1.0 (no commercial use, and no use by any "
                              "organization): https://huggingface.co/ai-sage/GigaChat4-37B-A4B-GGUF/blob/main/LICENSE.txt"},
+    "nemochonk": {"title": "NemoChonk Nano 95B-A7B", "by": "Mistral AI; Unsloth's GGUFs",
+                  "about": "Mistral 5's preview: delta-product + sparse attention, 512 experts, 6.7B active; always "
+                           "thinks (low, high or max); 27-53 GB",
+                  "hf": hf("unsloth/NemoChonk-Nano-95B-A7B-Preview-GGUF"), "tag": "nemochonk-",
+                  "name": "nemochonk-nano-95b-a7b", "parts": NEMOCHONK_FILES,
+                  # ram_gb: the file and ~8 GB beside it (not measured but on the DGX Spark: UD-Q4_K_XL, every expert
+                  # in memory, 28 tok/s writing, its tokens and log-probabilities as llama.cpp's: KL 0.002-0.007)
+                  "models": {"UD-IQ2_XXS": {"about": "2-bit, the smallest (not measured)", "ram_gb": 35},
+                             "UD-Q2_K_XL": {"about": "2-bit, larger (not measured)", "ram_gb": 46},
+                             "UD-IQ3_XXS": {"about": "3-bit (not measured)", "ram_gb": 50},
+                             "UD-Q3_K_XL": {"about": "3-bit, larger (not measured)", "ram_gb": 58},
+                             "UD-Q4_K_XL": {"about": "4-bit, measured on the DGX Spark (the experts are Mistral's own "
+                                                     "4-bit MXFP4)", "ram_gb": 62}},
+                  "context": 65536, "min_vram_gb": 11,
+                  "license": "Mistral 5 Ecosystem Open-Weight License: "
+                             "https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview"},
     "hy4flash": {"title": "Hy4-flash 220B", "by": "Tencent; Project Maya's GGUFs", "arch": "hy_v4_flash",
                  "about": "sliding-window + sparse MLA, 512 experts (16 used), the Engram n-gram tables; thinks or "
                           "not per request; a 45-90 GB model file + a 63 GB table read from the SSD",
@@ -8037,7 +8071,7 @@ def momoe_title(family: str) -> str:
 # the families momoe_setup offers, in its menu's order (NVFP4's packs are Strata's own format: its engine only)
 MOMOE_MENU = ("ornith", "qwen36", "qwen36-bartowski", "kat-coder", "qwen", "swift", "coder", "unsloth", "bolt",
               "ornith122", "glm53", "ling32air", "ling3", "ling3sante", "minimax31", "mimo26", "mimo25", "flint", "lightning", "gemma4",
-              "qwen4", "gigachat4", "hy4flash", "lfm25", "lfm25-8b",
+              "qwen4", "gigachat4", "hy4flash", "nemochonk", "lfm25", "lfm25-8b",
               "deepseek41")
 
 

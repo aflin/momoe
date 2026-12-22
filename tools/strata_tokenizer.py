@@ -154,9 +154,14 @@ O200K_PATTERN = (
     r"|\s+(?!\S)"
     r"|\s+"
 )
+# `tekken-num3` (Mistral 5's: NemoChonk): tekken with numbers split into right-aligned groups of 3 digits
+# (llama-vocab.cpp's LLAMA_VOCAB_PRE_TYPE_TEKKEN_NUM3: \p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N})), then \p{N}{1,2})
+TEKKEN_NUM3_PATTERN = TEKKEN_PATTERN.replace(r"|\p{N}", r"|\p{N}{1,3}(?=(?:\p{N}{3})*(?!\p{N}))|\p{N}{1,2}", 1)
+
 PRE_PATTERNS = {"qwen35": QWEN35_PATTERN, "qwen2": QWEN2_PATTERN,
                 # `qwen4` (Qwen4-35B-A3B; llama.cpp #33626): qwen35's pattern, tiktoken-encoded - with ignore_merges
-                "qwen4": QWEN35_PATTERN, "minimax-m2": MINIMAX_M2_PATTERN, "tekken": TEKKEN_PATTERN, "glm4": CHATGLM4_PATTERN, "glm5": CHATGLM4_PATTERN,
+                "qwen4": QWEN35_PATTERN, "minimax-m2": MINIMAX_M2_PATTERN, "tekken": TEKKEN_PATTERN,
+                "tekken-num3": TEKKEN_NUM3_PATTERN, "glm4": CHATGLM4_PATTERN, "glm5": CHATGLM4_PATTERN,
                 "lfm2": CHATGLM4_PATTERN, "flint": FLINT_PATTERNS[-1],
                 "pixtral": CHATGLM4_PATTERN,   # (Nemotron 3.5 Lightning: llama-vocab.cpp's LLAMA3 group, as lfm2)
                 "gemma4": GEMMA4_PATTERN, "bailingmoe2": BAILINGMOE_PATTERN, "bailingmoe": BAILINGMOE_PATTERN,

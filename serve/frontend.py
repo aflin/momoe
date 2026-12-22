@@ -1825,6 +1825,96 @@ def minimax_forced(force: str | None) -> str | None:
 THINK_END_MM_PREFIX = MM_THINK_END                  # (a forced call does not think: the template's no-thinking prefix)
 
 
+MISTRAL_THINK, MISTRAL_THINK_END = "[THINK]", "[/THINK]"   # Mistral's (NemoChonk's, tokenizer v15) markers
+MISTRAL_CALL, MISTRAL_ARGS = "[TOOL_CALLS]", "[ARGS]"
+
+
+def mistral_call(body: str) -> tuple[str, int] | None:
+    """One of Mistral's calls after its `[TOOL_CALLS]`: `NAME[ARGS]{json}` - in this parser's form and the length of
+    `body` it took, or None while it is not complete (or not that form).  Each argument is written as a parameter: a
+    string as it came, any other value as JSON (parse_tool_call types it by the tool's schema)."""
+    i = body.find(MISTRAL_ARGS)
+    if i <= 0:
+        return None
+    name = body[:i].strip()
+    if not name or any(ch.isspace() for ch in name) or "[" in name:
+        return None
+    rest = body[i + len(MISTRAL_ARGS):]
+    lead = len(rest) - len(rest.lstrip())
+    try:
+        args, end = json.JSONDecoder().raw_decode(rest, lead)
+    except ValueError:
+        return None
+    if not isinstance(args, dict):
+        return None
+    params = "".join(PARAM_START + k + ">\n" + (v if isinstance(v, str) else json.dumps(v, ensure_ascii=False))
+                     + "\n</parameter>\n" for k, v in args.items())
+    return CALL_START + "\n<function=" + name + ">\n" + params + "</function>\n</tool_call>", i + len(MISTRAL_ARGS) + end
+
+
+class MistralRewriter:
+    """Mistral's markers (NemoChonk, its chat template's v15 format) rewritten into this parser's form as they arrive:
+    its thinking (`[THINK]` ... `[/THINK]`) as <think> ... </think>, each call (`[TOOL_CALLS]NAME[ARGS]{json}`, several
+    in a row) as a <tool_call> block once its JSON is complete.  One that never completes stays text, as written; a
+    marker split across deltas is held until whole."""
+
+    TAGS = (MISTRAL_THINK, MISTRAL_THINK_END, MISTRAL_CALL)
+
+    def __init__(self):
+        self.buf, self.inside = "", False
+
+    def feed(self, delta: str) -> str:
+        self.buf += delta
+        out = []
+        while True:
+            b = self.buf
+            if not self.inside:
+                hits = [(b.find(t), t) for t in self.TAGS if b.find(t) >= 0]
+                if not hits:
+                    keep = GlmCallRewriter._held(b, self.TAGS)
+                    out.append(b[:len(b) - keep])
+                    self.buf = b[len(b) - keep:]
+                    break
+                i, tag = min(hits, key=lambda h: (h[0], -len(h[1])))
+                out.append(b[:i])
+                self.buf = b[i + len(tag):]
+                if tag == MISTRAL_CALL:
+                    self.inside = True
+                else:
+                    out.append(THINK_START if tag == MISTRAL_THINK else THINK_END)
+            else:
+                got = mistral_call(b)
+                if got is None:
+                    if len(b) > RCALL_MAX:                   # far too long for a call: text
+                        out.append(MISTRAL_CALL + b)
+                        self.buf, self.inside = "", False
+                    break
+                out.append(got[0])
+                self.buf, self.inside = b[got[1]:], False
+        return "".join(out)
+
+    def flush(self) -> str:
+        """The end of the output: a call still open is text (its JSON never completed); anything else as it is."""
+        rest, self.buf = self.buf, ""
+        if self.inside:
+            self.inside = False
+            got = mistral_call(rest)
+            return got[0] + rest[got[1]:] if got else MISTRAL_CALL + rest
+        return rest
+
+
+def mistral_forced(force: str | None) -> str | None:
+    """forced_call's opening in Mistral's form (the model goes on from it)."""
+    if not force:
+        return force
+    head = CALL_START + "\n" + FUNC_START
+    if force == head:
+        return MISTRAL_CALL
+    if force.startswith(head) and force.endswith(">\n"):
+        return MISTRAL_CALL + force[len(head):-2] + MISTRAL_ARGS
+    return force
+
+
 class NameCaseRewriter:
     """A call's `<function=NAME>` for a tool the request did not declare under that spelling but did under one that
     differs only in case, written with the declared one (Flint called Claude Code's `Bash` as `bash`: the call came back
@@ -1881,11 +1971,11 @@ class OutputParser:
 
     def __init__(self, thinking: bool = True, tools: list[dict] | None = None, stream_tools: bool = False,
                  recover: bool = False, glm: bool = False, lfm: bool = False, opened: bool = True,
-                 declared_only: bool = False, gemma: bool = False, minimax: bool = False):
+                 declared_only: bool = False, gemma: bool = False, minimax: bool = False, mistral: bool = False):
         # GLM-5's, LFM2's, Gemma 4's or MiniMax M3's call format (Gemma 4's and MiniMax's thinking markers too),
         # rewritten into this one as it arrives
         self.glm = (GlmCallRewriter() if glm else LfmCallRewriter() if lfm else GemmaRewriter() if gemma
-                    else MinimaxRewriter() if minimax else None)
+                    else MinimaxRewriter() if minimax else MistralRewriter() if mistral else None)
         # opened: the prompt ends inside the thinking (its template wrote <think>); a template that leaves it to the
         # model (LFM2.5-8B-A1B) starts in "opening": the reply's own <think> opens the reasoning, anything else is the
         # answer
