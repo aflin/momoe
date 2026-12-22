@@ -7221,7 +7221,11 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
                 else {
                     ggml_tensor * up = ggml_mul_mat(c, L.ffn_up, f);
                     ggml_format_name(up, "ffn_up-%d", il);
-                    f = ggml_mul_mat(c, L.ffn_down, relu_sqr(m, c, up));
+                    ggml_tensor * rl = ggml_relu(c, ggml_scale(c, ggml_tanh(c, ggml_scale(c, up, 1.0f / m.nc_clamp)), m.nc_clamp));
+                    ggml_format_name(rl, "ffn_relu-%d", il);
+                    ggml_tensor * sq = ggml_sqr(c, rl);
+                    ggml_format_name(sq, "ffn_sqr-%d", il);
+                    f = ggml_mul_mat(c, L.ffn_down, sq);
                 }
                 ggml_format_name(f, "ffn_out-%d", il);
                 x = nc_write(m, c, x, L.hc_fm, L.hc_fw, f, T);
