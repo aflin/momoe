@@ -691,6 +691,7 @@ struct CpuExperts {
     ggml_type gate_type = GGML_TYPE_COUNT;
     bool oai = false;                                        // minimax-m3: swigluoai (ffn_glu)
     bool gelu = false;                                       // gemma4: h = gelu(gate . x) * (up . x), gate and up one
+    float relu_clamp = 0;                                    // nemochonk: ReLU^2 of relu_clamp tanh(x / relu_clamp)
     float limit = 0;                                         // ling: SwiGLU clamped (ggml_swiglu_clamp: the gate at most
                                                              // limit, up within +-limit) where the block's limit is set
     int up_row0 = 0;                                         // tensor: its up rows from up_row0 (n_ff), its gate rows first
@@ -848,6 +849,7 @@ struct CpuExperts {
                         } else
                         h[(size_t) (base + j) * n_ff + r] = gelu ? a2 * v : g / (1.0f + expf(-g)) * v;
                     } else {
+                        if (relu_clamp > 0) v = relu_clamp * tanhf(v / relu_clamp);   // (nemochonk: as relu_sqr)
                         v = v > 0 ? v : 0;
                         h[(size_t) (base + j) * n_ff + r] = v * v;
                     }
@@ -967,6 +969,7 @@ static void cpu_parts(const Model & m, const Layer & L, CpuExperts & C) {
     C.gate_row = C.gate ? ggml_row_size(C.gate_type, L.exp_ne[0][0]) : 0;
     C.gelu = m.gemma4;
     C.oai = m.mm3;
+    C.relu_clamp = m.nc ? m.nc_clamp : 0.0f;
     C.limit = m.ling || m.glm5 || m.giga || m.hy4 ? m.clamp_exp[&L - m.layers.data()] : 0.0f;   // (glm5-next: as glm_swiglu)
     C.up_row0 = 0;
     if (C.read_once) {
