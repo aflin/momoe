@@ -3840,7 +3840,8 @@ class Service:
                                             for s in (IM_END, "<|endoftext|>", "<|user|>", "<|observation|>")
                                             + (("<turn|>", "<eos>", "<|tool_response>") if "<|channel>" in source else ())
                                             + (("<|role_end|>",) if "<|role_end|>" in source else ())
-                                            + (("[e~[",) if MM_NS in source else ()))   # (MiniMax M3: its turn's end)
+                                            + (("[e~[",) if MM_NS in source else ())   # (MiniMax M3: its turn's end)
+                                            + (("</s>",) if MISTRAL_CALL in source and MISTRAL_THINK in source else ()))   # (Mistral)
                          if len(ids) == 1}
         if not self.stop_ids:   # #4576: a tokenizer with none of them as one token (DeepSeek-V4.1's) ends on its own eos
             eos = (getattr(tokenizer, "special_ids", None) or {}).get("eos")
