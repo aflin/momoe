@@ -5078,6 +5078,7 @@ static ggml_tensor * nc_gdp_layer(Engine & e, ggml_context * c, ggml_cgraph * gf
     qkv = ggml_concat(c, qkv, ggml_mul_mat(c, L.wv, x), 0);                               // [ch, T]
     ggml_tensor * cst = ggml_reshape_3d(c, L.conv_state, m.ssm_conv - 1, ch, 1);
     ggml_tensor * cin = ggml_concat(c, cst, ggml_transpose(c, ggml_reshape_3d(c, qkv, ch, T, 1)), 0);   // [conv-1+T, ch, 1]
+    ggml_format_name(cin, "conv_input-%d", e.cur_layer);
     ggml_tensor * last = ggml_view_3d(c, cin, m.ssm_conv - 1, ch, 1, cin->nb[1], cin->nb[2], ggml_row_size(cin->type, T));
     ggml_build_forward_expand(gf, ggml_cpy(c, last, cst));
     ggml_tensor * mixed = ggml_silu(c, ggml_ssm_conv(c, cin, L.conv1d));                  // [ch, T, 1]
@@ -5101,6 +5102,10 @@ static ggml_tensor * nc_gdp_layer(Engine & e, ggml_context * c, ggml_cgraph * gf
         ggml_reshape_4d(c, g, 1, h, T * r, 1), ggml_reshape_4d(c, beta, 1, h, T * r, 1), st, 1);
     const size_t rs = ggml_element_size(res);
     ggml_tensor * ns = ggml_view_1d(c, res, d * d * h, (size_t) (d * h * T * r) * rs);
+    ggml_format_name(ns, "new_state-%d", e.cur_layer);
+    ggml_tensor * ao = ggml_view_1d(c, res, d * h * T * r, 0);
+    ggml_format_name(ao, "attn_output-%d", e.cur_layer);
+    ggml_build_forward_expand(gf, ao);
     ggml_build_forward_expand(gf, ggml_cpy(c, ns, ggml_reshape_1d(c, L.ssm_state, d * d * h)));
     // the last step's output of each token, its first v of d
     ggml_tensor * o = ggml_view_3d(c, res, v, h, T, d * rs, d * h * r * rs, (size_t) (r - 1) * d * h * rs);
@@ -7212,8 +7217,12 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
             if (L.ffn_norm) {
                 ggml_tensor * f = nc_read(m, c, x, L.hc_fr, L.ffn_norm, T);
                 ggml_format_name(f, "ffn_norm-%d", il);
-                f = routed ? nemo_moe_layer(e, c, gf, il, f, T, nullptr, routed)
-                           : ggml_mul_mat(c, L.ffn_down, relu_sqr(m, c, ggml_mul_mat(c, L.ffn_up, f)));
+                if (routed) f = nemo_moe_layer(e, c, gf, il, f, T, nullptr, routed);
+                else {
+                    ggml_tensor * up = ggml_mul_mat(c, L.ffn_up, f);
+                    ggml_format_name(up, "ffn_up-%d", il);
+                    f = ggml_mul_mat(c, L.ffn_down, relu_sqr(m, c, up));
+                }
                 ggml_format_name(f, "ffn_out-%d", il);
                 x = nc_write(m, c, x, L.hc_fm, L.hc_fw, f, T);
             }
