@@ -4573,13 +4573,18 @@ static ggml_tensor * delta_net_layer(Engine & e, ggml_context * c, ggml_cgraph *
                                      ggml_row_size(r->type, (int64_t) hv * nv * T), 0);
     ggml_tensor * ns = ggml_view_4d(c, r, hv, hv, nv, 1, ggml_row_size(r->type, hv), ggml_row_size(r->type, (int64_t) hv * hv),
                                     ggml_row_size(r->type, (int64_t) hv * hv * nv), ggml_row_size(r->type, (int64_t) hv * nv * T));
-    // into the state as one row [hv*hv*nv]: the shape ggml-metal's GATED_DELTA_NET + CPY fusion takes (the kernel then
-    // writes the state in place, no copy after it)
-    ggml_build_forward_expand(gf, ggml_cpy(c, ns, ggml_reshape_4d(c, L.ssm_state, (int64_t) hv * hv * nv, 1, 1, 1)));
-    if (snap) {                                              // every token's state, most recent first
+    if (snap) {                                              // every token's state, most recent first, into the
+        // snapshot slots [D, 1, T] (the shape of ggml-cuda's and ggml-metal's GATED_DELTA_NET + CPY fusion: the kernel
+        // writes the slots itself, no copy), then the newest (slot 0) into the state
         const int64_t D = (int64_t) hv * hv * nv;
         ggml_tensor * all = ggml_view_2d(c, r, D, T, ggml_row_size(r->type, D), ggml_row_size(r->type, (int64_t) hv * nv * T));
-        ggml_build_forward_expand(gf, ggml_cpy(c, all, ggml_view_2d(c, L.ssm_snap, D, T, L.ssm_snap->nb[1], 0)));
+        ggml_tensor * slots = ggml_cpy(c, all, ggml_view_3d(c, L.ssm_snap, D, 1, T, L.ssm_snap->nb[1], L.ssm_snap->nb[1], 0));
+        ggml_build_forward_expand(gf, slots);
+        ggml_build_forward_expand(gf, ggml_cpy(c, ggml_view_1d(c, slots, D, 0), ggml_reshape_1d(c, L.ssm_state, D)));
+    } else {
+        // into the state as one row [hv*hv*nv]: the shape ggml-metal's GATED_DELTA_NET + CPY fusion takes (the kernel
+        // then writes the state in place, no copy after it)
+        ggml_build_forward_expand(gf, ggml_cpy(c, ns, ggml_reshape_4d(c, L.ssm_state, (int64_t) hv * hv * nv, 1, 1, 1)));
     }
     ggml_tensor * z4 = ggml_reshape_4d(c, z, hv, nv, T, 1);
     ggml_tensor * o = ggml_mul(c, norm(c, out, L.ssm_norm, m.rms_eps), m.qwen4 || m.giga ? ggml_sigmoid(c, z4) : ggml_silu(c, z4));
