@@ -8820,6 +8820,11 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         te = te_gpu = ggml_scale(c, te, 1.0f);               // ~10 ms on the Spark for Qwen3.6)
     }
     ggml_tensor * en = norm(c, te, L.enorm, m.rms_eps);
+    // the hidden rows moved to the GPU by a node of their own (pinned below: else the scheduler ran them, and what
+    // reads them, on the CPU - Qwen4-35B's fc_h, its weight copied to the host every read, 13 ms for 64 tokens on
+    // the Spark)
+    ggml_tensor * hx = hin, * hx_gpu = nullptr;
+    if (n_cards(e) == 1 && !getenv("MOMOE_MTP_HIN_CPU")) hx = hx_gpu = ggml_scale(c, hin, 1.0f);
                                                              // hl: the next draft's input; head_in: the head's
     if (m.glm5) kpool_new(e, c, in, p0, T);                  // (its MLA block's own k-pool selection)
     if (m.glm5 || m.ling) {
@@ -8827,7 +8832,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         // own) and the MoE (the sigmoid router; its experts whole) with the shared expert; the shared head norm
         // (bailingmoe3's graph_mtp: the same with its own MLA block and the group selection)
         const int il = m.n_layer;
-        ggml_tensor * hn = norm(c, hin, L.hnorm, m.rms_eps);
+        ggml_tensor * hn = norm(c, hx, L.hnorm, m.rms_eps);
         ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, en, hn, 0));   // [n_embd, T]
         e.cur_layer = il;
         ggml_tensor * xa = norm(c, x, L.attn_norm, m.rms_eps);
@@ -8862,7 +8867,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         // post-normed; shared_head_norm: the next draft's input and the trunk's head's
         const int il = m.n_layer;
         hy4_new(e, c, in, p0, T, false);
-        ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, en, norm(c, hin, L.hnorm, m.rms_eps), 0));
+        ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, en, norm(c, hx, L.hnorm, m.rms_eps), 0));
         e.cur_layer = il;
         x = ggml_add(c, x, hy4_attn_layer(e, c, gf, L, norm(c, x, L.attn_norm, m.rms_eps), in, p0, T, n_kv));
         ggml_tensor * f = norm(c, x, L.ffn_norm, m.rms_eps);
@@ -8897,7 +8902,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         const int il = m.n_layer;
         auto gn = [&](ggml_tensor * t, ggml_tensor * w, int j) { return gated_norm(m, c, t, w, L.gn_up[j], L.gn_down[j]); };
         ggml_tensor * tx = L.nx_embd ? ggml_get_rows(c, L.nx_embd, in.tokens) : te;
-        ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, gn(tx, L.enorm, GN_E), gn(hin, L.hnorm, GN_H), 0));
+        ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, gn(tx, L.enorm, GN_E), gn(hx, L.hnorm, GN_H), 0));
         e.cur_layer = il;
         ggml_tensor * a = giga_mla_layer(e, c, gf, L, gn(x, L.attn_norm, GN_ATTN), in, p0, T, n_kv);
         x = ggml_add(c, x, gn(a, L.post_norm, GN_POST_ATTN));
@@ -8912,7 +8917,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         // (as fc_embedding(e) + fc_hidden(h_s)), then one layer with hyper-connections and dense attention; the next
         // draft reads the streams, the head their mix (the layer's own final mixer)
         const int64_t N = m.n_embd, H = m.hc;
-        ggml_tensor * hn = ggml_mul(c, ggml_rms_norm(c, ggml_reshape_3d(c, hin, N, H, T), m.rms_eps),
+        ggml_tensor * hn = ggml_mul(c, ggml_rms_norm(c, ggml_reshape_3d(c, hx, N, H, T), m.rms_eps),
                                     ggml_reshape_2d(c, L.hnorm, N, H));
         ggml_tensor * res = ggml_add(c, ggml_mul_mat(c, L.fc_h, hn), ggml_reshape_3d(c, ggml_mul_mat(c, L.fc_e, en), N, 1, T));
         ggml_tensor * inject = nullptr;
@@ -8926,7 +8931,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         head_in = hc_mix(e, c, hl, m.mtp_head_norm, m.mtp_head_down, m.mtp_head_up, nullptr, nullptr);
         hl = ggml_reshape_2d(c, hl, N * H, 1);
     } else {
-        ggml_tensor * hn = norm(c, hin, L.hnorm, m.rms_eps);
+        ggml_tensor * hn = norm(c, hx, L.hnorm, m.rms_eps);
         ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, en, hn, 0));   // [n_embd, T]
         ggml_tensor * a = attn_layer(e, c, gf, L, norm(c, x, L.attn_norm, m.rms_eps), in, p0, T, n_kv);
         x = ggml_add(c, a, x);
@@ -8954,9 +8959,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         ggml_backend_sched_set_tensor_backend(sc, te_cpu, e.cpu);
         ggml_backend_sched_set_tensor_backend(sc, te_gpu, e.metal);
     }
-    // the hidden rows on the GPU (else the scheduler put the input, and what reads it, on the CPU: Qwen4-35B's fc_h,
-    // its weight copied to the host every read, 13 ms for a 64-token read on the Spark)
-    if (n_cards(e) == 1 && !getenv("MOMOE_MTP_HIN_CPU")) ggml_backend_sched_set_tensor_backend(sc, hin, e.metal);
+    if (hx_gpu) ggml_backend_sched_set_tensor_backend(sc, hx_gpu, e.metal);
     if (!ggml_backend_sched_alloc_graph(sc, gf)) die("cannot allocate the MTP graph");
     if (G) {
         G->c = c;
