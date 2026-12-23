@@ -9107,6 +9107,29 @@ struct MtpGraph {
     uint64_t used = 0;
 };
 static MtpGraph g_mtpg[16];                            // (copy windows: many lengths)
+
+// momoe-metal, before a prompt of more than one chunk: the kept graphs and their schedulers freed (rebuilt as they are
+// needed).  Kept, the window graphs of a long context (each scheduler's own buffers) left the next prompt's chunks
+// 30-55% slower on the M1 Ultra: Qwen4-35B with --mtp 1 read 16K prompts at 724-768 tok/s after the first, 1,046-1,065
+// with graph reuse off.  MOMOE_KEEP_GRAPHS=1: kept, as before
+static void drop_kept_graphs() {
+    static const bool keep = getenv("MOMOE_KEEP_GRAPHS") != nullptr;
+    if (keep) return;
+    for (GraphCache & g : g_gc) {
+        if (g.b.c) ggml_free(g.b.c);
+        g.b = Built();
+        g.ready = false;
+        g.used = 0;
+        g.key = {};
+        if (g.sched) { ggml_backend_sched_free(g.sched); g.sched = nullptr; }
+    }
+    for (MtpGraph & g : g_mtpg) {
+        if (g.c) ggml_free(g.c);
+        ggml_backend_sched_t sc = g.sched;
+        g = MtpGraph();
+        if (sc) ggml_backend_sched_free(sc);
+    }
+}
 // the MTP reads no kept graph takes (the prompt's): a scheduler of their own (on the engine's they reset it, and the next
 // prompt chunk's graph was set up again: the M1 Ultra read a 16K prompt at 660 tok/s with --mtp 1, 1,075 without)
 static ggml_backend_sched_t mtp_sched(Engine & e) {
@@ -9828,6 +9851,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                 if (moved) break;
             }
         }
+        if (kHostMem && prompt.size() - reused > (size_t) e.max_batch) drop_kept_graphs();   // (momoe-metal: see there)
         for (size_t i = reused; i < prompt.size();) {
             if (sv.stop) { cancelled = true; break; }
             size_t end = std::min(prompt.size(), i + (size_t) e.max_batch);
