@@ -10369,6 +10369,15 @@ int main(int argc, char ** argv) {
     }
     const double t_prompt = now_s() - t0;
     if (bench_window) {                                       // the cost of a window of T tokens (verify windows)
+        if (getenv("MOMOE_BENCH_DFLASH")) {                  // the DFlash drafter's drafts (a test)
+            if (!e.df.on) die("MOMOE_BENCH_DFLASH: no drafter (--dflash)");
+            for (int r = 0; r < 3; ++r) df_draft(e, prompt.back(), p);
+            std::vector<double> ts;
+            for (int r = 0; r < 15; ++r) { const double a = now_s(); df_draft(e, prompt.back(), p); ts.push_back(now_s() - a); }
+            std::sort(ts.begin(), ts.end());
+            fprintf(stderr, "momoe-metal: DFlash draft of %d: %.2f ms\n", e.df.n_draft, 1000 * ts[7]);
+            quit(0);
+        }
         if (getenv("MOMOE_BENCH_MTP")) {                     // the MTP layer's reads of T positions (a test)
             if (!e.m.has_mtp) die("MOMOE_BENCH_MTP: no MTP layer (--mtp 1)");
             const int only = atoi(getenv("MOMOE_BENCH_MTP"));
