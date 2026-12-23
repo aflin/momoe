@@ -8686,7 +8686,7 @@ struct MtpGraph {
     ggml_backend_sched_t sched = nullptr;
     uint64_t used = 0;
 };
-static MtpGraph g_mtpg[4];
+static MtpGraph g_mtpg[16];                            // (copy windows: many lengths)
 static MtpGraph * mtp_graph(Engine & e, int T, int n_kv) {
     static const bool off = getenv("MOMOE_NO_GRAPH_REUSE") || getenv("MOMOE_FORCE_CB");
     if (off || e.m.glm5 || !e.preloaded || e.pause || e.nostall || debug_on() || T > e.max_window + 1 ||
