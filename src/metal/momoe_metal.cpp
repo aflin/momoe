@@ -4832,7 +4832,11 @@ static ggml_tensor * moe_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, i
     }
     ggml_tensor * x3 = ggml_reshape_3d(c, x, m.n_embd, 1, T);
     Group & G = e.pool.g[L.grp];
-    const bool big = staged(m.n_used, G.n_slots, T) || direct;   // the staging copy, by expert number (see
+    // (preloaded, windows of 2-31 tokens too: the layer's own experts, not the pool's slots - over the whole pool the
+    // grouped kernel (9 tokens on) laid out tiles for every slot, ~1 ms a product: a 16-token window 81 ms on the Spark,
+    // a 32-token one 37 ms.  MOMOE_POOL_WINDOWS: the slots, as before)
+    static const bool pool_windows = getenv("MOMOE_POOL_WINDOWS") != nullptr;
+    const bool big = staged(m.n_used, G.n_slots, T) || direct || (e.preloaded && T > 1 && !pool_windows);
     ggml_tensor * slots = nullptr;                           // STAGE_MIN_TOKENS), or the layer's experts in a row
     if (!big) {
         slots = ggml_get_rows(c, L.slot_map, ggml_reshape_1d(c, ids, (int64_t) m.n_used * T));
