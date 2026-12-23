@@ -675,6 +675,11 @@ struct Readers {
 // experts could crowd a small pool (a group keeps at least 16 tokens' worth of slots)
 static const int STAGE_MIN_TOKENS = 32;
 static bool staged(int n_used, int n_slots, int T) { return T >= STAGE_MIN_TOKENS || 3 * n_used * T > n_slots; }
+// preloaded on one card, batches of 2-31 tokens too read the layer's own experts (a view of the pool), not the pool's
+// slots: over the whole pool the grouped kernel (9 tokens on) laid out tiles for every slot, ~1 ms a product (a
+// 16-token window 81 ms on the Spark with Qwen4-35B, against 30).  MOMOE_POOL_WINDOWS: the slots, as before
+struct Engine;
+static bool layer_view(const Engine & e, int T);
 static const int STAGE_AHEAD_MIN = 1024;                     // stage-ahead from this many tokens a batch (every expert)
 static ggml_tensor ** stage_of(Group & G, const Layer & L) { return L.sbuf && G.stage2[2] ? G.stage2 : G.stage; }
 
@@ -4988,11 +4993,7 @@ static ggml_tensor * moe_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, i
     }
     ggml_tensor * x3 = ggml_reshape_3d(c, x, m.n_embd, 1, T);
     Group & G = e.pool.g[L.grp];
-    // (preloaded, windows of 2-31 tokens too: the layer's own experts, not the pool's slots - over the whole pool the
-    // grouped kernel (9 tokens on) laid out tiles for every slot, ~1 ms a product: a 16-token window 81 ms on the Spark,
-    // a 32-token one 37 ms.  MOMOE_POOL_WINDOWS: the slots, as before)
-    static const bool pool_windows = getenv("MOMOE_POOL_WINDOWS") != nullptr;
-    const bool big = staged(m.n_used, G.n_slots, T) || direct || (e.preloaded && T > 1 && !pool_windows);
+    const bool big = staged(m.n_used, G.n_slots, T) || direct || layer_view(e, T);
     ggml_tensor * slots = nullptr;                           // STAGE_MIN_TOKENS), or the layer's experts in a row
     if (!big) {
         slots = ggml_get_rows(c, L.slot_map, ggml_reshape_1d(c, ids, (int64_t) m.n_used * T));
@@ -5206,7 +5207,7 @@ static ggml_tensor * nemo_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * 
 #endif
     ggml_tensor * slots = ggml_reshape_2d(c, ggml_get_rows(c, L.slot_map, ggml_reshape_1d(c, top, (int64_t) k * T)), k, T);
     Group & G = e.pool.g[L.grp];
-    const bool big = staged(k, G.n_slots, T);
+    const bool big = staged(k, G.n_slots, T) || layer_view(e, T);
     ggml_tensor * as[3] = {nullptr, big ? stage_of(G, L)[1] : G.t[1], big ? stage_of(G, L)[2] : G.t[2]};
     if (big && e.preloaded) {                                // the layer's experts in a row in the pool: a view
         const int64_t s0 = L.slots_host()[0];
@@ -5606,7 +5607,7 @@ static ggml_tensor * lfm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
         top = ggml_concat(c, top, ggml_cont(c, ggml_argsort_top_k(c, pl, k)), 1);
     }
     Group & G = e.pool.g[L.grp];
-    const bool big = staged(k, G.n_slots, T) || direct;      // the staging copy, by expert number (direct: the pool)
+    const bool big = staged(k, G.n_slots, T) || direct || layer_view(e, T);   // the staging copy, by expert number (direct: the pool)
 #if defined(MOMOE_CUDA)
     const bool rmb = e.rmb && !big && T <= HYB_MAX_T && !mbx;   // the resident mailbox (rmb_layer): no stop here
 #else
@@ -5804,7 +5805,7 @@ static ggml_tensor * gemma_moe_layer(Engine & e, ggml_context * c, ggml_cgraph *
         top = ggml_concat(c, top, ggml_cont(c, ggml_argsort_top_k(c, ggml_soft_max(c, ggml_mul_mat(c, N.gate_inp, pred_in)), k)), 1);
     }
     Group & G = e.pool.g[L.grp];
-    const bool big = staged(k, G.n_slots, T) || direct;
+    const bool big = staged(k, G.n_slots, T) || direct || layer_view(e, T);
     if (!direct) {
         ggml_format_name(top, mbx ? "mbtopk-%d" : "topk-%d", il);
         e.topk[il] = top;
@@ -6250,7 +6251,7 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
         both = ggml_concat(c, both, ggml_cont(c, ggml_argsort_top_k(c, pl, k)), 1);
     }
     Group & G = e.pool.g[L.grp];
-    const bool big = staged(k, G.n_slots, T);
+    const bool big = staged(k, G.n_slots, T) || layer_view(e, T);
 #if defined(MOMOE_CUDA)
     const bool rmb = e.rmb && !big && T <= HYB_MAX_T && !mbx;   // the resident mailbox (rmb_layer): no stop here
 #else
@@ -9018,6 +9019,11 @@ static void tcopy2d(ggml_tensor * dst, const ggml_tensor * src, size_t src_off, 
     for (size_t r = 0; r < rows; ++r) memcpy(&o[r * width], &b[r * spitch], width);
     tset(dst, o.data(), 0, o.size());
 #endif
+}
+
+static bool layer_view(const Engine & e, int T) {
+    static const bool pool_windows = getenv("MOMOE_POOL_WINDOWS") != nullptr;
+    return e.preloaded && T > 1 && !pool_windows && !e.helper && e.split.empty();
 }
 
 // the families whose recurrent layers are delta nets (their states: ssm_state, conv_state, qwen4exp's ple_state)
