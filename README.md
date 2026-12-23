@@ -5,8 +5,16 @@ built on <a href="https://github.com/Niko1221/Strata">Strata</a> · tested on Li
 
 ## Quick start
 
-You need Linux with an NVIDIA card (RTX 20 series or newer) or an Apple Silicon Mac, Python 3, and enough RAM for
-the model. Setup checks the rest and says what is missing.
+You need Linux with an NVIDIA card (RTX 20 series or newer) or an Apple Silicon Mac, and enough RAM for the model.
+One line installs a ready-made MoMoE into `momoe` in your home folder, with nothing to compile, and starts setup:
+
+```sh
+curl -fsSL https://rampart.dev/install-momoe.sh | sh
+```
+
+(Windows with an NVIDIA card, in PowerShell: `irm https://rampart.dev/install-momoe.ps1 | iex`.)
+
+Or from source, which also needs Python 3 and a compiler (setup checks the rest and says what is missing):
 
 ```sh
 git clone https://github.com/aflin/momoe.git
@@ -15,7 +23,7 @@ cd momoe
 ```
 
 Setup picks the model's size for your machine and writes a config for it (for example `flint-ud-iq3_xxs`); to skip
-the menu, name the family: `./momoe setup --family flint`. Then:
+the menu, name the family: `./momoe setup --family flint`. Then, in the `momoe` folder:
 
 ```sh
 ./momoe run claude             # Claude Code connected to the model (also: codex, opencode, unsloth, lmstudio)
