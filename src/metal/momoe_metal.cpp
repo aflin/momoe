@@ -10397,6 +10397,8 @@ int main(int argc, char ** argv) {
         const int t_only = getenv("MOMOE_BENCH_T") ? atoi(getenv("MOMOE_BENCH_T")) : 0;   // (one window size: profiling)
         const int t_max = std::max(8, t_only);
         std::vector<int32_t> w(t_max, prompt.back());
+        if (getenv("MOMOE_BENCH_REAL"))                      // (distinct tokens: the prompt's last ones, their own experts)
+            for (int i = 0; i < t_max && i < (int) prompt.size(); ++i) w[i] = prompt[prompt.size() - t_max + i];
         for (int T = t_only ? t_only : 1; T <= (t_only ? t_only : 8); ++T) {
             Out o;                                            // MOMOE_BENCH_ALL / _SNAP: as a verify window
             o.all = getenv("MOMOE_BENCH_ALL") != nullptr;
