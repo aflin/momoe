@@ -47,8 +47,10 @@ bool ggml_metal_op_mul_mat_id_use_mm(const struct ggml_tensor * op, bool has_sim
     const int64_t ne02 = op->src[0]->ne[2];
     const int64_t ne21 = op->src[2]->ne[1];
 
-    // Momoe: MOMOE_METAL_MMID_MIN=N (a test): the grouped kernel from N tokens (ggml: 32)
-    static const int64_t ne21_min = getenv("MOMOE_METAL_MMID_MIN") ? atoll(getenv("MOMOE_METAL_MMID_MIN")) : 32;
+    // Momoe: the grouped kernel from 12 tokens (ggml: 32; MOMOE_METAL_MMID_MIN=N, a test).  Measured on the M1 Ultra,
+    // Qwen4-35B UD-Q4_K_XL, verify windows: 12 tokens 43.0 -> 40.5 ms, 16: 51.8 -> 45.2, 24: 102.6 -> 88.0; at 8 and
+    // under the per-pair kernel stays faster (8: 30.4 against 36.0)
+    static const int64_t ne21_min = getenv("MOMOE_METAL_MMID_MIN") ? atoll(getenv("MOMOE_METAL_MMID_MIN")) : 12;
     return has_simdgroup_mm && ne00 >= 64 && ne02 <= 1024 && ne21 >= ne21_min;
 }
 
