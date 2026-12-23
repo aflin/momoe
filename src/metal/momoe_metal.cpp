@@ -1140,7 +1140,8 @@ struct Engine {
         };
         std::string path;
         bool on = false, mixed = false;                      // mixed: the attention mixes (hc_mixed), not the stream mean
-        int block = 0, n_head = 0, n_kv = 0, hd = 0, top_k = 0, kern = 0, group = 0, swa = 0, R = 0;
+        int block = 0, n_draft = 0, n_head = 0, n_kv = 0, hd = 0, top_k = 0, kern = 0, group = 0, swa = 0, R = 0;
+        // (block: the file's; n_draft: the drafts a block gives, --dflash-draft, its positions n_draft + 1)
         int32_t mask_tok = 0;
         float eps = 1e-6f, rope_base = 1e7f, p_min = 0.0f;
         std::vector<int> targets;
@@ -1782,8 +1783,8 @@ static void load_dflash2(Engine & e) {
     gguf_free(g);
     ggml_free(meta);
     D.on = true;
-    fprintf(stderr, "momoe-metal: DFlash 2 drafter from %s: %.2f GiB, %d blocks, drafts of %d tokens (selector top %d), "
-            "its input from layers", path, bytes / 1073741824.0, n_layer, D.block - 1, D.top_k);
+    fprintf(stderr, "momoe-metal: DFlash 2 drafter from %s: %.2f GiB, %d blocks, drafts of %d tokens (its block %d, selector "
+            "top %d), its input from layers", path, bytes / 1073741824.0, n_layer, D.n_draft, D.block, D.top_k);
     for (int t : D.targets) fprintf(stderr, " %d", t);
     fprintf(stderr, " (%s), a ring of %d positions\n", D.mixed ? "attention mixes" : "stream means", D.R);
 }
@@ -7357,7 +7358,7 @@ static ggml_tensor * df_conv(Engine & e, ggml_context * c, ggml_tensor * h, ggml
 static void df_build(Engine & e) {
     Model & m = e.m;
     auto & D = e.df;
-    const int B = D.block, R = D.R, K = D.top_k;
+    const int B = D.n_draft + 1, R = D.R, K = D.top_k;
     ggml_init_params ip = {ggml_tensor_overhead() * 8192 + ggml_graph_overhead_custom(8192, false), nullptr, true};
     ggml_context * c = ggml_init(ip);
     ggml_cgraph * gf = ggml_new_graph_custom(c, 8192, false);
@@ -7443,7 +7444,7 @@ static std::vector<int32_t> df_draft(Engine & e, int32_t tok, int p0) {
     auto & D = e.df;
     const double t0 = now_s();
     if (!D.gf) df_build(e);
-    const int B = D.block, R = D.R, K = D.top_k, last = p0 + B - 1;
+    const int B = D.n_draft + 1, R = D.R, K = D.top_k, last = p0 + B - 1;
     std::vector<int32_t> toks(B, D.mask_tok), pos(B);
     std::vector<int64_t> idx(B);
     toks[0] = tok;
@@ -10131,6 +10132,7 @@ int main(int argc, char ** argv) {
         else if (a == "--engram") e.engram = next();
         else if (a == "--dspark") e.ds.path = next();        // (deepseek41: its DSpark drafter's GGUF)
         else if (a == "--dflash") e.df.path = next();        // (qwen4exp: a DFlash 2 drafter's GGUF)
+        else if (a == "--dflash-draft") e.df.n_draft = atoi(next());   // (its drafts a block: 3, llama.cpp's n_max)
         else if (a == "--dspark-conf") e.ds.conf_min = (float) atof(next());
         else if (a == "--nostall") nostall_arg = next();
         else if (a == "--nostall-every") nostall_every = std::max(0, atoi(next()));
@@ -10168,7 +10170,8 @@ int main(int argc, char ** argv) {
     }
     if (!e.df.path.empty()) {                                // DFlash 2: windows of the last token and its block's drafts
         if (mtp_k > 0 || !e.ds.path.empty()) die("--dflash: one drafter at a time");
-        mtp_k = 7;                                           // (until the file's block size is read: 8 at most)
+        if (e.df.n_draft <= 0) e.df.n_draft = 3;
+        mtp_k = std::min(e.df.n_draft, 15);                  // (the windows' room: checked against the file's block)
     }
     e.load_mtp = mtp_k > 0 && e.ds.path.empty() && e.df.path.empty();
     e.max_window = std::max({2, mtp_k + 1, e.lookup_max + 1});
@@ -10218,8 +10221,8 @@ int main(int argc, char ** argv) {
     }
     if (!e.df.path.empty()) {
         load_dflash2(e);
-        if (e.df.block - 1 > mtp_k) die("--dflash: a drafter block longer than 8 (not done)");
-        mtp_k = e.df.block - 1;
+        if (e.df.n_draft > e.df.block - 1) die("--dflash-draft: more drafts than the drafter's block has");
+        mtp_k = e.df.n_draft;
     }
     if ((e.helper || !e.split.empty()) && e.m.nemo) e.hybrid = false;   // (Nemotron beside a layer split: not measured)
     if (e.uma && e.m.glm5) e.hybrid = false;                 // (glm5-next on the DGX Spark: its pool, as measured there)
