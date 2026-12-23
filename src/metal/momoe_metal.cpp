@@ -46,6 +46,7 @@
 #include <cstring>
 #include <map>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <array>
 
@@ -1126,6 +1127,10 @@ struct Engine {
     std::vector<std::vector<float>> cst_saved;               // every source's cst_kv, cst_sc (in the layers' order)
     double t_mtp = 0;                                        // time in the MTP layer
     int max_window = 8;                                      // verify windows up to this many tokens
+    // --lookup N: copy drafting (prompt lookup) - the tokens that followed the last place the conversation held its
+    // last lookup_min tokens, up to N a window (lookup_cur, adapted: doubled after a window kept whole, halved after a
+    // miss); the model's draft layer (--mtp) drafts where nothing matches
+    int lookup_max = 0, lookup_min = 3, lookup_cur = 8;
     ggml_backend_t metal = nullptr, cpu = nullptr;
     // momoe-cuda --layer-split auto|K[,K2..] (the PC engine's flag, the server adds it for a config's "gpu": [a, b]): the
     // layers in contiguous ranges, one per visible card (CUDA's numbering, the config's order), each range's weights,
@@ -9313,7 +9318,8 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
         e.tok_at.assign(ptoks.begin(), ptoks.begin() + reused);
         // the prompt
         const bool greedy = sp.temp <= 0;
-        const bool draft = mtp_k > 0;                       // sampled: a draft is kept when it is the token sampled
+        const bool draft = mtp_k > 0 || e.lookup_max > 0;   // sampled: a draft is kept when it is the token sampled
+        const bool use_mtp = mtp_k > 0 && !e.ds.on;         // (the MTP layer: kept in step with every kept position)
         const double t0 = now_s();
         int p = reused, next = 0;
         std::vector<float> H;                                // the new positions' hidden states (the MTP layer)
@@ -9390,24 +9396,53 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                 std::vector<int32_t> tt;
                 const size_t n_new = prompt.size() - reused;
                 int q0 = reused + 1;                         // the MTP position of a pair: its token's
-                if (reused > 0 && (int) h_before.size() == ne && !e.ds.on) {
+                if (reused > 0 && (int) h_before.size() == ne && use_mtp) {
                     hh = h_before;                           // (state before the new tokens, the first new token)
                     tt.push_back(ptoks[reused]);
                     q0 = reused;
                 }
-                for (size_t i = 0; i < n_new && !e.ds.on; ++i) {   // (DSpark: no MTP layer, no hidden states)
+                for (size_t i = 0; i < n_new && use_mtp; ++i) {   // (DSpark, lookup alone: no MTP layer)
                     hh.insert(hh.end(), H.begin() + i * ne, H.begin() + (i + 1) * ne);
                     tt.push_back(i + 1 < n_new ? ptoks[reused + i + 1] : next);
                 }
                 float pb = 0;
                 int d = 0;
-                for (size_t i = 0; i < tt.size() && !e.ds.on; i += e.max_batch) {   // (DSpark: no MTP layer to run)
+                for (size_t i = 0; i < tt.size() && use_mtp; i += e.max_batch) {   // (DSpark: no MTP layer to run)
                     const int T = (int) std::min(tt.size() - i, (size_t) e.max_batch);
                     d = mtp_forward(e, hh.data() + i * ne, tt.data() + i, T, q0 + (int) i, hc, &pb);
                 }
+                // copy drafting: an index of every lookup_min-token run of `live` (its start), filled up to the run
+                // that ends one before the last token; the window's first token t is looked up after `live`
+                std::unordered_map<uint64_t, int> lk_idx;
+                size_t lk_done = 0;                          // runs starting before this are in the index
+                const int LM = e.lookup_min;
+                auto lk_hash = [&](const int32_t * x) {
+                    uint64_t h = 1469598103934665603ull;
+                    for (int j = 0; j < LM; ++j) { h ^= (uint32_t) x[j]; h *= 1099511628211ull; }
+                    return h;
+                };
+                auto lookup = [&](int32_t t, int L) {        // up to L tokens that followed the last copy of live + t
+                    std::vector<int32_t> dr;
+                    if (e.lookup_max <= 0 || L <= 0) return dr;
+                    live.push_back(t);
+                    const size_t n = live.size();
+                    if (n > (size_t) LM) {
+                        for (; lk_done + LM < n; ++lk_done) lk_idx[lk_hash(live.data() + lk_done)] = (int) lk_done;
+                        // (the run ending at the last token is not indexed yet: its own match is the one before it)
+                        auto it = lk_idx.find(lk_hash(live.data() + n - LM));
+                        if (it != lk_idx.end() && std::equal(live.begin() + it->second, live.begin() + it->second + LM,
+                                                             live.end() - LM)) {
+                            const size_t from = (size_t) it->second + LM;
+                            for (size_t j = from; j < n - 1 && (int) dr.size() < L; ++j) dr.push_back(live[j]);
+                        }
+                    }
+                    live.pop_back();
+                    return dr;
+                };
+                int lk_off = 0, lk_acc = 0;
                 auto chain = [&](int dd, int q) {
                     std::vector<int32_t> dr;
-                    if (pb < spec_min_p) return dr;
+                    if (!use_mtp || pb < spec_min_p) return dr;
                     dr.push_back(dd);
                     for (int j = 1; j < mtp_k; ++j) {
                         const int32_t tok = dr.back();
@@ -9418,7 +9453,9 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                     }
                     return dr;
                 };
-                std::vector<int32_t> drafts = e.ds.on ? ds_draft(e, next, p) : chain(d, p);
+                std::vector<int32_t> drafts = lookup(next, e.lookup_cur);
+                bool copied = !drafts.empty();
+                if (!copied) drafts = e.ds.on ? ds_draft(e, next, p) : chain(d, p);
                 int t = next;
                 bool go = emit(t);
                 while (go) {
@@ -9445,6 +9482,11 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                         ++n;
                     }
                     accepted += n;
+                    if (copied) {                            // the copy's length: longer after a copy kept whole
+                        lk_off += T - 1;
+                        lk_acc += n;
+                        e.lookup_cur = n == T - 1 ? std::min(e.lookup_max, 2 * e.lookup_cur) : std::max(4, e.lookup_cur / 2);
+                    }
                     // A window that finished after the server's STOP is dropped whole: the server throws away every token
                     // after its STOP, so committing the window would leave the state past what the client was sent, and
                     // the next turn of the conversation (whose prompt ends where the client's reply did) could not
@@ -9496,14 +9538,16 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                         }
                         break;
                     }
-                    if (e.ds.on) drafts = ds_draft(e, nx[n], p + n + 1);
-                    else {
-                    const int dn = mtp_forward(e, ov.hidden.data(), nx.data(), n + 1, p + 1, hc, &pb);
-                    drafts = chain(dn, p + n + 1);
-                    }
+                    // (the MTP layer reads every kept position, a copy or not: its own cache stays in step)
+                    int dn = 0;
+                    if (use_mtp) dn = mtp_forward(e, ov.hidden.data(), nx.data(), n + 1, p + 1, hc, &pb);
+                    drafts = lookup(nx[n], e.lookup_cur);
+                    copied = !drafts.empty();
+                    if (!copied) drafts = e.ds.on ? ds_draft(e, nx[n], p + n + 1) : chain(dn, p + n + 1);
                     p += n + 1;
                     t = nx[n];
                 }
+                if (lk_off > 0) fprintf(stderr, "momoe serve: copy drafts accepted %d of %d\n", lk_acc, lk_off);
             } else {
                 int t = next;
                 while (emit(t)) {
@@ -9593,6 +9637,8 @@ int main(int argc, char ** argv) {
         else if (a == "--nocache") nocache = true;
         else if (a == "--bench-window") bench_window = true;
         else if (a == "--mtp") mtp_k = atoi(next());
+        else if (a == "--lookup") e.lookup_max = std::max(0, atoi(next()));
+        else if (a == "--lookup-min") e.lookup_min = std::max(1, atoi(next()));
         else if (a == "--serve") serve = true;
         else if (a == "--vision") {}                         // (the server's flag for pictures: GENI always works)
         else if (a == "--draft-vocab") e.draft_vocab = next();
@@ -9635,7 +9681,8 @@ int main(int argc, char ** argv) {
         mtp_k = 8;                                           // (the windows' room until the file's block size is read)
     }
     e.load_mtp = mtp_k > 0 && e.ds.path.empty();
-    e.max_window = std::max(2, mtp_k + 1);
+    e.max_window = std::max({2, mtp_k + 1, e.lookup_max + 1});
+    e.lookup_cur = std::min(8, std::max(1, e.lookup_max));
     if (getenv("MOMOE_DIRECT")) g_direct = true;
     bool small_uma = false;                                  // a unified-memory machine under 16 GiB (uma_small)
 #if defined(MOMOE_CUDA)
