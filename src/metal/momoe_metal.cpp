@@ -9840,7 +9840,10 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
             const int T = (int) (end - i);
             Out o;
             o.logits = !greedy && end == prompt.size();
+            static const bool pp_time = getenv("MOMOE_PP_TIME") != nullptr;   // (a test: each prompt chunk's time)
+            const double tc = now_s();
             next = forward(e, ptoks.data() + i, T, p, &o);
+            if (pp_time) fprintf(stderr, "pp chunk at %d, %d tokens: %.1f ms (built %d)\n", p, T, 1000 * (now_s() - tc), g_built);
             if (m.has_mtp) H.insert(H.end(), o.hidden.begin(), o.hidden.end());
             if (o.logits) lg = o.last_logits;
             p += T;
