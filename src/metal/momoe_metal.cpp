@@ -8942,9 +8942,13 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
     }
     if (m.glm5) kpool_set(e, in, p0, T, n_kv);
     if (m.hy4) hy4_set(e, in, toks, p0, T, n_kv);
+    const double tmc = now_s();
     if (ggml_backend_sched_graph_compute(sched, gf) != GGML_STATUS_SUCCESS) die("the MTP graph failed");
     int32_t r = 0;
     ggml_backend_tensor_get(best, &r, 0, sizeof(r));
+    static const bool mtp_time = getenv("MOMOE_MTP_TIME") != nullptr;   // (a test: each read's time)
+    if (mtp_time) fprintf(stderr, "mtp T=%d %s: %.2f ms before the graph, %.2f ms in it\n", T, G && G->ready ? "kept" : "built",
+                          1000 * (tmc - tm0), 1000 * (now_s() - tmc));
     if (m.dhead) r = m.dvocab[r];
     if (prob) ggml_backend_tensor_get(bp, prob, 0, sizeof(float));
     e.t_mtp += now_s() - tm0;
