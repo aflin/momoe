@@ -4509,6 +4509,7 @@ struct Inputs {
     ggml_tensor *msa_bias = nullptr;                         // F32 [n_kv / msa_blk, T]: 1e30 on its own msa_local blocks,
                                                              // -1e30 on the blocks after its own
     ggml_tensor *df_idx = nullptr;                           // --dflash: I64 [T], the drafter's ring rows (p % R)
+    ggml_tensor *df_pos = nullptr;                           // --dflash: I32 [T], the cells (its RoPE: no picture shift)
     ggml_tensor *kv_idx = nullptr;                           // I64 [T]: the positions written (a graph reused token
                                                              // after token: the caches' rows as an input, not offsets)
     // QSA (llama.cpp's llm_graph_input_kpool, one sequence: a position's cell is its position): the blocks completed
@@ -7546,9 +7547,11 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
         in.kv_idx = ggml_new_tensor_1d(c, GGML_TYPE_I64, T);
         ggml_set_input(in.kv_idx);
     }
-    if (e.df.on) {                                           // --dflash: the drafter's ring rows
+    if (e.df.on) {                                           // --dflash: the drafter's ring rows and positions
         in.df_idx = ggml_new_tensor_1d(c, GGML_TYPE_I64, T);
         ggml_set_input(in.df_idx);
+        in.df_pos = ggml_new_tensor_1d(c, GGML_TYPE_I32, T);
+        ggml_set_input(in.df_pos);
     }
     ggml_tensor * x = ggml_get_rows(c, m.tok_embd, in.tokens);
     ggml_set_name(x, "model.input_embed");
@@ -7886,7 +7889,7 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
             res = hc_combine(e, c, res, f, inject);
             ggml_format_name(res, "l_last-%d", il);
         }
-        if (e.df.on) df_inject(e, c, gf, dfeat, ggml_view_1d(c, in.pos, T, 0), in.df_idx, T);
+        if (e.df.on) df_inject(e, c, gf, dfeat, in.df_pos, in.df_idx, T);
         x = res;                                             // [n_embd, hc, T]
     }
     for (int il = 0; il < m.n_layer && m.gemma4; ++il) x = gemma_block(e, c, gf, il, x, in, p0, T, n_kv);
@@ -8453,6 +8456,9 @@ static int forward_once(Engine & e, const int32_t * toks, int T, int p0, Out * o
         std::vector<int64_t> rows(T);
         for (int i = 0; i < T; ++i) rows[i] = (p0 + i) % e.df.R;
         ggml_backend_tensor_set(in.df_idx, rows.data(), 0, rows.size() * sizeof(int64_t));
+        std::vector<int32_t> cells(T);
+        for (int i = 0; i < T; ++i) cells[i] = p0 + i;
+        ggml_backend_tensor_set(in.df_pos, cells.data(), 0, cells.size() * sizeof(int32_t));
     }
     if (ple_in) {
         std::vector<float> rows;
