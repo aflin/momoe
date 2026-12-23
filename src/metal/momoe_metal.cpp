@@ -8746,8 +8746,10 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         in.kv_idx = ggml_new_tensor_1d(c, GGML_TYPE_I64, T);
         ggml_set_input(in.kv_idx);
     }
-    // its MoE: the experts whole (no pool), and the shared expert
+    // its MoE: the experts whole (no pool), and the shared expert; over pn's columns (the last position only: the
+    // earlier ones need only their attention rows, written above it; their outputs are not read)
     auto moe_of = [&](ggml_tensor * pn) {
+        const int T = (int) pn->ne[1];
         // its own expert count: the checkpoint's 512, also under the Coder's pruned 256
         const int64_t n_exp = L.gate_inp->ne[1];
         ggml_tensor * probs = ggml_soft_max(c, ggml_mul_mat(c, L.gate_inp, pn));
@@ -8875,9 +8877,10 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         ggml_tensor * a = hc_mix(e, c, res, L.hc_attn_norm, L.hc_attn_down, L.hc_attn_up, L.hc_attn_inject, &inject);
         a = attn_layer(e, c, gf, L, a, in, p0, T, n_kv);
         res = hc_combine(e, c, res, a, inject);
+        if (T > 1)                                           // (the last position on: see moe_of)
+            res = ggml_cont(c, ggml_view_3d(c, res, N, H, 1, res->nb[1], res->nb[2], (size_t) (T - 1) * res->nb[2]));
         ggml_tensor * f = hc_mix(e, c, res, L.hc_ffn_norm, L.hc_ffn_down, L.hc_ffn_up, L.hc_ffn_inject, &inject);
-        res = hc_combine(e, c, res, moe_of(f), inject);     // [N, H, T]
-        hl = ggml_cont(c, ggml_view_3d(c, res, N, H, 1, res->nb[1], res->nb[2], (size_t) (T - 1) * res->nb[2]));
+        hl = hc_combine(e, c, res, moe_of(f), inject);      // [N, H, 1]
         head_in = hc_mix(e, c, hl, m.mtp_head_norm, m.mtp_head_down, m.mtp_head_up, nullptr, nullptr);
         hl = ggml_reshape_2d(c, hl, N * H, 1);
     } else {
@@ -8885,8 +8888,8 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, en, hn, 0));   // [n_embd, T]
         ggml_tensor * a = attn_layer(e, c, gf, L, norm(c, x, L.attn_norm, m.rms_eps), in, p0, T, n_kv);
         x = ggml_add(c, a, x);
-        x = ggml_add(c, moe_of(norm(c, x, L.post_norm, m.rms_eps)), x);
-        hl = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);
+        if (T > 1) x = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);   // (see moe_of)
+        hl = ggml_add(c, moe_of(norm(c, x, L.post_norm, m.rms_eps)), x);
         hl = norm(c, hl, L.head_norm ? L.head_norm : m.out_norm, m.rms_eps);  // the next draft's input
         head_in = hl;
     }
