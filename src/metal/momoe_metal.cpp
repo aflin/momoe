@@ -9489,7 +9489,8 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                     live.pop_back();
                     return dr;
                 };
-                int lk_off = 0, lk_acc = 0;
+                int lk_off = 0, lk_acc = 0, n_win = 0;
+                double t_win = 0, t_mtp = 0, t_draft = 0;
                 auto chain = [&](int dd, int q) {
                     std::vector<int32_t> dr;
                     if (!use_mtp || pb < spec_min_p) return dr;
@@ -9522,7 +9523,10 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                     ov.snap = snapw;
                     if (T > 1 && m.ds41) ds_window(e);   // (deepseek41: its own, smaller rollback)
                     else if (T > 1 && !snapw) save_state(e, e.saved);
+                    const double tw0 = now_s();
                     forward(e, W.data(), T, p, &ov);
+                    t_win += now_s() - tw0;
+                    ++n_win;
                     std::vector<int32_t> nx;                 // the next token after each kept position: the greedy
                     int n = 0;                               // one, or sampled position by position
                     for (int j = 0; j < T; ++j) {
@@ -9599,14 +9603,20 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                     }
                     // (the MTP layer reads every kept position, a copy or not: its own cache stays in step)
                     int dn = 0;
+                    const double tm0 = now_s();
                     if (use_mtp) dn = mtp_forward(e, ov.hidden.data(), nx.data(), n + 1, p + 1, hc, &pb);
+                    const double tm1 = now_s();
+                    t_mtp += tm1 - tm0;
                     drafts = lookup(nx[n], e.lookup_cur);
                     copied = !drafts.empty();
                     if (!copied) drafts = e.ds.on ? ds_draft(e, nx[n], p + n + 1) : chain(dn, p + n + 1);
+                    t_draft += now_s() - tm1;
                     p += n + 1;
                     t = nx[n];
                 }
                 if (lk_off > 0) fprintf(stderr, "momoe serve: copy drafts accepted %d of %d\n", lk_acc, lk_off);
+                fprintf(stderr, "momoe serve: %d windows: %.0f ms in them, %.0f ms in the MTP layer's reads, %.0f ms drafting\n",
+                        n_win, 1000 * t_win, 1000 * t_mtp, 1000 * t_draft);
             } else {
                 int t = next;
                 while (emit(t)) {
