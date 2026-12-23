@@ -1704,7 +1704,7 @@ static void load_dflash2(Engine & e) {
     D.mask_tok = (int32_t) gguf_get_val_u32(g, mi);
     if (D.block < 2 || D.block > 16 || D.targets.empty() || D.kern < 1 || m.n_embd % D.group) die("--dflash: an unexpected drafter");
     D.mixed = getenv("MOMOE_DFLASH_MIXED") != nullptr;      // (a test: the attention mixes as its features)
-    if (getenv("MOMOE_DFLASH_PMIN")) D.p_min = (float) atof(getenv("MOMOE_DFLASH_PMIN"));
+    if (getenv("MOMOE_DFLASH_PMIN")) D.p_min = (float) atof(getenv("MOMOE_DFLASH_PMIN"));   // (a test: over --dflash-pmin)
     D.blk.resize(n_layer);
     const int fd = open(path, O_RDONLY);
     if (fd < 0) die("cannot open %s", path);
@@ -10194,6 +10194,7 @@ int main(int argc, char ** argv) {
         else if (a == "--dspark") e.ds.path = next();        // (deepseek41: its DSpark drafter's GGUF)
         else if (a == "--dflash") e.df.path = next();        // (qwen4exp: a DFlash 2 drafter's GGUF)
         else if (a == "--dflash-draft") e.df.n_draft = atoi(next());   // (its drafts a block: 3, llama.cpp's n_max)
+        else if (a == "--dflash-pmin") e.df.p_min = (float) atof(next());   // (a draft stops below this share: 0, none)
         else if (a == "--dspark-conf") e.ds.conf_min = (float) atof(next());
         else if (a == "--nostall") nostall_arg = next();
         else if (a == "--nostall-every") nostall_every = std::max(0, atoi(next()));
