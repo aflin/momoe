@@ -78,6 +78,7 @@ HF_REVISIONS = {
     "unsloth/Ornith-1.5-122B-GGUF": "3842d003341507c216295c6f28dfcd30349925c6",
     "unsloth/flint-GGUF": "9167d02e3b32c8592d94d17e2316f0be8d7caab8",
     "unsloth/Qwen4-35B-A3B-GGUF": "85a51187d937d87d799be9a10fa30732ee31432c",
+    "incoai/Qwen3.8-Flash-Next-DFlash2-GGUF": "4f5a39be8f0a9e9a573ac9824251830a8f4096d9",            # 2026-12-23
     "unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF": "f2d3fe3694501008786e81e5f20360cbf715496a",   # 2026-10-21
     "unsloth/gemma-4-26B-A4B-it-GGUF": "c099eb48e663fd284577b04978a94ffccb261841",                     # 2026-10-21
     "bartowski/Ling-3.0-flash-GGUF": "7e1a1243566501d52af98e9aa7a7a61986279c6d",                       # 2026-08-18
@@ -783,7 +784,7 @@ HY4_MTP_FILE = "Hy4-flash-Q4_K_M_MTP_Q8_0-00001-of-00002.gguf"
 EXTRA_FILES = {HY4_MTP_FILE: ("AngelSlim/Hy4-flash-GGUF", 101480367104,
                               "7885e381b4b226e2bd7e709e3fd49685d24202f0836df83f5d0c43fd879cf4b0"),
                QWEN4_MTP_FILE: ("unsloth/Qwen4-35B-A3B-GGUF", 2006805984,
-                                "09ee7bbed8eb6e8108c4d5eadbfb34f24e899a74ebae65a6675e7b0d660d7cf6"),
+                                "397b01d27efe1fc0f3f53bafb33f9d4f065cb1c22d7e4b5d042823e03b571f89"),
                FN_DFLASH_FILE: ("incoai/Qwen3.8-Flash-Next-DFlash2-GGUF", 362124704,
                                 "2f174e593998c77df0eb7ca13961915a26f25f7944d784a1838e1856e857ff0d")}
 # Flint (Recursive, 40B-A2.5B, for coding agents; Unsloth's GGUFs): GQA attention with sinks (35 sliding-window blocks,
