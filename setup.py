@@ -544,6 +544,9 @@ UNSLOTH_MIN_RAM_GB = 48         # the RAM-budget mode below which setup says an 
 # costs ~2.8 GB of 8-bit KV with IQ3_S (vs ~3.6 GB at 256K) - a middle step for PCs that cannot hold 256K.
 CONTEXTS = [8192, 32768, 65536, 131072, 204800, 262144, 393216, 524288]
 # The model families: the same architecture, weights in the same three GSQ-RCO sizes, different files.
+# drafter files beside the models (their sizes and SHA-256 in EXTRA_FILES, below)
+QWEN4_MTP_FILE = "MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf"
+FN_DFLASH_FILE = "Qwen3.8-Flash-Next-DFlash2-Q4_K_M.gguf"
 FAMILIES = {
     "qwen": {"title": "Qwen3.8-Flash-Next", "by": "Qwen; GSQ-RCO quants by ISTA-DASLab",
              "about": "the original model",
@@ -577,6 +580,12 @@ FAMILIES = {
                 "mmproj_hf": hf("ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF"),
                 "mmproj": "mmproj-Qwen3.8-Flash-Next-BF16.gguf", "name": "qwen3.8-flash-next-unsloth",
                 "vision": True, "pack_args": ["--compat-bf16"],
+                # where the GPU shares the memory (the DGX Spark): the DFlash 2 drafter and copy drafting; measured with
+                # UD-IQ4_XS: writing new code 27 -> 69 tok/s, rewriting 28 -> 238, prose 27 -> 40; the server benchmark's
+                # chat 29.5 -> 41.9, agent turns 26.0 -> 32.2 (its prompt speed the same)
+                "drafter": (FN_DFLASH_FILE, "flash-next-dflash2", "--dflash", 0.4),
+                "draft_args": ["--dflash-draft", "7", "--dflash-pmin", "0.5", "--lookup", "64", "--lookup-min", "12"],
+                "drafter_unified_only": True,
                 "sha256": {**UNSLOTH_SHARDS, **UNSLOTH_IQ4_XS_SHARDS, **UNSLOTH_BIG_SHARDS}},
     # Qwen3.6-35B-A3B (general.architecture qwen35moe): one GGUF file, no PLE table (no --ple-gguf), its MTP draft
     # layer inside the file (blk.40: --mtp is the model file, nothing else is fetched), the pack built like Unsloth's
@@ -769,8 +778,14 @@ HY4_FILES = {
 # Hy4's MTP block: Maya's files have none; AngelSlim's Q4_K_M_MTP_Q8_0 first file carries it as blk.42 (3.7 GiB, its
 # experts Q8_0), read from that file as it is (--mtp-gguf; the rest of the file is not used)
 HY4_MTP_FILE = "Hy4-flash-Q4_K_M_MTP_Q8_0-00001-of-00002.gguf"
+# Qwen4-35B-A3B's MTP layer (Unsloth's file beside the model's) and Qwen3.8-Flash-Next's DFlash 2 drafter (incoai's
+# GGUF of its drafter: a third-party conversion), for momoe-cuda / momoe-metal where the GPU shares the memory
 EXTRA_FILES = {HY4_MTP_FILE: ("AngelSlim/Hy4-flash-GGUF", 101480367104,
-                              "7885e381b4b226e2bd7e709e3fd49685d24202f0836df83f5d0c43fd879cf4b0")}
+                              "7885e381b4b226e2bd7e709e3fd49685d24202f0836df83f5d0c43fd879cf4b0"),
+               QWEN4_MTP_FILE: ("unsloth/Qwen4-35B-A3B-GGUF", 2006805984,
+                                "09ee7bbed8eb6e8108c4d5eadbfb34f24e899a74ebae65a6675e7b0d660d7cf6"),
+               FN_DFLASH_FILE: ("incoai/Qwen3.8-Flash-Next-DFlash2-GGUF", 362124704,
+                                "2f174e593998c77df0eb7ca13961915a26f25f7944d784a1838e1856e857ff0d")}
 # Flint (Recursive, 40B-A2.5B, for coding agents; Unsloth's GGUFs): GQA attention with sinks (35 sliding-window blocks,
 # 14 full), 256 experts + a shared one.  Momoe's ggml engine runs it as an lfm2moe variant (src/metal: flint)
 # Qwen4-35B-A3B (qwen4exp, as Flash-Next): each size is the model's file and the per-layer n-gram table's (the same
@@ -1078,9 +1093,14 @@ GGML_FAMILIES = {
     # Qwen4-35B-A3B on momoe-cuda / momoe-metal (Strata's engine is compiled for Flash-Next's shape).  Its GGUFs fuse
     # pairs of qwen4exp's weights and name the tokenizer qwen4 (both handled); on a 12 GB card the CPU computes the
     # experts the card lacks.  Measured (UD-Q4_K_XL, 32K): the RTX 4070 Ti + Ryzen 9 5950X 46.0-47.3 tok/s, the DGX
-    # Spark 46-55; KL against llama.cpp a4e5552db 0.0065-0.0095.  Its MTP file (MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf,
-    # --mtp-gguf FILE --mtp 1) drafts (94% kept on the Spark) but measured +4% there: not installed by default
+    # Spark 46-55; KL against llama.cpp a4e5552db 0.0065-0.0095.  Drafting where the GPU shares the memory: its MTP
+    # file (MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf, --mtp 1) and copy drafting (--lookup 64 --lookup-min 12).  Measured on the
+    # Spark (UD-Q4_K_XL): the server benchmark's chat 52.5 -> 65.4 tok/s, agent turns 45.6 -> 54.0; writing new code 55
+    # -> 79, rewriting a file 53 -> 448, prose 56 -> 67.  On a Mac when asked (the M1 Ultra: chat 59 -> 73, agent 56 -> 53)
     "qwen4": {"title": "Qwen4-35B-A3B", "by": "Qwen; Unsloth's GGUFs", "arch": "qwen4exp",
+              "drafter": (QWEN4_MTP_FILE, "qwen4-35b-mtp", "--mtp-gguf", 2.0),
+              "draft_args": ["--mtp", "1", "--lookup", "64", "--lookup-min", "12"],
+              "drafter_unified_only": True, "drafter_mac": True,
               "about": "Qwen4's 35B mixture of experts (3B active, 256 experts) with Flash-Next's architecture and a "
                        "20B n-gram table; 29-36 GB",
               "hf": hf("unsloth/Qwen4-35B-A3B-GGUF"), "tag": "qwen4-35b-", "name": "qwen4-35b-a3b",
@@ -8349,8 +8369,10 @@ def drafter_of(fam: dict, family: str, mac: bool, own_mtp: bool):
     if mac and family in FAMILIES:
         return "a draft layer made from the original Qwen checkpoint's MTP tensors (a ~5 GB download, 0.9 GB)", 0.9
     if fam.get("drafter") and fam["drafter"][0] in EXTRA_FILES:
-        return (f"its MTP block, in {EXTRA_FILES[fam['drafter'][0]][0]}'s file (a "
-                f"{EXTRA_FILES[fam['drafter'][0]][1] / 1e9:.0f} GB download)"), fam["drafter"][3]
+        size = EXTRA_FILES[fam["drafter"][0]][1] / 1e9
+        size = f"{size:.0f} GB" if size >= 1 else f"{size * 1000:.0f} MB"
+        what = "the DFlash 2 drafter" if fam["drafter"][2] == "--dflash" else "its MTP block"
+        return f"{what}, in {EXTRA_FILES[fam['drafter'][0]][0]}'s file (a {size} download)", fam["drafter"][3]
     if fam.get("drafter"):
         return f"the DSpark drafter (an {DSV41_ALL_FILES[fam['drafter'][0]][0] / 1e9:.0f} GB download)", fam["drafter"][3]
     if fam.get("draft_args") or "--mtp" in list(fam.get("engine_args", [])) + list(fam.get("mac_args", []) if mac else []):
@@ -8364,8 +8386,9 @@ def draft_choice(a, fam: dict, family: str, mac: bool, unified: bool, gpu, ram: 
     what this machine's memory holds of the model with and without the drafter, else an earlier config's choice; None:
     setup's measured rules decide (as before the option)."""
     has = drafter_of(fam, family, mac, own_mtp)
-    if has and fam.get("drafter_unified_only") and not (unified and not mac):
-        has = None                                     # (Hy4's MTP block: measured only where the GPU shares the memory)
+    if has and fam.get("drafter_unified_only") and not (unified and (not mac or fam.get("drafter_mac"))):
+        has = None                                     # (Hy4's MTP block: measured only where the GPU shares the memory;
+                                                       # drafter_mac: a Mac too, when asked)
     asked = getattr(a, "draft", None)
     if asked in ("on", "off"):
         if not has:
@@ -8658,9 +8681,13 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
         if Path(str(exe)).name != Q4_EXE else {"on": True, "off": False}.get(getattr(a, "draft", None))
     # (None: the rules below; Qwen4 on engine-q4 drafts with its own draft layer unless --draft off)
     drafter_gib = 0.0                                  # (DeepSeek: its DSpark drafter, held beside the model)
-    if fam.get("drafter") and (use_draft if use_draft is not None else unified and not mac and not fam.get("draft_opt_in")):
+    drafter_here = not fam.get("drafter_unified_only") or unified and (not mac or fam.get("drafter_mac"))
+    drafter_on = False                                 # (a family's draft_args only with its drafter file)
+    if fam.get("drafter") and drafter_here and (use_draft if use_draft is not None else
+                                                unified and not mac and not fam.get("draft_opt_in")):
         name, sub, flag, drafter_gib = fam["drafter"]
         extras.append((fetch_extra(name, sub), flag))
+        drafter_on = True
     draft = None
     if mac and family in FAMILIES and not own_mtp and use_draft is not False:
         # the Flash-Next families' files have no MTP layer: Strata's own draft layer, as its setup makes it on a PC
@@ -8756,8 +8783,9 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
         args += ["--mtp", "4", "--draft-vocab", str(ROOT / "data" / DRAFT_VOCABS[a.draft_vocab or "en"])]
     if draft:                                            # (--mtp 2 measured the same as 3 on the M4 Air)
         args += ["--mtp", "3", "--mtp-gguf", str(draft)]
-    if fam.get("draft_args") and (use_draft if use_draft is not None else not fam.get("draft_opt_in") and
-                                  (unified and not mac or mac and (pool is None or pool >= 0.9 * w[0]))):
+    if fam.get("draft_args") and (drafter_on or not fam.get("drafter")) and (
+            use_draft if use_draft is not None else not fam.get("draft_opt_in") and
+            (unified and not mac or mac and (pool is None or pool >= 0.9 * w[0]))):
         # drafting pays only where (nearly) every expert is in memory (Ornith-122B, --mtp 3, 300 tokens: the Spark 26.4
         # -> 33.2 tok/s, the M1 Ultra with a 36 of 38.8 GiB pool 16.4 -> 19.8); from the SSD (the M4 Air, 11 GiB) or
         # with the CPU computing the experts (a 12 GB card) it is slower: 4.1-4.5 -> 4.0, 19.1 -> 12.5
