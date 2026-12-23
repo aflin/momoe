@@ -92,6 +92,7 @@ EOF
             echo; echo "## $f"; echo; echo '```'; cat "$TREE/$f"; echo '```'
         done
     } > "$pkg/$top/THIRD_PARTY_NOTICES.md"
+    "$WORK/venv/bin/python" "$REPO/release/lean.py" "$TREE" "$pkg/$top" --os macos   # (lean: see release/lean.py)
     COPYFILE_DISABLE=1 tar -C "$pkg" -czf "$out" "$top"      # (no ._ resource files in the archive)
     rm -rf "$pkg"
     (cd "$REPO/dist" && shasum -a 256 "$(basename "$out")" > "$(basename "$out").sha256")

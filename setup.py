@@ -5456,6 +5456,7 @@ def update_ggml_engines() -> None:
             if WIN and name == "build-cuda":               # Momoe: Visual Studio's build (no sh there)
                 build_momoe_cuda_windows(env["NVCC"], env.get("CUDA_ARCHS"))
             else:
+                need_source(ROOT / "src" / "metal" / script)
                 run(["sh", str(ROOT / "src" / "metal" / script)], env=env)
         except (Exception, SystemExit) as e:
             warn(f"could not compile {exe_name} again{'' if isinstance(e, SystemExit) else f' ({e})'}: the installed one is kept")
@@ -5722,7 +5723,16 @@ def cuda_compiler_change(bdir, defs) -> list:
     return out
 
 
+def need_source(path) -> None:
+    """A compile here needs the engine's source: an unpacked release has none (release/lean.py)."""
+    if not Path(path).exists():
+        fail("this needs MoMoE's engines compiled here, and a ready-made release has no source to compile them from",
+             "this card or setting needs MoMoE installed from source: git clone https://github.com/aflin/momoe.git, "
+             "then ./momoe setup in it (README.md, Install, From source)")
+
+
 def cmake_build(src, bdir, target, defs, vcvars, bat_name):
+    need_source(Path(src) / "CMakeLists.txt")
     defs = cuda_compiler_change(bdir, defs)            # Momoe: before the cache is read for anything else
     cmake, ninja = find_tool("cmake"), find_tool("ninja")
     if cmake is None or ninja is None:
@@ -6034,7 +6044,11 @@ VISION_SOURCES = ("tools/vision",)
 
 def source_hash(parts) -> str:
     """A fingerprint of the files a compiled engine is built from, kept in engine/BUILD.json: when a `git pull`
-    changes them, the engine is compiled again (issue #31)."""
+    changes them, the engine is compiled again (issue #31).  An unpacked release leaves the engines' sources out: its
+    RELEASE.json holds their hashes (release/lean.py), taken from the tree it was built from."""
+    recorded = release_info().get("sources") or {}
+    if "|".join(parts) in recorded:
+        return recorded["|".join(parts)]
     h = hashlib.sha256(LLAMA_CPP_COMMIT.encode())
     for part in parts:
         base = ROOT / part
@@ -7860,6 +7874,7 @@ def upstream_mac_setup(argv) -> int:
     """A Mac (Apple Silicon): the Metal engine, built from source on the Mac by metal/setup_mac.py (its own steps:
     the Mac check, the pack by unified memory, the engine build, the Metal defaults). Nothing of the CUDA / HIP paths
     is used or changed."""
+    need_source(ROOT / "metal" / "setup_mac.py")
     return subprocess.call([sys.executable, str(ROOT / "metal" / "setup_mac.py"), *argv])
 
 
@@ -8568,6 +8583,7 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
         if prebuilt:
             ok(f"{exe} (the release's)")
         else:
+            need_source(ROOT / "src" / "metal" / "build.sh")
             run(["sh", str(ROOT / "src" / "metal" / "build.sh")])
             if not exe.exists():
                 fail("the engine did not build", f"see {ROOT / 'build-metal' / 'cmake.build.log'}")
@@ -8602,6 +8618,7 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
             else:
                 env = dict(os.environ, NVCC=nvcc, CUDA_ARCHS=archs,
                            PATH=str(Path(nvcc).parent) + os.pathsep + os.environ.get("PATH", ""))
+                need_source(ROOT / "src" / "metal" / "build_cuda.sh")
                 run(["sh", str(ROOT / "src" / "metal" / "build_cuda.sh")], env=env)
             if not exe.exists():
                 fail("the engine did not build", f"see {ROOT / 'build-cuda' / 'cmake.build.log'}")
@@ -10567,6 +10584,7 @@ def build_release() -> int:
              "(STRATA_RELEASE_BUILD=1)")
     if sys.platform == "darwin":                       # an Apple Silicon Mac: momoe-metal and its Metal image encoder
         step(1, "the ggml engine (momoe-metal)")
+        need_source(ROOT / "src" / "metal" / "build.sh")
         run(["sh", str(ROOT / "src" / "metal" / "build.sh")], env=dict(os.environ, MOMOE_PORTABLE="1"))
         stamp_ggml_build(ROOT / "build-metal")
         step(2, "its image encoder (Metal)")
@@ -10593,6 +10611,7 @@ def build_release() -> int:
     if WIN:                                            # Momoe: Visual Studio's build (build_momoe_cuda_windows)
         build_momoe_cuda_windows(nvcc, cuda_archs)
     else:
+        need_source(ROOT / "src" / "metal" / "build_cuda.sh")
         run(["sh", str(ROOT / "src" / "metal" / "build_cuda.sh")],
             env=dict(os.environ, NVCC=nvcc, CUDA_ARCHS=cuda_archs, MOMOE_PORTABLE="1",
                      PATH=str(Path(nvcc).parent) + os.pathsep + os.environ.get("PATH", "")))

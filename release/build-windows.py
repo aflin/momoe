@@ -140,17 +140,29 @@ def package():
     if llama:
         notices += ["", "## llama.cpp (ggml-org/llama.cpp, the image encoders and the tools)", "", "```",
                     llama[0].read_text(encoding="utf-8").rstrip(), "```"]
+    # the package's files staged (the tree without its build folders, the engines, the notices), made lean
+    # (release/lean.py: the engines' source hashes into RELEASE.json, the sources, benchmarks, notes, tests out), zipped
+    stage = TREE.parent / "package" / top
+    if stage.parent.exists():
+        shutil.rmtree(stage.parent)
+    for p in sorted(TREE.rglob("*")):
+        rel = p.relative_to(TREE)
+        if p.is_file() and not kept(rel):
+            (stage / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, stage / rel)
+    for f in ENGINE_FILES:
+        if (TREE / f).exists():
+            (stage / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(TREE / f, stage / f)
+    (stage / "THIRD_PARTY_NOTICES.md").write_text("\n".join(notices) + "\n", encoding="utf-8", newline="\n")
+    subprocess.run([sys.executable, str(REPO / "release" / "lean.py"), str(TREE), str(stage), "--os", "windows"], check=True)
     tmp = out.with_suffix(".zip.part")
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for p in sorted(TREE.rglob("*")):
-            rel = p.relative_to(TREE)
-            if p.is_file() and not kept(rel):
-                z.write(p, f"{top}/{rel.as_posix()}")
-        for f in ENGINE_FILES:
-            if (TREE / f).exists():
-                z.write(TREE / f, f"{top}/{f}")
-        z.writestr(f"{top}/THIRD_PARTY_NOTICES.md", "\n".join(notices) + "\n")
+        for p in sorted(stage.rglob("*")):
+            if p.is_file():
+                z.write(p, f"{top}/{p.relative_to(stage).as_posix()}")
     tmp.replace(out)
+    shutil.rmtree(stage.parent)
     digest = hashlib.sha256(out.read_bytes()).hexdigest()
     (dist / (out.name + ".sha256")).write_text(f"{digest}  {out.name}\n", encoding="utf-8", newline="\n")
     print(f"{out.stat().st_size / 1e6:.1f} MB  {out}")
