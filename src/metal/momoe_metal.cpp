@@ -138,6 +138,12 @@ static double now_s() {
 [[noreturn]] static void quit(int code) {
     fflush(stdout);
     fflush(stderr);
+    if (getenv("MOMOE_CLEAN_EXIT")) {                        // (profiling: nsys collects the GPU's records at exit)
+#if defined(MOMOE_CUDA)
+        cudaDeviceSynchronize();
+#endif
+        exit(code);
+    }
     _exit(code);
 }
 
