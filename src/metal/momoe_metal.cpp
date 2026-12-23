@@ -8593,6 +8593,48 @@ static void restore_state(Engine & e, const Saved & from) {
     for (size_t i = 0; i < ts.size(); ++i) tset(ts[i], from[i].data(), 0, from[i].size());
 }
 
+// a verify window's state, before it: on the GPU (momoe-cuda; the copy through the host ran at ~1 GB/s on the Spark,
+// ~60 ms for Qwen4-35B's 70 MB), else as save_state
+static std::vector<void *> g_wsave;
+static void save_window(Engine & e) {
+#if defined(MOMOE_CUDA)
+    if (!kHostMem) {
+        const auto ts = state_tensors(e);
+        if (g_wsave.size() != ts.size()) {
+            for (void * p : g_wsave) cudaFree(p);
+            g_wsave.assign(ts.size(), nullptr);
+            int cur = 0;
+            cudaGetDevice(&cur);
+            for (size_t i = 0; i < ts.size(); ++i) {
+                cudaPointerAttributes a{};
+                if (cudaPointerGetAttributes(&a, ts[i]->data) == cudaSuccess && a.device >= 0) cudaSetDevice(a.device);
+                if (cudaMalloc(&g_wsave[i], ggml_nbytes(ts[i])) != cudaSuccess) die("no room on the GPU for a window's state");
+            }
+            cudaSetDevice(cur);
+        }
+        for (size_t i = 0; i < ts.size(); ++i)
+            if (cudaMemcpy(g_wsave[i], ts[i]->data, ggml_nbytes(ts[i]), cudaMemcpyDeviceToDevice) != cudaSuccess)
+                die("a window's state copy failed");
+        return;
+    }
+#endif
+    save_state(e, e.saved);
+}
+
+static void restore_window(Engine & e) {
+#if defined(MOMOE_CUDA)
+    if (!kHostMem) {
+        const auto ts = state_tensors(e);
+        if (g_wsave.size() != ts.size()) die("restore_window: no window saved");
+        for (size_t i = 0; i < ts.size(); ++i)
+            if (cudaMemcpy(ts[i]->data, g_wsave[i], ggml_nbytes(ts[i]), cudaMemcpyDeviceToDevice) != cudaSuccess)
+                die("a window's state copy failed");
+        return;
+    }
+#endif
+    restore_state(e, e.saved);
+}
+
 // after a verify window of T tokens of which the first n_keep stay: the delta net's state and convolution window as
 // they were after token n_keep-1 (the attention caches need nothing: later positions are written again)
 // rows rows of width bytes, from src (at src_off, rows spitch apart) to dst (packed): on the device
@@ -9529,7 +9571,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                     const bool snapw = T > 1 && T <= e.snap_T;
                     ov.snap = snapw;
                     if (T > 1 && m.ds41) ds_window(e);   // (deepseek41: its own, smaller rollback)
-                    else if (T > 1 && !snapw) save_state(e, e.saved);
+                    else if (T > 1 && !snapw) save_window(e);
                     const double tw0 = now_s();
                     forward(e, W.data(), T, p, &ov);
                     t_win += now_s() - tw0;
@@ -9567,7 +9609,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                         else if (snapw) {                // (no state from before the window: the window's first
                             rollback(e, T, 1);           // token, already sent, stays)
                             live.push_back(W[0]);
-                        } else restore_state(e, e.saved);
+                        } else restore_window(e);
                         finish = "cancel";
                         break;
                     }
@@ -9584,7 +9626,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                     if (n + 1 < T && m.ds41) ds_rollback(e, p, n);
                     else if (n + 1 < T && snapw) rollback(e, T, n + 1);
                     else if (n + 1 < T) {
-                        restore_state(e, e.saved);
+                        restore_window(e);
                         forward(e, W.data(), n + 1, p);
                     }
                     live.insert(live.end(), W.begin(), W.begin() + n + 1);
@@ -9599,7 +9641,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                             if (m.ds41) ds_rollback(e, p, sent - 1);
                             else if (snapw) rollback(e, T, sent);
                             else {
-                                restore_state(e, e.saved);
+                                restore_window(e);
                                 forward(e, W.data(), sent, p);
                             }
                             live.resize(live.size() - (size_t) (n + 1 - sent));
@@ -10061,7 +10103,7 @@ int main(int argc, char ** argv) {
             ov.all = true;
             ov.snap = false;             // snapshots in the window cost 19-30 ms (M4): the state is copied aside instead
             if (T > 1 && e.m.ds41) ds_window(e);           // (deepseek41: its own, smaller rollback)
-            else if (T > 1) save_state(e, e.saved);   // and the window is run again up to the last accepted token if a draft fails
+            else if (T > 1) save_window(e);   // and the window is run again up to the last accepted token if a draft fails
             const double f0 = now_s();
             forward(e, W.data(), T, p, &ov);
             t_win[std::min(T, 5)] += now_s() - f0;
@@ -10074,7 +10116,7 @@ int main(int argc, char ** argv) {
             const double r0 = now_s();
             if (n + 1 < T && e.m.ds41) ds_rollback(e, p, n);
             else if (n + 1 < T) {                             // a draft failed: the state as before the window, then the
-                restore_state(e, e.saved);                    // accepted tokens again (their K/V are rewritten too)
+                restore_window(e);                    // accepted tokens again (their K/V are rewritten too)
                 forward(e, W.data(), n + 1, p);
                 ++redone;
             }
