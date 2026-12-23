@@ -10170,6 +10170,7 @@ int main(int argc, char ** argv) {
     }
     if (!e.df.path.empty()) {                                // DFlash 2: windows of the last token and its block's drafts
         if (mtp_k > 0 || !e.ds.path.empty()) die("--dflash: one drafter at a time");
+        if (!serve && !bench_window) die("--dflash: for the server only (--serve)");
         if (e.df.n_draft <= 0) e.df.n_draft = 3;
         mtp_k = std::min(e.df.n_draft, 15);                  // (the windows' room: checked against the file's block)
     }
