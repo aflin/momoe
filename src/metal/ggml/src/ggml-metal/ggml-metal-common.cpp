@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "ggml-metal-common.h"
 #include "ggml-metal-fusion.h"
 
@@ -46,7 +47,9 @@ bool ggml_metal_op_mul_mat_id_use_mm(const struct ggml_tensor * op, bool has_sim
     const int64_t ne02 = op->src[0]->ne[2];
     const int64_t ne21 = op->src[2]->ne[1];
 
-    return has_simdgroup_mm && ne00 >= 64 && ne02 <= 1024 && ne21 >= 32;
+    // Momoe: MOMOE_METAL_MMID_MIN=N (a test): the grouped kernel from N tokens (ggml: 32)
+    static const int64_t ne21_min = getenv("MOMOE_METAL_MMID_MIN") ? atoll(getenv("MOMOE_METAL_MMID_MIN")) : 32;
+    return has_simdgroup_mm && ne00 >= 64 && ne02 <= 1024 && ne21 >= ne21_min;
 }
 
 // the most src1 rows of the few-row MMA kernels
