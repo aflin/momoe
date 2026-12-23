@@ -114,7 +114,7 @@ function Install-MoMoE {
                         Fail "a model is running from ${dir}: stop it first ($dir\momoe.bat stop) and run this again."
                     }
                 }
-                foreach ($d in 'models', 'packs', 'mtp', 'config', 'logs') {
+                foreach ($d in 'models', 'packs', 'mtp', 'config', 'logs', '.venv') {
                     $old = Join-Path $dir $d
                     if (-not (Test-Path $old)) { continue }
                     $dst = Join-Path $new $d

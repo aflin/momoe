@@ -10,8 +10,9 @@
 #      driver 580); on a Mac the one macOS build;
 #   2. downloads that file from the release (its name and SHA-256 are in the release's install-manifest.txt) and checks it;
 #   3. unpacks it into ~/momoe (MOMOE_DIR to choose another folder). A MoMoE installed there before by this script is
-#      updated: the new version is unpacked beside it and your models, packs, configs and logs are moved into it; the
-#      previous version's folder stays as ~/momoe.previous until you remove it;
+#      updated: the new version is unpacked beside it and your models, packs, configs, logs and Python environment
+#      are moved into it; the previous version's folder stays as ~/momoe.previous until you remove it.  Its
+#      ./update.sh does the same for the newest release;
 #   4. runs MoMoE's setup (./momoe setup), which asks which model to install. MOMOE_NO_SETUP=1 skips it.
 #
 # Nothing needs administrator rights and nothing is written outside that folder, except what setup itself does (its
@@ -123,7 +124,7 @@ main() {
     if [ -x "$DIR/momoe" ] && "$DIR/momoe" status 2>/dev/null | grep -q "^State: *ready"; then
       rm -rf "$new"; die "a model is running from $DIR: stop it first ($DIR/momoe stop) and run this again."
     fi
-    for d in models packs mtp config logs; do
+    for d in models packs mtp config logs .venv; do   # (.venv: its Python packages, NVIDIA's CUDA libraries)
       [ -e "$DIR/$d" ] || continue
       rm -rf "${new:?}/${d:?}"
       mv "$DIR/$d" "$new/$d"

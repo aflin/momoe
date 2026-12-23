@@ -24,6 +24,12 @@ macro(strata_cuda_toolchain)
     set(_strata_cuda_arch_defaulted ON)
   endif()
   enable_language(CUDA)
+  # Momoe: the GPU code compressed for size, as ggml's (nvcc's own default left Strata's kernels a third larger: its
+  # iq_kernels.cu for the release's seven GPU generations 20.8 MB -> 15.6 MB); CUDA 12.8 and newer.  Empty: nvcc's own
+  set(STRATA_CUDA_COMPRESSION "size" CACHE STRING "nvcc --compress-mode for the GPU code (CUDA 12.8+); empty: nvcc's default")
+  if(STRATA_CUDA_COMPRESSION AND CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA" AND CMAKE_CUDA_COMPILER_VERSION VERSION_GREATER_EQUAL 12.8)
+    string(APPEND CMAKE_CUDA_FLAGS " --compress-mode=${STRATA_CUDA_COMPRESSION}")
+  endif()
   # `enable_language(CUDA)` gives the .cu compile rules but NOT the imported targets, so `CUDA::cudart` has to
   # be brought in explicitly for the host-side tests that call cudaMalloc themselves.
   find_package(CUDAToolkit REQUIRED)

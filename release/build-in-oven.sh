@@ -72,6 +72,8 @@ EOF
         echo; echo "## llama.cpp (ggml-org/llama.cpp, the image encoders and the tools)"; echo
         echo '```'; cat "$(ls "$TREE"/third_party/llama.cpp*/LICENSE | head -1)"; echo '```'
     } > "$pkg/$top/THIRD_PARTY_NOTICES.md"
+    # lean: what a user runs (the engines' source hashes into RELEASE.json, the sources, benchmarks, notes, tests out)
+    python3 /momoe/release/lean.py "$TREE" "$pkg/$top" --os linux
     tar -C "$pkg" -czf "$out" "$top"
     rm -rf "$pkg"
     (cd /momoe/dist && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")

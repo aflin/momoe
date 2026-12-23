@@ -162,6 +162,9 @@ static constexpr bool kHostMem = false;
 static constexpr bool kHostMem = true;
 #endif
 
+struct Model;
+static bool delta_family(const Model & m);
+
 static void tset(ggml_tensor * t, const void * src, size_t off, size_t n) {
     if (kHostMem) memcpy((char *) t->data + off, src, n);
     else ggml_backend_tensor_set(t, src, off, n);
@@ -199,7 +202,7 @@ struct Layer {
     // state
     ggml_tensor *k_cache = nullptr, *v_cache = nullptr;      // full attention: [256, n_kv_head, n_ctx] f16
     ggml_tensor *conv_state = nullptr, *ssm_state = nullptr; // delta net
-    ggml_tensor *ssm_snap = nullptr, *conv_snap = nullptr;   // verify windows: the delta net's per-token states
+    ggml_tensor *ssm_snap = nullptr, *conv_snap = nullptr, *ple_snap = nullptr;   // verify windows: the delta net's per-token states
     ggml_tensor *exps[3] = {nullptr, nullptr, nullptr};      // the MTP layer: its experts whole (gate / up / down)
     ggml_tensor *eh_proj = nullptr, *enorm = nullptr, *hnorm = nullptr, *head_norm = nullptr;   // MTP only
     ggml_tensor *fc_e = nullptr, *fc_h = nullptr;            // qwen4exp's MTP: eh_proj as its two halves
@@ -672,6 +675,11 @@ struct Readers {
 // experts could crowd a small pool (a group keeps at least 16 tokens' worth of slots)
 static const int STAGE_MIN_TOKENS = 32;
 static bool staged(int n_used, int n_slots, int T) { return T >= STAGE_MIN_TOKENS || 3 * n_used * T > n_slots; }
+// preloaded on one card, batches of 2-31 tokens too read the layer's own experts (a view of the pool), not the pool's
+// slots: over the whole pool the grouped kernel (9 tokens on) laid out tiles for every slot, ~1 ms a product (a
+// 16-token window 81 ms on the Spark with Qwen4-35B, against 30).  MOMOE_POOL_WINDOWS: the slots, as before
+struct Engine;
+static bool layer_view(const Engine & e, int T);
 static const int STAGE_AHEAD_MIN = 1024;                     // stage-ahead from this many tokens a batch (every expert)
 static ggml_tensor ** stage_of(Group & G, const Layer & L) { return L.sbuf && G.stage2[2] ? G.stage2 : G.stage; }
 
@@ -1126,6 +1134,33 @@ struct Engine {
         double t = 0;
         uint64_t calls = 0;
     } ds;
+    // DFlash 2 block drafter (--dflash; qwen4exp): five dense blocks over the target's own embeddings and head, fed by
+    // the target's features at its target layers (llama.cpp's dflash/dflash2 graphs, common/speculative.cpp's walk)
+    struct Dflash2 {
+        struct Blk {
+            ggml_tensor *attn_norm = nullptr, *ffn_norm = nullptr, *q_norm = nullptr, *k_norm = nullptr, *wq = nullptr,
+                        *wk = nullptr, *wv = nullptr, *wo = nullptr, *gate = nullptr, *up = nullptr, *down = nullptr,
+                        *a_base = nullptr, *a_proj = nullptr, *f_base = nullptr, *f_proj = nullptr;
+            ggml_tensor *k_cache = nullptr, *v_cache = nullptr;   // [hd * n_kv, R]: a ring of positions (p % R)
+        };
+        std::string path;
+        bool on = false, mixed = false, causal = true;       // mixed: the attention mixes (hc_mixed), not the stream mean
+        int block = 0, n_draft = 0, n_head = 0, n_kv = 0, hd = 0, top_k = 0, kern = 0, group = 0, swa = 0, R = 0;
+        // (block: the file's; n_draft: the drafts a block gives, --dflash-draft, its positions n_draft + 1)
+        int32_t mask_tok = 0;
+        float eps = 1e-6f, rope_base = 1e7f, p_min = 0.0f;
+        std::vector<int> targets;
+        std::vector<Blk> blk;
+        ggml_tensor *fc = nullptr, *enc_norm = nullptr, *out_norm = nullptr, *sel_hidden = nullptr, *sel_prev = nullptr,
+                    *sel_next = nullptr;
+        ggml_context * c = nullptr;                          // the draft graph, kept (its shapes never change)
+        ggml_cgraph * gf = nullptr;
+        ggml_backend_sched_t sched = nullptr;
+        ggml_tensor *tok = nullptr, *pos = nullptr, *idx = nullptr, *mask = nullptr, *cand = nullptr, *score = nullptr;
+        ggml_tensor *on_cpu = nullptr, *on_gpu = nullptr;
+        double t = 0;
+        uint64_t calls = 0;
+    } df;
     // deepseek41's verify windows (ds_window / ds_rollback): the compressor rows of each source with a ratio above 1 (the
     // graph's, then this window's on the host) and its unfinished group's rows as they were before the window
     struct DsWin { Layer * L; ggml_tensor * kv, * sc; std::vector<float> hkv, hsc; };
@@ -1137,6 +1172,9 @@ struct Engine {
     // last lookup_min tokens, up to N a window (lookup_cur, adapted: doubled after a window kept whole, halved after a
     // miss); the model's draft layer (--mtp) drafts where nothing matches
     int lookup_max = 0, lookup_min = 3, lookup_cur = 8;
+    int draft_window = 0;                                    // a drafter's window (MTP, DSpark, DFlash: its drafts + 1)
+    int snap_T = 0;                                          // verify windows up to snap_T tokens keep per-token states
+                                                             // (a failed draft rolls back, no second run)
     ggml_backend_t metal = nullptr, cpu = nullptr;
     // momoe-cuda --layer-split auto|K[,K2..] (the PC engine's flag, the server adds it for a config's "gpu": [a, b]): the
     // layers in contiguous ranges, one per visible card (CUDA's numbering, the config's order), each range's weights,
@@ -1628,6 +1666,133 @@ static void load_dspark(Engine & e) {
             D.n_used, D.block, D.conf_min);
     for (int t : D.targets) fprintf(stderr, " %d", t);
     fprintf(stderr, "\n");
+}
+
+// --dflash: a DFlash 2 drafter (llama.cpp's dflash arch with the dflash2 conv and selector tensors) for qwen4exp. Its
+// matrices BF16 -> F16 (as the file's values, rounded), its norms and conv bases F32; its rings beside the pool
+static void load_dflash2(Engine & e) {
+    Model & m = e.m;
+    auto & D = e.df;
+    const char * path = D.path.c_str();
+    if (!m.qwen4) die("--dflash: only for qwen4exp models (Qwen4-35B-A3B)");
+    ggml_context * meta = nullptr;
+    gguf_init_params gp = {/*no_alloc*/ true, &meta};
+    gguf_context * g = gguf_init_from_file(path, gp);
+    if (!g) die("cannot read %s as GGUF", path);
+    if (gguf_get_val_str(g, gguf_find_key(g, "general.architecture")) != std::string("dflash")) die("--dflash: %s is not a DFlash file", path);
+    auto k = [&](const char * x) { return std::string("dflash.") + x; };
+    auto has = [&](const char * x) { return gguf_find_key(g, k(x).c_str()) >= 0; };
+    if (!has("selector_rank") || !has("conv_kernel_size")) die("--dflash: not a DFlash 2 drafter (no selector or conv)");
+    const int n_layer = gguf_int(g, k("block_count"));
+    if (gguf_int(g, k("embedding_length")) != m.n_embd) die("--dflash: the drafter's width is not this model's");
+    D.n_head = gguf_int(g, k("attention.head_count"));
+    D.n_kv = gguf_int(g, k("attention.head_count_kv"));
+    D.hd = gguf_int(g, k("attention.key_length"));
+    D.block = gguf_int(g, k("block_size"));
+    D.kern = gguf_int(g, k("conv_kernel_size"));
+    D.group = gguf_int(g, k("conv_group_size"));
+    D.top_k = gguf_int(g, k("selector_top_k"));
+    D.swa = has("attention.sliding_window") ? gguf_int(g, k("attention.sliding_window")) : e.n_ctx;
+    D.eps = gguf_float(g, k("attention.layer_norm_rms_epsilon"));
+    D.rope_base = gguf_float(g, k("rope.freq_base"));
+    D.causal = !has("attention.causal") || gguf_get_val_bool(g, gguf_find_key(g, k("attention.causal").c_str()));
+    for (uint64_t t : gguf_uarr(g, k("target_layers"))) {
+        if ((int) t >= m.n_layer) die("--dflash: a target layer past the model's");
+        D.targets.push_back((int) t);
+    }
+    const int64_t mi = gguf_find_key(g, "tokenizer.ggml.mask_token_id");
+    if (mi < 0) die("--dflash: the file names no mask token");
+    D.mask_tok = (int32_t) gguf_get_val_u32(g, mi);
+    if (D.block < 2 || D.block > 16 || D.targets.empty() || D.kern < 1 || m.n_embd % D.group) die("--dflash: an unexpected drafter");
+    D.mixed = getenv("MOMOE_DFLASH_MIXED") != nullptr;      // (a test: the attention mixes as its features)
+    if (getenv("MOMOE_DFLASH_PMIN")) D.p_min = (float) atof(getenv("MOMOE_DFLASH_PMIN"));   // (a test: over --dflash-pmin)
+    D.blk.resize(n_layer);
+    const int fd = open(path, O_RDONLY);
+    if (fd < 0) die("cannot open %s", path);
+    const size_t data_off = gguf_get_data_offset(g);
+    ggml_init_params ip = {ggml_tensor_overhead() * 256, nullptr, true};
+    ggml_context * cw = ggml_init(ip);
+    struct ToRead { ggml_tensor * t; ggml_tensor * s; size_t off; };
+    std::vector<ToRead> rd;
+    for (int i = 0; i < (int) gguf_get_n_tensors(g); ++i) {
+        const char * name = gguf_get_tensor_name(g, i);
+        ggml_tensor * s = ggml_get_tensor(meta, name);
+        const bool mat = ggml_n_dims(s) == 2 && s->type == GGML_TYPE_BF16;
+        ggml_tensor * t = ggml_new_tensor(cw, mat ? GGML_TYPE_F16 : s->type == GGML_TYPE_BF16 ? GGML_TYPE_F32 : s->type,
+                                          ggml_n_dims(s), s->ne);
+        ggml_set_name(t, (std::string("dflash.") + name).c_str());
+        int il = -1;
+        char rest[128] = {0};
+        ggml_tensor ** to = nullptr;
+        if (sscanf(name, "blk.%d.%127s", &il, rest) == 2 && il >= 0 && il < n_layer) {
+            auto & L = D.blk[il];
+            const std::map<std::string, ggml_tensor **> slot = {
+                {"attn_norm.weight", &L.attn_norm}, {"ffn_norm.weight", &L.ffn_norm}, {"attn_q_norm.weight", &L.q_norm},
+                {"attn_k_norm.weight", &L.k_norm}, {"attn_q.weight", &L.wq}, {"attn_k.weight", &L.wk},
+                {"attn_v.weight", &L.wv}, {"attn_output.weight", &L.wo}, {"ffn_gate.weight", &L.gate},
+                {"ffn_up.weight", &L.up}, {"ffn_down.weight", &L.down}, {"attn_conv_base", &L.a_base},
+                {"attn_conv_proj.weight", &L.a_proj}, {"ffn_conv_base", &L.f_base}, {"ffn_conv_proj.weight", &L.f_proj}};
+            auto it = slot.find(rest);
+            if (it != slot.end()) to = it->second;
+        } else {
+            const std::map<std::string, ggml_tensor **> slot = {
+                {"fc.weight", &D.fc}, {"enc.output_norm.weight", &D.enc_norm}, {"output_norm.weight", &D.out_norm},
+                {"selector_hidden.weight", &D.sel_hidden}, {"selector_predecessor.weight", &D.sel_prev},
+                {"selector_successor.weight", &D.sel_next}};
+            auto it = slot.find(name);
+            if (it != slot.end()) to = it->second;
+        }
+        if (!to) { fprintf(stderr, "momoe-metal: DFlash tensor %s not used\n", name); continue; }
+        *to = t;
+        rd.push_back({t, s, data_off + gguf_get_tensor_offset(g, i)});
+    }
+    if (!D.fc || !D.enc_norm || !D.out_norm || !D.sel_hidden || !D.sel_prev || !D.sel_next) die("--dflash: the drafter's encoder or selector is missing");
+    for (const auto & L : D.blk)
+        if (!L.attn_norm || !L.ffn_norm || !L.q_norm || !L.k_norm || !L.wq || !L.wk || !L.wv || !L.wo || !L.gate || !L.up ||
+            !L.down || !L.a_base || !L.a_proj || !L.f_base || !L.f_proj)
+            die("--dflash: a drafter block's tensors are missing");
+    if (D.fc->ne[0] != (int64_t) D.targets.size() * m.n_embd) die("--dflash: fc does not take the target layers' features");
+    ggml_backend_buffer_t bw = ggml_backend_alloc_ctx_tensors(cw, card(e, n_cards(e) - 1));
+    if (!bw) die("cannot allocate the DFlash drafter");
+    e.bufs.push_back(bw);
+    size_t bytes = 0;
+    std::vector<char> raw;
+    for (const ToRead & r : rd) {
+        raw.resize(ggml_nbytes(r.s));
+        read_at(fd, raw.data(), raw.size(), r.off);
+        bytes += ggml_nbytes(r.t);
+        if (r.s->type == GGML_TYPE_BF16) {
+            std::vector<float> f(ggml_nelements(r.s));
+            ggml_get_type_traits(GGML_TYPE_BF16)->to_float(raw.data(), f.data(), (int64_t) f.size());
+            if (r.t->type == GGML_TYPE_F16) {
+                std::vector<ggml_fp16_t> h(f.size());
+                ggml_fp32_to_fp16_row(f.data(), h.data(), (int64_t) f.size());
+                tset(r.t, h.data(), 0, h.size() * sizeof(ggml_fp16_t));
+            } else tset(r.t, f.data(), 0, f.size() * sizeof(float));
+        } else {
+            tset(r.t, raw.data(), 0, raw.size());
+        }
+    }
+    close(fd);
+    // the rings: the window and the largest batch the target writes at once (no row written twice in one batch)
+    D.R = (D.swa + std::max(e.max_batch > 0 ? e.max_batch : 2048, 64) + 255) / 256 * 256;
+    ggml_context * cs = ggml_init(ip);
+    for (auto & L : D.blk) {
+        L.k_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, (int64_t) D.hd * D.n_kv, D.R);
+        L.v_cache = ggml_new_tensor_2d(cs, GGML_TYPE_F16, (int64_t) D.hd * D.n_kv, D.R);
+    }
+    ggml_backend_buffer_t bs = ggml_backend_alloc_ctx_tensors(cs, card(e, n_cards(e) - 1));
+    if (!bs) die("cannot allocate the DFlash drafter's rings");
+    ggml_backend_buffer_clear(bs, 0);
+    e.bufs.push_back(bs);
+    gguf_free(g);
+    ggml_free(meta);
+    D.on = true;
+    fprintf(stderr, "momoe-metal: DFlash 2 drafter from %s: %.2f GiB, %d blocks, drafts of %d tokens (its block %d, selector "
+            "top %d), its input from layers", path, bytes / 1073741824.0, n_layer, D.n_draft, D.block, D.top_k);
+    for (int t : D.targets) fprintf(stderr, " %d", t);
+    fprintf(stderr, " (%s), %s, a ring of %d positions\n", D.mixed ? "attention mixes" : "stream means",
+            D.causal ? "causal" : "the block seen whole", D.R);
 }
 
 #if defined(MOMOE_CUDA)
@@ -3086,6 +3251,14 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     ggml_context * cs = css[nc - 1];                         // (the MTP layer's: the last card)
     const int conv_ch = m.ssm_inner + 2 * m.ssm_groups * m.ssm_state;
     const int head_v = m.ssm_dt_rank ? m.ssm_inner / m.ssm_dt_rank : 0;   // (lfm2moe has no SSM)
+    // the delta-net families' verify windows (qwen35moe, qwen3next, qwen4exp, gigachat4): a state per window token,
+    // MOMOE_SNAP_MAX (16) tokens at most (longer windows: the state copied aside, the kept tokens run again)
+    e.snap_T = 0;
+    if (e.max_window > 1 && delta_family(m) && !getenv("MOMOE_NO_SNAP"))
+        // (a drafter's windows; copy drafting's longer ones, mostly kept whole, the saved state: 16 slots of
+        // Flash-Next's state were 1.28 GiB more on the M1 Ultra, and its expert pool lost 18%)
+        e.snap_T = std::min(e.draft_window > 0 ? e.draft_window : e.max_window,
+                            getenv("MOMOE_SNAP_MAX") ? std::max(2, atoi(getenv("MOMOE_SNAP_MAX"))) : 16);
     for (int il = 0; il < m.n_layer; ++il) {
         Layer & L = m.layers[il];
         ggml_context * cs = css[L.dev];
@@ -3164,16 +3337,19 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
             L.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx);
             L.idx_pool = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx / m.kpool + 64);
         }
-        if (il == m.ple_layer)
+        if (il == m.ple_layer) {
             L.ple_state = ggml_new_tensor_1d(cs, GGML_TYPE_F32, (int64_t) (m.ple_kernel - 1) * m.ple_ngram * m.hc * m.n_embd);
+            if (e.snap_T)                                    // (its history and a window's values)
+                L.ple_snap = ggml_new_tensor_1d(cs, GGML_TYPE_F32, (int64_t) ((m.ple_kernel - 1) * m.ple_ngram + e.snap_T) * m.hc * m.n_embd);
+        }
         L.slot_map = ggml_new_tensor_2d(cs, GGML_TYPE_I32, 1, m.n_expert);
         L.res_mask = ggml_new_tensor_2d(cs, GGML_TYPE_F32, m.n_expert, 1);
         L.res_keep = ggml_new_tensor_2d(cs, GGML_TYPE_F32, 1, m.n_expert);
         if (e.hybrid && hybrid_model(m) && !m.nemo && L.exp_fd[1] >= 0)   // qwen35moe --hybrid: the CPU's
             L.cpu_dn = ggml_new_tensor_3d(cs, GGML_TYPE_F32, exp_width(m), m.n_used, HYB_MAX_T);   // experts' outputs
-        if (L.recurrent && e.load_mtp) {                     // a verify window's per-token states (rollback)
-            L.ssm_snap = ggml_new_tensor_2d(cs, GGML_TYPE_F32, (int64_t) head_v * head_v * m.ssm_dt_rank, e.max_window);
-            L.conv_snap = ggml_new_tensor_1d(cs, GGML_TYPE_F32, (int64_t) (m.ssm_conv - 1 + e.max_window) * conv_ch);
+        if (L.recurrent && e.snap_T) {                       // a verify window's per-token states (rollback)
+            L.ssm_snap = ggml_new_tensor_2d(cs, GGML_TYPE_F32, (int64_t) head_v * head_v * m.ssm_dt_rank, e.snap_T);
+            L.conv_snap = ggml_new_tensor_1d(cs, GGML_TYPE_F32, (int64_t) (m.ssm_conv - 1 + e.snap_T) * conv_ch);
         }
     }
     if (m.has_mtp && m.ling) {                               // its MLA block's latents
@@ -4341,6 +4517,8 @@ struct Inputs {
     ggml_tensor *msa_mask = nullptr;                         // F32 [n_kv, T]: 0 where a token may look (causal), -inf
     ggml_tensor *msa_bias = nullptr;                         // F32 [n_kv / msa_blk, T]: 1e30 on its own msa_local blocks,
                                                              // -1e30 on the blocks after its own
+    ggml_tensor *df_idx = nullptr;                           // --dflash: I64 [T], the drafter's ring rows (p % R)
+    ggml_tensor *df_pos = nullptr;                           // --dflash: I32 [T], the cells (its RoPE: no picture shift)
     ggml_tensor *kv_idx = nullptr;                           // I64 [T]: the positions written (a graph reused token
                                                              // after token: the caches' rows as an input, not offsets)
     // QSA (llama.cpp's llm_graph_input_kpool, one sequence: a position's cell is its position): the blocks completed
@@ -4560,13 +4738,18 @@ static ggml_tensor * delta_net_layer(Engine & e, ggml_context * c, ggml_cgraph *
                                      ggml_row_size(r->type, (int64_t) hv * nv * T), 0);
     ggml_tensor * ns = ggml_view_4d(c, r, hv, hv, nv, 1, ggml_row_size(r->type, hv), ggml_row_size(r->type, (int64_t) hv * hv),
                                     ggml_row_size(r->type, (int64_t) hv * hv * nv), ggml_row_size(r->type, (int64_t) hv * nv * T));
-    // into the state as one row [hv*hv*nv]: the shape ggml-metal's GATED_DELTA_NET + CPY fusion takes (the kernel then
-    // writes the state in place, no copy after it)
-    ggml_build_forward_expand(gf, ggml_cpy(c, ns, ggml_reshape_4d(c, L.ssm_state, (int64_t) hv * hv * nv, 1, 1, 1)));
-    if (snap) {                                              // every token's state, most recent first
+    if (snap) {                                              // every token's state, most recent first, into the
+        // snapshot slots [D, 1, T] (the shape of ggml-cuda's and ggml-metal's GATED_DELTA_NET + CPY fusion: the kernel
+        // writes the slots itself, no copy), then the newest (slot 0) into the state
         const int64_t D = (int64_t) hv * hv * nv;
         ggml_tensor * all = ggml_view_2d(c, r, D, T, ggml_row_size(r->type, D), ggml_row_size(r->type, (int64_t) hv * nv * T));
-        ggml_build_forward_expand(gf, ggml_cpy(c, all, ggml_view_2d(c, L.ssm_snap, D, T, L.ssm_snap->nb[1], 0)));
+        ggml_tensor * slots = ggml_cpy(c, all, ggml_view_3d(c, L.ssm_snap, D, 1, T, L.ssm_snap->nb[1], L.ssm_snap->nb[1], 0));
+        ggml_build_forward_expand(gf, slots);
+        ggml_build_forward_expand(gf, ggml_cpy(c, ggml_view_1d(c, slots, D, 0), ggml_reshape_1d(c, L.ssm_state, D)));
+    } else {
+        // into the state as one row [hv*hv*nv]: the shape ggml-metal's GATED_DELTA_NET + CPY fusion takes (the kernel
+        // then writes the state in place, no copy after it)
+        ggml_build_forward_expand(gf, ggml_cpy(c, ns, ggml_reshape_4d(c, L.ssm_state, (int64_t) hv * hv * nv, 1, 1, 1)));
     }
     ggml_tensor * z4 = ggml_reshape_4d(c, z, hv, nv, T, 1);
     ggml_tensor * o = ggml_mul(c, norm(c, out, L.ssm_norm, m.rms_eps), m.qwen4 || m.giga ? ggml_sigmoid(c, z4) : ggml_silu(c, z4));
@@ -4608,7 +4791,7 @@ static ggml_tensor * hc_combine(Engine & e, ggml_context * c, ggml_tensor * res,
 // CPU) gated against each stream of the residual, added to it with a dilated causal convolution of the gated value
 // (its history: the layer's ple_state)
 static ggml_tensor * ple_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, Layer & L, ggml_tensor * emb,
-                               ggml_tensor * hidden, int T) {
+                               ggml_tensor * hidden, int T, bool snap) {
     Model & m = e.m;
     const int64_t hc_dim = (int64_t) m.hc * m.n_embd;
     ggml_tensor * key = ggml_mul_mat(c, L.ple_key, emb);
@@ -4631,6 +4814,9 @@ static ggml_tensor * ple_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, L
     ggml_tensor * padded = ggml_concat(c, st, ggml_transpose(c, nrm), 0);               // [hist + T, hc_dim]
     ggml_tensor * tail = ggml_view_2d(c, padded, hist, hc_dim, padded->nb[1], ggml_row_size(padded->type, T));
     ggml_build_forward_expand(gf, ggml_cpy(c, tail, st));
+    if (snap)                                                // (a rollback cuts the history from these)
+        ggml_build_forward_expand(gf, ggml_cpy(c, padded, ggml_view_2d(c, L.ple_snap, hist + T, hc_dim,
+                ggml_row_size(GGML_TYPE_F32, hist + T), 0)));
     ggml_tensor * co = nullptr;
     for (int64_t k = 0; k < kern; ++k) {
         const int64_t start = hist - (kern - 1 - k) * dil;
@@ -4811,7 +4997,7 @@ static ggml_tensor * moe_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, i
     }
     ggml_tensor * x3 = ggml_reshape_3d(c, x, m.n_embd, 1, T);
     Group & G = e.pool.g[L.grp];
-    const bool big = staged(m.n_used, G.n_slots, T) || direct;   // the staging copy, by expert number (see
+    const bool big = staged(m.n_used, G.n_slots, T) || direct || layer_view(e, T);
     ggml_tensor * slots = nullptr;                           // STAGE_MIN_TOKENS), or the layer's experts in a row
     if (!big) {
         slots = ggml_get_rows(c, L.slot_map, ggml_reshape_1d(c, ids, (int64_t) m.n_used * T));
@@ -5025,7 +5211,7 @@ static ggml_tensor * nemo_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * 
 #endif
     ggml_tensor * slots = ggml_reshape_2d(c, ggml_get_rows(c, L.slot_map, ggml_reshape_1d(c, top, (int64_t) k * T)), k, T);
     Group & G = e.pool.g[L.grp];
-    const bool big = staged(k, G.n_slots, T);
+    const bool big = staged(k, G.n_slots, T) || layer_view(e, T);
     ggml_tensor * as[3] = {nullptr, big ? stage_of(G, L)[1] : G.t[1], big ? stage_of(G, L)[2] : G.t[2]};
     if (big && e.preloaded) {                                // the layer's experts in a row in the pool: a view
         const int64_t s0 = L.slots_host()[0];
@@ -5425,7 +5611,7 @@ static ggml_tensor * lfm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
         top = ggml_concat(c, top, ggml_cont(c, ggml_argsort_top_k(c, pl, k)), 1);
     }
     Group & G = e.pool.g[L.grp];
-    const bool big = staged(k, G.n_slots, T) || direct;      // the staging copy, by expert number (direct: the pool)
+    const bool big = staged(k, G.n_slots, T) || direct || layer_view(e, T);   // the staging copy, by expert number (direct: the pool)
 #if defined(MOMOE_CUDA)
     const bool rmb = e.rmb && !big && T <= HYB_MAX_T && !mbx;   // the resident mailbox (rmb_layer): no stop here
 #else
@@ -5623,7 +5809,7 @@ static ggml_tensor * gemma_moe_layer(Engine & e, ggml_context * c, ggml_cgraph *
         top = ggml_concat(c, top, ggml_cont(c, ggml_argsort_top_k(c, ggml_soft_max(c, ggml_mul_mat(c, N.gate_inp, pred_in)), k)), 1);
     }
     Group & G = e.pool.g[L.grp];
-    const bool big = staged(k, G.n_slots, T) || direct;
+    const bool big = staged(k, G.n_slots, T) || direct || layer_view(e, T);
     if (!direct) {
         ggml_format_name(top, mbx ? "mbtopk-%d" : "topk-%d", il);
         e.topk[il] = top;
@@ -6069,7 +6255,7 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
         both = ggml_concat(c, both, ggml_cont(c, ggml_argsort_top_k(c, pl, k)), 1);
     }
     Group & G = e.pool.g[L.grp];
-    const bool big = staged(k, G.n_slots, T);
+    const bool big = staged(k, G.n_slots, T) || layer_view(e, T);
 #if defined(MOMOE_CUDA)
     const bool rmb = e.rmb && !big && T <= HYB_MAX_T && !mbx;   // the resident mailbox (rmb_layer): no stop here
 #else
@@ -7133,6 +7319,185 @@ static void kpool_set(Engine & e, const Inputs & in, int p0, int T, int n_kv) {
 }
 
 // one forward graph: its tensors, and what forward() sets and reads back
+// --dflash: the drafter's K/V rows of T target positions (llama.cpp's build_inject): the features [n_embd * targets, T]
+// RMS-normed (a token's scale cancels in enc_norm; on Metal a batch above 16 tokens multiplies in half precision, see
+// deepseek41's), fc, enc_norm, each block's K (normed, rotated) and V, into the rings at idx
+static void df_inject(Engine & e, ggml_context * c, ggml_cgraph * gf, const std::vector<ggml_tensor *> & feats,
+                      ggml_tensor * pos, ggml_tensor * idx, int T) {
+    auto & D = e.df;
+    ggml_tensor * f = feats[0];
+    for (size_t j = 1; j < feats.size(); ++j) f = ggml_concat(c, f, feats[j], 0);
+    f = ggml_rms_norm(c, f, D.eps);
+    ggml_tensor * gx = ggml_mul(c, ggml_rms_norm(c, ggml_mul_mat(c, D.fc, f), D.eps), D.enc_norm);   // [n_embd, T]
+    for (auto & L : D.blk) {
+        ggml_tensor * k = ggml_reshape_3d(c, ggml_mul_mat(c, L.wk, gx), D.hd, D.n_kv, T);
+        k = ggml_mul(c, ggml_rms_norm(c, k, D.eps), L.k_norm);
+        k = ggml_rope_ext(c, k, pos, nullptr, D.hd, GGML_ROPE_TYPE_NEOX, 0, D.rope_base, 1.0f, 0.0f, 1.0f, 32.0f, 1.0f);
+        ggml_tensor * v = ggml_mul_mat(c, L.wv, gx);
+        ggml_build_forward_expand(gf, ggml_set_rows(c, L.k_cache, ggml_reshape_2d(c, k, (int64_t) D.hd * D.n_kv, T), idx));
+        ggml_build_forward_expand(gf, ggml_set_rows(c, L.v_cache, v, idx));
+    }
+}
+
+// DFlash 2's dynamic convolution over a block (llama.cpp's build_dflash2_conv, one block): h [n, B], dyn [groups *
+// kern * 2, B] (this layer's projection), base [n, kern, 2]; out[ch, t] = sum_k (dyn[g(ch), k, side, t] + base[ch, k,
+// side]) * h[ch, t - k] (zero before the block)
+static ggml_tensor * df_conv(Engine & e, ggml_context * c, ggml_tensor * h, ggml_tensor * dyn, ggml_tensor * base, int side) {
+    auto & D = e.df;
+    const int64_t n = h->ne[0], B = h->ne[1], ng = n / D.group;
+    ggml_tensor * out = nullptr;
+    for (int64_t k = 0; k < std::min<int64_t>(D.kern, B); ++k) {
+        ggml_tensor * co = ggml_view_2d(c, dyn, ng, B, dyn->nb[1], (size_t) (k + D.kern * side) * ng * ggml_element_size(dyn));
+        co = ggml_repeat_4d(c, ggml_reshape_3d(c, ggml_cont(c, co), 1, ng, B), D.group, ng, B, 1);
+        ggml_tensor * w = ggml_add(c, ggml_reshape_2d(c, co, n, B),
+                                   ggml_view_1d(c, base, n, (size_t) (k + D.kern * side) * n * ggml_element_size(base)));
+        ggml_tensor * v = h;
+        if (k > 0) v = ggml_pad_ext(c, ggml_view_2d(c, h, n, B - k, h->nb[1], 0), 0, 0, (int) k, 0, 0, 0, 0, 0);
+        ggml_tensor * term = ggml_mul(c, w, v);
+        out = out ? ggml_add(c, out, term) : term;
+    }
+    return out;
+}
+
+// the draft graph: the block [tok, mask...] at p0.., its five blocks over the rings, the target's head, the selector's
+// candidates [top_k, B] and transition scores [top_k (next), top_k (previous), B - 1]
+static void df_build(Engine & e) {
+    Model & m = e.m;
+    auto & D = e.df;
+    const int B = D.n_draft + 1, R = D.R, K = D.top_k;
+    ggml_init_params ip = {ggml_tensor_overhead() * 8192 + ggml_graph_overhead_custom(8192, false), nullptr, true};
+    ggml_context * c = ggml_init(ip);
+    ggml_cgraph * gf = ggml_new_graph_custom(c, 8192, false);
+    D.tok = ggml_new_tensor_1d(c, GGML_TYPE_I32, B);
+    D.pos = ggml_new_tensor_1d(c, GGML_TYPE_I32, B);
+    D.idx = ggml_new_tensor_1d(c, GGML_TYPE_I64, B);
+    D.mask = ggml_new_tensor_2d(c, GGML_TYPE_F16, R, B);
+    for (ggml_tensor * t : {D.tok, D.pos, D.idx, D.mask}) ggml_set_input(t);
+    ggml_tensor * x = ggml_get_rows(c, m.tok_embd, D.tok);
+    if (!kHostMem && m.tok_embd->buffer && ggml_backend_buffer_is_host(m.tok_embd->buffer)) {   // (momoe-cuda: the
+        D.on_cpu = x;                                        // embeddings in RAM, as build_forward's)
+        x = D.on_gpu = ggml_scale(c, x, 1.0f);
+    }
+    auto rms = [&](ggml_tensor * t, ggml_tensor * w) { return ggml_mul(c, ggml_rms_norm(c, t, D.eps), w); };
+    for (auto & L : D.blk) {
+        ggml_tensor * h = rms(x, L.attn_norm);
+        ggml_tensor * dyn = ggml_mul_mat(c, L.a_proj, h);                                  // [groups * kern * 2, B]
+        h = df_conv(e, c, h, dyn, L.a_base, 0);
+        ggml_tensor * q = rms(ggml_reshape_3d(c, ggml_mul_mat(c, L.wq, h), D.hd, D.n_head, B), L.q_norm);
+        ggml_tensor * k = rms(ggml_reshape_3d(c, ggml_mul_mat(c, L.wk, h), D.hd, D.n_kv, B), L.k_norm);
+        ggml_tensor * v = ggml_mul_mat(c, L.wv, h);
+        q = ggml_rope_ext(c, q, D.pos, nullptr, D.hd, GGML_ROPE_TYPE_NEOX, 0, D.rope_base, 1.0f, 0.0f, 1.0f, 32.0f, 1.0f);
+        k = ggml_rope_ext(c, k, D.pos, nullptr, D.hd, GGML_ROPE_TYPE_NEOX, 0, D.rope_base, 1.0f, 0.0f, 1.0f, 32.0f, 1.0f);
+        ggml_build_forward_expand(gf, ggml_set_rows(c, L.k_cache, ggml_reshape_2d(c, k, (int64_t) D.hd * D.n_kv, B), D.idx));
+        ggml_build_forward_expand(gf, ggml_set_rows(c, L.v_cache, v, D.idx));
+        ggml_tensor * kc = ggml_view_3d(c, L.k_cache, D.hd, D.n_kv, R, (size_t) D.hd * ggml_element_size(L.k_cache), L.k_cache->nb[1], 0);
+        ggml_tensor * vc = ggml_view_3d(c, L.v_cache, D.hd, D.n_kv, R, (size_t) D.hd * ggml_element_size(L.v_cache), L.v_cache->nb[1], 0);
+        ggml_tensor * o = ggml_flash_attn_ext(c, ggml_permute(c, q, 0, 2, 1, 3), ggml_permute(c, kc, 0, 2, 1, 3),
+                                              ggml_permute(c, vc, 0, 2, 1, 3), D.mask, 1.0f / sqrtf((float) D.hd), 0.0f, 0.0f);
+        ggml_prec_set_acc(o, GGML_PREC_F32);
+        o = ggml_mul_mat(c, L.wo, ggml_reshape_2d(c, o, (int64_t) D.hd * D.n_head, B));
+        o = df_conv(e, c, o, dyn, L.a_base, 1);
+        ggml_tensor * fi = ggml_add(c, o, x);
+        ggml_tensor * f = rms(fi, L.ffn_norm);
+        ggml_tensor * fdyn = ggml_mul_mat(c, L.f_proj, f);
+        f = df_conv(e, c, f, fdyn, L.f_base, 0);
+        f = ggml_mul_mat(c, L.down, ggml_swiglu_split(c, ggml_mul_mat(c, L.gate, f), ggml_mul_mat(c, L.up, f)));
+        f = df_conv(e, c, f, fdyn, L.f_base, 1);
+        x = ggml_add(c, f, fi);
+    }
+    ggml_tensor * hs = rms(x, D.out_norm);                                                  // [n_embd, B]
+    ggml_tensor * logits = ggml_mul_mat(c, m.output, hs);                                  // [V, B]
+    ggml_tensor * cand = ggml_top_k(c, logits, K);                                         // [K, B]
+    ggml_tensor * unary = ggml_reshape_2d(c, ggml_get_rows(c, ggml_reshape_3d(c, logits, 1, logits->ne[0], B), cand), K, B);
+    ggml_tensor * gate = ggml_mul_mat(c, D.sel_hidden, hs);                                // [rank, B]
+    const int64_t rank = gate->ne[0];
+    // positions 1..B-1: the successors (each position's candidates) and the predecessors (position 1: the anchor's
+    // one row for every candidate; 2..: the candidates before it)
+    ggml_tensor * cand1 = ggml_cont(c, ggml_view_2d(c, cand, K, B - 1, cand->nb[1], cand->nb[1]));       // [K, B-1]
+    ggml_tensor * succ = ggml_reshape_3d(c, ggml_get_rows(c, D.sel_next, ggml_reshape_1d(c, cand1, K * (B - 1))), rank, K, B - 1);
+    ggml_tensor * pa = ggml_get_rows(c, D.sel_prev, ggml_view_1d(c, D.tok, 1, 0));                      // [rank, 1]
+    ggml_tensor * pred = ggml_repeat_4d(c, ggml_reshape_3d(c, pa, rank, 1, 1), rank, K, 1, 1);
+    if (B > 2) {
+        ggml_tensor * cprev = ggml_cont(c, ggml_view_2d(c, cand, K, B - 2, cand->nb[1], cand->nb[1]));   // [K, B-2]
+        ggml_tensor * pp = ggml_reshape_3d(c, ggml_get_rows(c, D.sel_prev, ggml_reshape_1d(c, cprev, K * (B - 2))), rank, K, B - 2);
+        pred = ggml_concat(c, pred, pp, 2);                                                 // [rank, K, B-1]
+    }
+    ggml_tensor * g1 = ggml_view_3d(c, gate, rank, 1, B - 1, gate->nb[1], gate->nb[1], gate->nb[1]);
+    ggml_tensor * cond = ggml_mul(c, pred, ggml_cont(c, g1));                               // [rank, K (prev), B-1]
+    ggml_tensor * score = ggml_mul_mat(c, succ, cond);                                      // [K (next), K (prev), B-1]
+    ggml_tensor * u1 = ggml_cont(c, ggml_view_3d(c, unary, K, 1, B - 1, unary->nb[1], unary->nb[1], unary->nb[1]));
+    score = ggml_add(c, score, u1);
+    D.cand = cand;
+    D.score = score;
+    for (ggml_tensor * t : {cand, score}) {
+        ggml_set_output(t);
+        ggml_build_forward_expand(gf, t);
+    }
+    D.c = c;
+    D.gf = gf;
+    D.sched = ggml_backend_sched_new(e.sched_backends.data(), nullptr, (int) e.sched_backends.size(), 8192, false, true);
+    if (D.on_gpu) {
+        ggml_backend_sched_set_tensor_backend(D.sched, D.on_cpu, e.cpu);
+        ggml_backend_sched_set_tensor_backend(D.sched, D.on_gpu, e.metal);
+    }
+    if (!ggml_backend_sched_alloc_graph(D.sched, gf)) die("cannot allocate the DFlash drafter's graph");
+}
+
+// a draft after `tok` (not yet read by the model) at position p0: the block's tokens for p0+1.. by the selector's greedy
+// walk (common/speculative.cpp's DFlash2: each position's best successor of the one before), while the walk's choice
+// holds at least p_min of its row (MOMOE_DFLASH_PMIN; 0: the whole block)
+static std::vector<int32_t> df_draft(Engine & e, int32_t tok, int p0) {
+    auto & D = e.df;
+    const double t0 = now_s();
+    if (!D.gf) df_build(e);
+    const int B = D.n_draft + 1, R = D.R, K = D.top_k, last = p0 + B - 1;
+    std::vector<int32_t> toks(B, D.mask_tok), pos(B);
+    std::vector<int64_t> idx(B);
+    toks[0] = tok;
+    for (int i = 0; i < B; ++i) {
+        pos[i] = p0 + i;
+        idx[i] = (p0 + i) % R;
+    }
+    std::vector<ggml_fp16_t> mask((size_t) R * B);
+    const ggml_fp16_t zero = ggml_fp32_to_fp16(0.0f), ninf = ggml_fp32_to_fp16(-INFINITY);
+    for (int r = 0; r < R; ++r) {                            // ring row r holds the latest position <= last there
+        const int p = last - (((last - r) % R) + R) % R;
+        for (int i = 0; i < B; ++i)                          // (within the window; causal: none after it, else the
+            mask[(size_t) i * R + r] = p >= 0 && p <= (D.causal ? p0 + i : last) && p0 + i - p < D.swa ? zero : ninf;   // block)
+    }
+    ggml_backend_tensor_set(D.tok, toks.data(), 0, toks.size() * sizeof(int32_t));
+    ggml_backend_tensor_set(D.pos, pos.data(), 0, pos.size() * sizeof(int32_t));
+    ggml_backend_tensor_set(D.idx, idx.data(), 0, idx.size() * sizeof(int64_t));
+    ggml_backend_tensor_set(D.mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
+    if (ggml_backend_sched_graph_compute(D.sched, D.gf) != GGML_STATUS_SUCCESS) die("the DFlash drafter's graph failed");
+    std::vector<int32_t> cand((size_t) K * B);
+    std::vector<float> score((size_t) K * K * (B - 1));
+    ggml_backend_tensor_get(D.cand, cand.data(), 0, cand.size() * sizeof(int32_t));
+    ggml_backend_tensor_get(D.score, score.data(), 0, score.size() * sizeof(float));
+    std::vector<int32_t> out;
+    int prev = 0;
+    for (int j = 1; j < B; ++j) {
+        const float * sc = score.data() + (size_t) (j - 1) * K * K + (size_t) prev * K;
+        const int best = (int) (std::max_element(sc, sc + K) - sc);
+        if (D.p_min > 0) {
+            double sum = 0;
+            for (int i = 0; i < K; ++i) sum += exp(sc[i] - sc[best]);
+            if (1.0 / sum < D.p_min) break;
+        }
+        out.push_back(cand[(size_t) j * K + best]);
+        prev = best;
+    }
+    static const bool dbg = getenv("MOMOE_DFLASH_DEBUG") != nullptr;
+    if (dbg) {
+        fprintf(stderr, "dflash p0 %d tok %d:", p0, tok);
+        for (int32_t t : out) fprintf(stderr, " %d", t);
+        fprintf(stderr, "\n");
+    }
+    D.t += now_s() - t0;
+    ++D.calls;
+    return out;
+}
+
 struct Built {
     ggml_context * c = nullptr;
     ggml_cgraph * gf = nullptr;
@@ -7187,6 +7552,12 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
         in.kv_idx = ggml_new_tensor_1d(c, GGML_TYPE_I64, T);
         ggml_set_input(in.kv_idx);
     }
+    if (e.df.on) {                                           // --dflash: the drafter's ring rows and positions
+        in.df_idx = ggml_new_tensor_1d(c, GGML_TYPE_I64, T);
+        ggml_set_input(in.df_idx);
+        in.df_pos = ggml_new_tensor_1d(c, GGML_TYPE_I32, T);
+        ggml_set_input(in.df_pos);
+    }
     ggml_tensor * x = ggml_get_rows(c, m.tok_embd, in.tokens);
     ggml_set_name(x, "model.input_embed");
     ggml_tensor * on_cpu = nullptr, * on_gpu = nullptr;      // momoe-cuda: the embeddings are in RAM (see load): their
@@ -7210,7 +7581,6 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
     }
     ggml_tensor * ple_in = nullptr;
     if (m.ple_layer >= 0) {
-        if (out && out->snap) die("verify-window snapshots are not supported with qwen4exp");
         ple_in = ggml_new_tensor_2d(c, GGML_TYPE_F32, (int64_t) m.ple_dim * m.ple_heads, T);
         ggml_set_input(ple_in);
     }
@@ -7488,13 +7858,24 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
     }
     if (m.qwen4) {                                           // the hyper-connection streams start as hc copies
         ggml_tensor * res = ggml_repeat_4d(c, ggml_reshape_3d(c, x, m.n_embd, 1, T), m.n_embd, m.hc, T, 1);
+        std::vector<ggml_tensor *> dfeat(e.df.targets.size(), nullptr);   // --dflash: its target layers' features
         for (int il = 0; il < m.n_layer; ++il) {
             Layer & L = m.layers[il];
-            if (il == m.ple_layer) res = ple_layer(e, c, gf, L, ple_in, res, T);
+            const int dfi = e.df.on ? (int) (std::find(e.df.targets.begin(), e.df.targets.end(), il) - e.df.targets.begin()) : -1;
+            if (dfi >= 0 && dfi < (int) dfeat.size() && !e.df.mixed) {   // (llama.cpp's layer_inp: the streams' mean)
+                ggml_tensor * acc = nullptr;
+                for (int64_t s4 = 0; s4 < m.hc; ++s4) {
+                    ggml_tensor * v = ggml_view_2d(c, res, m.n_embd, T, res->nb[2], s4 * res->nb[1]);
+                    acc = acc ? ggml_add(c, acc, v) : v;
+                }
+                dfeat[dfi] = ggml_scale(c, acc, 1.0f / m.hc);
+            }
+            if (il == m.ple_layer) res = ple_layer(e, c, gf, L, ple_in, res, T, out && out->snap);
             ggml_tensor * inject = nullptr;
             ggml_tensor * h = hc_mix(e, c, res, L.hc_attn_norm, L.hc_attn_down, L.hc_attn_up, L.hc_attn_inject, &inject);
             ggml_format_name(h, "hc_mixed-%d", il);
-            h = L.recurrent ? delta_net_layer(e, c, gf, L, h, T, false) : attn_layer(e, c, gf, L, h, in, p0, T, n_kv);
+            if (dfi >= 0 && dfi < (int) dfeat.size() && e.df.mixed) dfeat[dfi] = h;
+            h = L.recurrent ? delta_net_layer(e, c, gf, L, h, T, out && out->snap) : attn_layer(e, c, gf, L, h, in, p0, T, n_kv);
             ggml_format_name(h, L.recurrent ? "linear_attn_out-%d" : "attn_out-%d", il);
             res = hc_combine(e, c, res, h, inject);
             ggml_tensor * f = hc_mix(e, c, res, L.hc_ffn_norm, L.hc_ffn_down, L.hc_ffn_up, L.hc_ffn_inject, &inject);
@@ -7513,6 +7894,7 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
             res = hc_combine(e, c, res, f, inject);
             ggml_format_name(res, "l_last-%d", il);
         }
+        if (e.df.on) df_inject(e, c, gf, dfeat, in.df_pos, in.df_idx, T);
         x = res;                                             // [n_embd, hc, T]
     }
     for (int il = 0; il < m.n_layer && m.gemma4; ++il) x = gemma_block(e, c, gf, il, x, in, p0, T, n_kv);
@@ -7952,7 +8334,14 @@ static int forward_pool(Engine & e, const int32_t * toks, int T, int p0, Out * o
     return r;
 }
 
+#if !defined(MOMOE_CUDA)
+extern int ggml_metal_mmid_min;                              // ggml-metal: the grouped expert kernel's token threshold
+#endif
+
 static int forward_once(Engine & e, const int32_t * toks, int T, int p0, Out * out) {
+#if !defined(MOMOE_CUDA)
+    ggml_metal_mmid_min = out && (out->all || out->snap) ? 12 : 32;   // (verify windows: 12, measured faster; else ggml's)
+#endif
     Model & m = e.m;
     e.img_now = false;
     for (const auto & I : e.imgs) e.img_now |= I.s < p0 + T && I.s + I.n > p0;
@@ -8075,6 +8464,14 @@ static int forward_once(Engine & e, const int32_t * toks, int T, int p0, Out * o
         ggml_backend_tensor_set(seq0, &zero_id, 0, sizeof zero_id);
     }
     kpool_set(e, in, p0, T, n_kv);
+    if (in.df_idx) {                                         // --dflash: the drafter's ring rows
+        std::vector<int64_t> rows(T);
+        for (int i = 0; i < T; ++i) rows[i] = (p0 + i) % e.df.R;
+        ggml_backend_tensor_set(in.df_idx, rows.data(), 0, rows.size() * sizeof(int64_t));
+        std::vector<int32_t> cells(T);
+        for (int i = 0; i < T; ++i) cells[i] = p0 + i;
+        ggml_backend_tensor_set(in.df_pos, cells.data(), 0, cells.size() * sizeof(int32_t));
+    }
     if (ple_in) {
         std::vector<float> rows;
         ple_rows(e, toks, T, p0, rows);
@@ -8573,24 +8970,95 @@ static void restore_state(Engine & e, const Saved & from) {
     for (size_t i = 0; i < ts.size(); ++i) tset(ts[i], from[i].data(), 0, from[i].size());
 }
 
+// a verify window's state, before it: on the GPU (momoe-cuda; the copy through the host ran at ~1 GB/s on the Spark,
+// ~60 ms for Qwen4-35B's 70 MB), else as save_state
+static std::vector<void *> g_wsave;
+static void save_window(Engine & e) {
+#if defined(MOMOE_CUDA)
+    if (!kHostMem) {
+        const auto ts = state_tensors(e);
+        if (g_wsave.size() != ts.size()) {
+            for (void * p : g_wsave) cudaFree(p);
+            g_wsave.assign(ts.size(), nullptr);
+            int cur = 0;
+            cudaGetDevice(&cur);
+            for (size_t i = 0; i < ts.size(); ++i) {
+                cudaPointerAttributes a{};
+                if (cudaPointerGetAttributes(&a, ts[i]->data) == cudaSuccess && a.device >= 0) cudaSetDevice(a.device);
+                if (cudaMalloc(&g_wsave[i], ggml_nbytes(ts[i])) != cudaSuccess) die("no room on the GPU for a window's state");
+            }
+            cudaSetDevice(cur);
+        }
+        for (size_t i = 0; i < ts.size(); ++i)
+            if (cudaMemcpy(g_wsave[i], ts[i]->data, ggml_nbytes(ts[i]), cudaMemcpyDeviceToDevice) != cudaSuccess)
+                die("a window's state copy failed");
+        return;
+    }
+#endif
+    save_state(e, e.saved);
+}
+
+static void restore_window(Engine & e) {
+#if defined(MOMOE_CUDA)
+    if (!kHostMem) {
+        const auto ts = state_tensors(e);
+        if (g_wsave.size() != ts.size()) die("restore_window: no window saved");
+        for (size_t i = 0; i < ts.size(); ++i)
+            if (cudaMemcpy(ts[i]->data, g_wsave[i], ggml_nbytes(ts[i]), cudaMemcpyDeviceToDevice) != cudaSuccess)
+                die("a window's state copy failed");
+        return;
+    }
+#endif
+    restore_state(e, e.saved);
+}
+
 // after a verify window of T tokens of which the first n_keep stay: the delta net's state and convolution window as
 // they were after token n_keep-1 (the attention caches need nothing: later positions are written again)
+// rows rows of width bytes, from src (at src_off, rows spitch apart) to dst (packed): on the device
+static void tcopy2d(ggml_tensor * dst, const ggml_tensor * src, size_t src_off, size_t spitch, size_t width, size_t rows) {
+    if (kHostMem) {
+        for (size_t r = 0; r < rows; ++r) memcpy((char *) dst->data + r * width, (const char *) src->data + src_off + r * spitch, width);
+        return;
+    }
+#if defined(MOMOE_CUDA)
+    if (cudaMemcpy2D(dst->data, width, (const char *) src->data + src_off, spitch, width, rows, cudaMemcpyDeviceToDevice) != cudaSuccess)
+        die("a rollback copy failed");
+#else
+    std::vector<char> b(rows * spitch);
+    tget(src, b.data(), src_off, (rows - 1) * spitch + width);
+    std::vector<char> o(rows * width);
+    for (size_t r = 0; r < rows; ++r) memcpy(&o[r * width], &b[r * spitch], width);
+    tset(dst, o.data(), 0, o.size());
+#endif
+}
+
+static bool layer_view(const Engine & e, int T) {
+    static const bool pool_windows = getenv("MOMOE_POOL_WINDOWS") != nullptr;
+    return e.preloaded && T > 1 && !pool_windows && !e.helper && e.split.empty();
+}
+
+// the families whose recurrent layers are delta nets (their states: ssm_state, conv_state, qwen4exp's ple_state)
+static bool delta_family(const Model & m) {
+    return m.qwen4 || m.giga || !(m.nemo || m.glm5 || m.lfm || m.gemma4 || m.ling || m.ds41 || m.hy4 || m.nc);
+}
+
+// after a verify window of T tokens (T <= snap_T, run with snapshots) of which the first n_keep (>= 1) stay: the delta
+// net's state and convolution window (and qwen4exp's n-gram history) as they were after token n_keep-1 (the attention
+// caches need nothing: later positions are written again)
 static void rollback(Engine & e, int T, int n_keep) {
     Model & m = e.m;
     if (n_keep >= T) return;
     const int conv_ch = m.ssm_inner + 2 * m.ssm_groups * m.ssm_state;
-    const int cw = m.ssm_conv - 1;
+    const size_t cw = m.ssm_conv - 1, f = sizeof(float);
     for (auto & L : m.layers) {
-        if (!L.recurrent) continue;
-        const size_t D = ggml_nbytes(L.ssm_state);
-        std::vector<char> sv(D);                                                // slot s: s tokens back
-        tget(L.ssm_snap, sv.data(), (size_t) (T - n_keep) * D, D);
-        tset(L.ssm_state, sv.data(), 0, D);
-        std::vector<float> w((size_t) (cw + T) * conv_ch), st((size_t) cw * conv_ch);   // [cw + T, conv_ch], [cw, conv_ch]
-        tget(L.conv_snap, w.data(), 0, w.size() * sizeof(float));
-        for (int ch = 0; ch < conv_ch; ++ch)
-            for (int t = 0; t < cw; ++t) st[(size_t) ch * cw + t] = w[(size_t) ch * (cw + T) + n_keep + t];
-        tset(L.conv_state, st.data(), 0, st.size() * sizeof(float));
+        if (L.ple_snap) {
+            const size_t hist = (size_t) (m.ple_kernel - 1) * m.ple_ngram, hc_dim = (size_t) m.hc * m.n_embd;
+            tcopy2d(L.ple_state, L.ple_snap, n_keep * f, (hist + T) * f, hist * f, hc_dim);
+        }
+        if (!L.recurrent || !L.ssm_snap) continue;
+        const size_t D = ggml_nbytes(L.ssm_state);           // slot s: s tokens back
+        tcopy2d(L.ssm_state, L.ssm_snap, (size_t) (T - n_keep) * L.ssm_snap->nb[1], D, D, 1);
+        tcopy2d(L.conv_state, L.conv_snap, n_keep * f, (cw + T) * f, cw * f, conv_ch);
     }
 }
 
@@ -8642,7 +9110,39 @@ struct MtpGraph {
     ggml_backend_sched_t sched = nullptr;
     uint64_t used = 0;
 };
-static MtpGraph g_mtpg[4];
+static MtpGraph g_mtpg[16];                            // (copy windows: many lengths)
+
+// momoe-metal, before a prompt of more than one chunk: the kept graphs and their schedulers freed (rebuilt as they are
+// needed).  Kept, the window graphs of a long context (each scheduler's own buffers) left the next prompt's chunks
+// 30-55% slower on the M1 Ultra: Qwen4-35B with --mtp 1 read 16K prompts at 724-768 tok/s after the first, 1,046-1,065
+// with graph reuse off.  MOMOE_KEEP_GRAPHS=1: kept, as before
+static void drop_kept_graphs() {
+    static const bool keep = getenv("MOMOE_KEEP_GRAPHS") != nullptr;
+    if (keep) return;
+    for (GraphCache & g : g_gc) {
+        if (g.b.c) ggml_free(g.b.c);
+        g.b = Built();
+        g.ready = false;
+        g.used = 0;
+        g.key = {};
+        if (g.sched) { ggml_backend_sched_free(g.sched); g.sched = nullptr; }
+    }
+    for (MtpGraph & g : g_mtpg) {
+        if (g.c) ggml_free(g.c);
+        ggml_backend_sched_t sc = g.sched;
+        g = MtpGraph();
+        if (sc) ggml_backend_sched_free(sc);
+    }
+}
+// the MTP reads no kept graph takes (the prompt's): a scheduler of their own (on the engine's they reset it, and the next
+// prompt chunk's graph was set up again: the M1 Ultra read a 16K prompt at 660 tok/s with --mtp 1, 1,075 without)
+static ggml_backend_sched_t mtp_sched(Engine & e) {
+    static ggml_backend_sched_t s = nullptr;
+    if (getenv("MOMOE_MTP_MAIN_SCHED")) return e.sched;     // (a test: as before)
+    if (!s) s = ggml_backend_sched_new(e.sched_backends.data(), nullptr, (int) e.sched_backends.size(), 8192, false, true);
+    return s;
+}
+
 static MtpGraph * mtp_graph(Engine & e, int T, int n_kv) {
     static const bool off = getenv("MOMOE_NO_GRAPH_REUSE") || getenv("MOMOE_FORCE_CB");
     if (off || e.m.glm5 || !e.preloaded || e.pause || e.nostall || debug_on() || T > e.max_window + 1 ||
@@ -8702,8 +9202,10 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         in.kv_idx = ggml_new_tensor_1d(c, GGML_TYPE_I64, T);
         ggml_set_input(in.kv_idx);
     }
-    // its MoE: the experts whole (no pool), and the shared expert
+    // its MoE: the experts whole (no pool), and the shared expert; over pn's columns (the last position only: the
+    // earlier ones need only their attention rows, written above it; their outputs are not read)
     auto moe_of = [&](ggml_tensor * pn) {
+        const int T = (int) pn->ne[1];
         // its own expert count: the checkpoint's 512, also under the Coder's pruned 256
         const int64_t n_exp = L.gate_inp->ne[1];
         ggml_tensor * probs = ggml_soft_max(c, ggml_mul_mat(c, L.gate_inp, pn));
@@ -8732,6 +9234,11 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         te = te_gpu = ggml_scale(c, te, 1.0f);               // ~10 ms on the Spark for Qwen3.6)
     }
     ggml_tensor * en = norm(c, te, L.enorm, m.rms_eps);
+    // the hidden rows moved to the GPU by a node of their own (pinned below: else the scheduler ran them, and what
+    // reads them, on the CPU - Qwen4-35B's fc_h, its weight copied to the host every read, 13 ms for 64 tokens on
+    // the Spark)
+    ggml_tensor * hx = hin, * hx_gpu = nullptr;
+    if (n_cards(e) == 1 && !getenv("MOMOE_MTP_HIN_CPU")) hx = hx_gpu = ggml_scale(c, hin, 1.0f);
                                                              // hl: the next draft's input; head_in: the head's
     if (m.glm5) kpool_new(e, c, in, p0, T);                  // (its MLA block's own k-pool selection)
     if (m.glm5 || m.ling) {
@@ -8739,7 +9246,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         // own) and the MoE (the sigmoid router; its experts whole) with the shared expert; the shared head norm
         // (bailingmoe3's graph_mtp: the same with its own MLA block and the group selection)
         const int il = m.n_layer;
-        ggml_tensor * hn = norm(c, hin, L.hnorm, m.rms_eps);
+        ggml_tensor * hn = norm(c, hx, L.hnorm, m.rms_eps);
         ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, en, hn, 0));   // [n_embd, T]
         e.cur_layer = il;
         ggml_tensor * xa = norm(c, x, L.attn_norm, m.rms_eps);
@@ -8774,7 +9281,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         // post-normed; shared_head_norm: the next draft's input and the trunk's head's
         const int il = m.n_layer;
         hy4_new(e, c, in, p0, T, false);
-        ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, en, norm(c, hin, L.hnorm, m.rms_eps), 0));
+        ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, en, norm(c, hx, L.hnorm, m.rms_eps), 0));
         e.cur_layer = il;
         x = ggml_add(c, x, hy4_attn_layer(e, c, gf, L, norm(c, x, L.attn_norm, m.rms_eps), in, p0, T, n_kv));
         ggml_tensor * f = norm(c, x, L.ffn_norm, m.rms_eps);
@@ -8809,7 +9316,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         const int il = m.n_layer;
         auto gn = [&](ggml_tensor * t, ggml_tensor * w, int j) { return gated_norm(m, c, t, w, L.gn_up[j], L.gn_down[j]); };
         ggml_tensor * tx = L.nx_embd ? ggml_get_rows(c, L.nx_embd, in.tokens) : te;
-        ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, gn(tx, L.enorm, GN_E), gn(hin, L.hnorm, GN_H), 0));
+        ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, gn(tx, L.enorm, GN_E), gn(hx, L.hnorm, GN_H), 0));
         e.cur_layer = il;
         ggml_tensor * a = giga_mla_layer(e, c, gf, L, gn(x, L.attn_norm, GN_ATTN), in, p0, T, n_kv);
         x = ggml_add(c, x, gn(a, L.post_norm, GN_POST_ATTN));
@@ -8824,25 +9331,26 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         // (as fc_embedding(e) + fc_hidden(h_s)), then one layer with hyper-connections and dense attention; the next
         // draft reads the streams, the head their mix (the layer's own final mixer)
         const int64_t N = m.n_embd, H = m.hc;
-        ggml_tensor * hn = ggml_mul(c, ggml_rms_norm(c, ggml_reshape_3d(c, hin, N, H, T), m.rms_eps),
+        ggml_tensor * hn = ggml_mul(c, ggml_rms_norm(c, ggml_reshape_3d(c, hx, N, H, T), m.rms_eps),
                                     ggml_reshape_2d(c, L.hnorm, N, H));
         ggml_tensor * res = ggml_add(c, ggml_mul_mat(c, L.fc_h, hn), ggml_reshape_3d(c, ggml_mul_mat(c, L.fc_e, en), N, 1, T));
         ggml_tensor * inject = nullptr;
         ggml_tensor * a = hc_mix(e, c, res, L.hc_attn_norm, L.hc_attn_down, L.hc_attn_up, L.hc_attn_inject, &inject);
         a = attn_layer(e, c, gf, L, a, in, p0, T, n_kv);
         res = hc_combine(e, c, res, a, inject);
+        if (T > 1)                                           // (the last position on: see moe_of)
+            res = ggml_cont(c, ggml_view_3d(c, res, N, H, 1, res->nb[1], res->nb[2], (size_t) (T - 1) * res->nb[2]));
         ggml_tensor * f = hc_mix(e, c, res, L.hc_ffn_norm, L.hc_ffn_down, L.hc_ffn_up, L.hc_ffn_inject, &inject);
-        res = hc_combine(e, c, res, moe_of(f), inject);     // [N, H, T]
-        hl = ggml_cont(c, ggml_view_3d(c, res, N, H, 1, res->nb[1], res->nb[2], (size_t) (T - 1) * res->nb[2]));
+        hl = hc_combine(e, c, res, moe_of(f), inject);      // [N, H, 1]
         head_in = hc_mix(e, c, hl, m.mtp_head_norm, m.mtp_head_down, m.mtp_head_up, nullptr, nullptr);
         hl = ggml_reshape_2d(c, hl, N * H, 1);
     } else {
-        ggml_tensor * hn = norm(c, hin, L.hnorm, m.rms_eps);
+        ggml_tensor * hn = norm(c, hx, L.hnorm, m.rms_eps);
         ggml_tensor * x = ggml_mul_mat(c, L.eh_proj, ggml_concat(c, en, hn, 0));   // [n_embd, T]
         ggml_tensor * a = attn_layer(e, c, gf, L, norm(c, x, L.attn_norm, m.rms_eps), in, p0, T, n_kv);
         x = ggml_add(c, a, x);
-        x = ggml_add(c, moe_of(norm(c, x, L.post_norm, m.rms_eps)), x);
-        hl = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);
+        if (T > 1) x = ggml_view_2d(c, x, m.n_embd, 1, x->nb[1], (size_t) (T - 1) * x->nb[1]);   // (see moe_of)
+        hl = ggml_add(c, moe_of(norm(c, x, L.post_norm, m.rms_eps)), x);
         hl = norm(c, hl, L.head_norm ? L.head_norm : m.out_norm, m.rms_eps);  // the next draft's input
         head_in = hl;
     }
@@ -8858,13 +9366,13 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
     ggml_build_forward_expand(gf, best);
     ggml_build_forward_expand(gf, bp);
     ggml_build_forward_expand(gf, hl);
-    ggml_backend_sched_t sc = G ? G->sched : e.sched;
+    ggml_backend_sched_t sc = G ? G->sched : mtp_sched(e);
     ggml_backend_sched_reset(sc);
-    if (!G) ++g_sched_gen;
     if (te_gpu) {
         ggml_backend_sched_set_tensor_backend(sc, te_cpu, e.cpu);
         ggml_backend_sched_set_tensor_backend(sc, te_gpu, e.metal);
     }
+    if (hx_gpu) ggml_backend_sched_set_tensor_backend(sc, hx_gpu, e.metal);
     if (!ggml_backend_sched_alloc_graph(sc, gf)) die("cannot allocate the MTP graph");
     if (G) {
         G->c = c;
@@ -8877,7 +9385,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         G->ready = true;
     }
     }
-    ggml_backend_sched_t sched = G ? G->sched : e.sched;
+    ggml_backend_sched_t sched = G ? G->sched : mtp_sched(e);
     ggml_backend_tensor_set(in.tokens, toks, 0, (size_t) T * sizeof(int32_t));
     ggml_backend_tensor_set(hin, h, 0, (size_t) T * m.h_dim() * sizeof(float));
     std::vector<int32_t> pos;
@@ -8895,9 +9403,13 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
     }
     if (m.glm5) kpool_set(e, in, p0, T, n_kv);
     if (m.hy4) hy4_set(e, in, toks, p0, T, n_kv);
+    const double tmc = now_s();
     if (ggml_backend_sched_graph_compute(sched, gf) != GGML_STATUS_SUCCESS) die("the MTP graph failed");
     int32_t r = 0;
     ggml_backend_tensor_get(best, &r, 0, sizeof(r));
+    static const bool mtp_time = getenv("MOMOE_MTP_TIME") != nullptr;   // (a test: each read's time)
+    if (mtp_time) fprintf(stderr, "mtp T=%d %s: %.2f ms before the graph, %.2f ms in it\n", T, G && G->ready ? "kept" : "built",
+                          1000 * (tmc - tm0), 1000 * (now_s() - tmc));
     if (m.dhead) r = m.dvocab[r];
     if (prob) ggml_backend_tensor_get(bp, prob, 0, sizeof(float));
     e.t_mtp += now_s() - tm0;
@@ -9325,7 +9837,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
         // the prompt
         const bool greedy = sp.temp <= 0;
         const bool draft = mtp_k > 0 || e.lookup_max > 0;   // sampled: a draft is kept when it is the token sampled
-        const bool use_mtp = mtp_k > 0 && !e.ds.on;         // (the MTP layer: kept in step with every kept position)
+        const bool use_mtp = mtp_k > 0 && !e.ds.on && !e.df.on;         // (the MTP layer: kept in step with every kept position)
         const double t0 = now_s();
         int p = reused, next = 0;
         std::vector<float> H;                                // the new positions' hidden states (the MTP layer)
@@ -9343,6 +9855,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                 if (moved) break;
             }
         }
+        if (kHostMem && prompt.size() - reused > (size_t) e.max_batch) drop_kept_graphs();   // (momoe-metal: see there)
         for (size_t i = reused; i < prompt.size();) {
             if (sv.stop) { cancelled = true; break; }
             size_t end = std::min(prompt.size(), i + (size_t) e.max_batch);
@@ -9355,7 +9868,10 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
             const int T = (int) (end - i);
             Out o;
             o.logits = !greedy && end == prompt.size();
+            static const bool pp_time = getenv("MOMOE_PP_TIME") != nullptr;   // (a test: each prompt chunk's time)
+            const double tc = now_s();
             next = forward(e, ptoks.data() + i, T, p, &o);
+            if (pp_time) fprintf(stderr, "pp chunk at %d, %d tokens: %.1f ms (built %d)\n", p, T, 1000 * (now_s() - tc), g_built);
             if (m.has_mtp) H.insert(H.end(), o.hidden.begin(), o.hidden.end());
             if (o.logits) lg = o.last_logits;
             p += T;
@@ -9445,7 +9961,8 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                     live.pop_back();
                     return dr;
                 };
-                int lk_off = 0, lk_acc = 0;
+                int lk_off = 0, lk_acc = 0, n_win = 0;
+                double t_win = 0, t_mtp = 0, t_draft = 0;
                 auto chain = [&](int dd, int q) {
                     std::vector<int32_t> dr;
                     if (!use_mtp || pb < spec_min_p) return dr;
@@ -9461,7 +9978,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                 };
                 std::vector<int32_t> drafts = lookup(next, e.lookup_cur);
                 bool copied = !drafts.empty();
-                if (!copied) drafts = e.ds.on ? ds_draft(e, next, p) : chain(d, p);
+                if (!copied) drafts = e.ds.on ? ds_draft(e, next, p) : e.df.on ? df_draft(e, next, p) : chain(d, p);
                 int t = next;
                 bool go = emit(t);
                 while (go) {
@@ -9472,9 +9989,16 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                     Out ov;
                     ov.all = true;
                     ov.logits = !greedy;
+                    // (delta nets, windows up to snap_T: every token's state kept in the window, a failed draft
+                    // rolls back to it; else the state is copied aside and the kept tokens run again)
+                    const bool snapw = T > 1 && T <= e.snap_T;
+                    ov.snap = snapw;
                     if (T > 1 && m.ds41) ds_window(e);   // (deepseek41: its own, smaller rollback)
-                    else if (T > 1) save_state(e, e.saved);
+                    else if (T > 1 && !snapw) save_window(e);
+                    const double tw0 = now_s();
                     forward(e, W.data(), T, p, &ov);
+                    t_win += now_s() - tw0;
+                    ++n_win;
                     std::vector<int32_t> nx;                 // the next token after each kept position: the greedy
                     int n = 0;                               // one, or sampled position by position
                     for (int j = 0; j < T; ++j) {
@@ -9505,7 +10029,10 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                         // prompt ends where the server stopped, found no prefix it could continue: DeepSeek-V4.1 on the
                         // Spark read its 32,787 tokens of thinking again, 229 s, from the prompt's checkpoint)
                         if (m.ds41) ds_rollback(e, p, -1);
-                        else restore_state(e, e.saved);
+                        else if (snapw) {                // (no state from before the window: the window's first
+                            rollback(e, T, 1);           // token, already sent, stays)
+                            live.push_back(W[0]);
+                        } else restore_window(e);
                         finish = "cancel";
                         break;
                     }
@@ -9520,8 +10047,9 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                         n = k;
                     }
                     if (n + 1 < T && m.ds41) ds_rollback(e, p, n);
+                    else if (n + 1 < T && snapw) rollback(e, T, n + 1);
                     else if (n + 1 < T) {
-                        restore_state(e, e.saved);
+                        restore_window(e);
                         forward(e, W.data(), n + 1, p);
                     }
                     live.insert(live.end(), W.begin(), W.begin() + n + 1);
@@ -9534,8 +10062,9 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                         // (DeepSeek: its own rollback; the others: the state before the window and the rows again)
                         if (stop_skip && sv.stop && sent < n + 1 && T > 1 && finish && !strcmp(finish, "cancel")) {
                             if (m.ds41) ds_rollback(e, p, sent - 1);
+                            else if (snapw) rollback(e, T, sent);
                             else {
-                                restore_state(e, e.saved);
+                                restore_window(e);
                                 forward(e, W.data(), sent, p);
                             }
                             live.resize(live.size() - (size_t) (n + 1 - sent));
@@ -9546,14 +10075,23 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                     }
                     // (the MTP layer reads every kept position, a copy or not: its own cache stays in step)
                     int dn = 0;
+                    const double tm0 = now_s();
                     if (use_mtp) dn = mtp_forward(e, ov.hidden.data(), nx.data(), n + 1, p + 1, hc, &pb);
+                    const double tm1 = now_s();
+                    t_mtp += tm1 - tm0;
                     drafts = lookup(nx[n], e.lookup_cur);
                     copied = !drafts.empty();
-                    if (!copied) drafts = e.ds.on ? ds_draft(e, nx[n], p + n + 1) : chain(dn, p + n + 1);
+                    if (!copied) drafts = e.ds.on ? ds_draft(e, nx[n], p + n + 1) : e.df.on ? df_draft(e, nx[n], p + n + 1)
+                                                        : chain(dn, p + n + 1);
+                    t_draft += now_s() - tm1;
                     p += n + 1;
                     t = nx[n];
                 }
                 if (lk_off > 0) fprintf(stderr, "momoe serve: copy drafts accepted %d of %d\n", lk_acc, lk_off);
+                fprintf(stderr, "momoe serve: %d windows: %.0f ms in them, %.0f ms in the MTP layer's reads, %.0f ms drafting\n",
+                        n_win, 1000 * t_win, 1000 * t_mtp, 1000 * t_draft);
+                if (e.df.on && e.df.calls)
+                    fprintf(stderr, "momoe serve: DFlash: %llu drafts, %.2f ms each\n", (unsigned long long) e.df.calls, 1000 * e.df.t / e.df.calls);
             } else {
                 int t = next;
                 while (emit(t)) {
@@ -9616,6 +10154,13 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
 
 // ------------------------------------------------------------------------------------------------ main
 int main(int argc, char ** argv) {
+#if !defined(MOMOE_CUDA)
+    // ggml-metal's residency sets off (MOMOE_METAL_RESIDENCY=1: on).  With them, a server that had run a while read and
+    // wrote slower: the M1 Ultra (macOS 15), Qwen4-35B, after a benchmark's chats and 4K/16K prompts, 58.5 tok/s new
+    // code, 54.0 prose and 4.8 s to a 2.5K prompt's first token against 65.1, 65.2 and 2.2 s without; with --mtp 1 its
+    // 16K prompts fell to 724-768 tok/s from 1,046.  Fresh, the same either way
+    if (!getenv("MOMOE_METAL_RESIDENCY")) setenv("GGML_METAL_NO_RESIDENCY", "1", 0);
+#endif
     ggml_log_set([](ggml_log_level level, const char * text, void *) {   // (ggml's debug lines: one per token with
         if (level != GGML_LOG_LEVEL_DEBUG || getenv("MOMOE_GGML_DEBUG")) fputs(text, stderr);   // CUDA graphs)
     }, nullptr);
@@ -9651,6 +10196,9 @@ int main(int argc, char ** argv) {
         else if (a == "--mtp-gguf") e.mtp_gguf = next();
         else if (a == "--engram") e.engram = next();
         else if (a == "--dspark") e.ds.path = next();        // (deepseek41: its DSpark drafter's GGUF)
+        else if (a == "--dflash") e.df.path = next();        // (qwen4exp: a DFlash 2 drafter's GGUF)
+        else if (a == "--dflash-draft") e.df.n_draft = atoi(next());   // (its drafts a block: 3, llama.cpp's n_max)
+        else if (a == "--dflash-pmin") e.df.p_min = (float) atof(next());   // (a draft stops below this share: 0, none)
         else if (a == "--dspark-conf") e.ds.conf_min = (float) atof(next());
         else if (a == "--nostall") nostall_arg = next();
         else if (a == "--nostall-every") nostall_every = std::max(0, atoi(next()));
@@ -9686,8 +10234,15 @@ int main(int argc, char ** argv) {
         if (mtp_k > 0) die("--dspark and --mtp: one drafter at a time");
         mtp_k = 8;                                           // (the windows' room until the file's block size is read)
     }
-    e.load_mtp = mtp_k > 0 && e.ds.path.empty();
+    if (!e.df.path.empty()) {                                // DFlash 2: windows of the last token and its block's drafts
+        if (mtp_k > 0 || !e.ds.path.empty()) die("--dflash: one drafter at a time");
+        if (!serve && !bench_window) die("--dflash: for the server only (--serve)");
+        if (e.df.n_draft <= 0) e.df.n_draft = 3;
+        mtp_k = std::min(e.df.n_draft, 15);                  // (the windows' room: checked against the file's block)
+    }
+    e.load_mtp = mtp_k > 0 && e.ds.path.empty() && e.df.path.empty();
     e.max_window = std::max({2, mtp_k + 1, e.lookup_max + 1});
+    e.draft_window = mtp_k > 0 ? mtp_k + 1 : 0;
     e.lookup_cur = std::min(8, std::max(1, e.lookup_max));
     if (getenv("MOMOE_DIRECT")) g_direct = true;
     bool small_uma = false;                                  // a unified-memory machine under 16 GiB (uma_small)
@@ -9731,6 +10286,11 @@ int main(int argc, char ** argv) {
         load_dspark(e);
         if (e.ds.block > mtp_k) die("--dspark: a drafter block longer than 8 (not done)");
         mtp_k = e.ds.block;
+    }
+    if (!e.df.path.empty()) {
+        load_dflash2(e);
+        if (e.df.n_draft > e.df.block - 1) die("--dflash-draft: more drafts than the drafter's block has");
+        mtp_k = e.df.n_draft;
     }
     if ((e.helper || !e.split.empty()) && e.m.nemo) e.hybrid = false;   // (Nemotron beside a layer split: not measured)
     if (e.uma && e.m.glm5) e.hybrid = false;                 // (glm5-next on the DGX Spark: its pool, as measured there)
@@ -9781,7 +10341,7 @@ int main(int argc, char ** argv) {
         cuda_graphs_off = true;                             // splits, instantiating them ran out of VRAM (12 GB card;
     }                                                       // MOMOE_CUDA_GRAPHS=1: on anyway); and for kept graphs
 #endif
-    if (mtp_k > 0 && !e.m.has_mtp && !e.ds.on) die("--mtp: this model file has no MTP layer");
+    if (mtp_k > 0 && !e.m.has_mtp && !e.ds.on && !e.df.on) die("--mtp: this model file has no MTP layer");
     e.readers.device = e.device;
     e.fillers.device = e.device;
     if (e.hybrid) e.fillers.start(getenv("MOMOE_FILLERS") ? atoi(getenv("MOMOE_FILLERS")) : 2);
@@ -9877,13 +10437,41 @@ int main(int argc, char ** argv) {
     }
     const double t_prompt = now_s() - t0;
     if (bench_window) {                                       // the cost of a window of T tokens (verify windows)
+        if (getenv("MOMOE_BENCH_DFLASH")) {                  // the DFlash drafter's drafts (a test)
+            if (!e.df.on) die("MOMOE_BENCH_DFLASH: no drafter (--dflash)");
+            for (int r = 0; r < 3; ++r) df_draft(e, prompt.back(), p);
+            std::vector<double> ts;
+            for (int r = 0; r < 15; ++r) { const double a = now_s(); df_draft(e, prompt.back(), p); ts.push_back(now_s() - a); }
+            std::sort(ts.begin(), ts.end());
+            fprintf(stderr, "momoe-metal: DFlash draft of %d: %.2f ms\n", e.df.n_draft, 1000 * ts[7]);
+            quit(0);
+        }
+        if (getenv("MOMOE_BENCH_MTP")) {                     // the MTP layer's reads of T positions (a test)
+            if (!e.m.has_mtp) die("MOMOE_BENCH_MTP: no MTP layer (--mtp 1)");
+            const int only = atoi(getenv("MOMOE_BENCH_MTP"));
+            for (int T : {1, 2, 4, 8, 16, 32, 64}) {
+                if (only > 1 && T != only) continue;
+                if (T > e.max_window + 1) break;
+                std::vector<float> hh((size_t) T * e.m.h_dim(), 0.01f), ho;
+                std::vector<int32_t> tk(T, prompt.back());
+                for (int r = 0; r < 3; ++r) mtp_forward(e, hh.data(), tk.data(), T, p, ho);
+                std::vector<double> ts;
+                for (int r = 0; r < 15; ++r) { const double a = now_s(); mtp_forward(e, hh.data(), tk.data(), T, p, ho); ts.push_back(now_s() - a); }
+                std::sort(ts.begin(), ts.end());
+                fprintf(stderr, "momoe-metal: MTP read of %d: %.2f ms\n", T, 1000 * ts[7]);
+            }
+            quit(0);
+        }
         const int t_only = getenv("MOMOE_BENCH_T") ? atoi(getenv("MOMOE_BENCH_T")) : 0;   // (one window size: profiling)
         const int t_max = std::max(8, t_only);
         std::vector<int32_t> w(t_max, prompt.back());
+        if (getenv("MOMOE_BENCH_REAL"))                      // (distinct tokens: the prompt's last ones, their own experts)
+            for (int i = 0; i < t_max && i < (int) prompt.size(); ++i) w[i] = prompt[prompt.size() - t_max + i];
         for (int T = t_only ? t_only : 1; T <= (t_only ? t_only : 8); ++T) {
             Out o;                                            // MOMOE_BENCH_ALL / _SNAP: as a verify window
             o.all = getenv("MOMOE_BENCH_ALL") != nullptr;
             o.snap = getenv("MOMOE_BENCH_SNAP") != nullptr && T > 1;
+            if (o.snap && T > e.snap_T) die("MOMOE_BENCH_SNAP: windows past the snapshots' room (--lookup 8)");
             Out * op = (o.all || o.snap) ? &o : nullptr;
             for (int r = 0; r < 3; ++r) forward(e, w.data(), T, p, op);   // warm-up (the state is overwritten: timing only)
             std::vector<double> ts;
@@ -9990,7 +10578,7 @@ int main(int argc, char ** argv) {
             ov.all = true;
             ov.snap = false;             // snapshots in the window cost 19-30 ms (M4): the state is copied aside instead
             if (T > 1 && e.m.ds41) ds_window(e);           // (deepseek41: its own, smaller rollback)
-            else if (T > 1) save_state(e, e.saved);   // and the window is run again up to the last accepted token if a draft fails
+            else if (T > 1) save_window(e);   // and the window is run again up to the last accepted token if a draft fails
             const double f0 = now_s();
             forward(e, W.data(), T, p, &ov);
             t_win[std::min(T, 5)] += now_s() - f0;
@@ -10003,7 +10591,7 @@ int main(int argc, char ** argv) {
             const double r0 = now_s();
             if (n + 1 < T && e.m.ds41) ds_rollback(e, p, n);
             else if (n + 1 < T) {                             // a draft failed: the state as before the window, then the
-                restore_state(e, e.saved);                    // accepted tokens again (their K/V are rewritten too)
+                restore_window(e);                    // accepted tokens again (their K/V are rewritten too)
                 forward(e, W.data(), n + 1, p);
                 ++redone;
             }
