@@ -10270,7 +10270,7 @@ int main(int argc, char ** argv) {
         cuda_graphs_off = true;                             // splits, instantiating them ran out of VRAM (12 GB card;
     }                                                       // MOMOE_CUDA_GRAPHS=1: on anyway); and for kept graphs
 #endif
-    if (mtp_k > 0 && !e.m.has_mtp && !e.ds.on) die("--mtp: this model file has no MTP layer");
+    if (mtp_k > 0 && !e.m.has_mtp && !e.ds.on && !e.df.on) die("--mtp: this model file has no MTP layer");
     e.readers.device = e.device;
     e.fillers.device = e.device;
     if (e.hybrid) e.fillers.start(getenv("MOMOE_FILLERS") ? atoi(getenv("MOMOE_FILLERS")) : 2);
