@@ -1172,6 +1172,7 @@ struct Engine {
     // last lookup_min tokens, up to N a window (lookup_cur, adapted: doubled after a window kept whole, halved after a
     // miss); the model's draft layer (--mtp) drafts where nothing matches
     int lookup_max = 0, lookup_min = 3, lookup_cur = 8;
+    int draft_window = 0;                                    // a drafter's window (MTP, DSpark, DFlash: its drafts + 1)
     int snap_T = 0;                                          // verify windows up to snap_T tokens keep per-token states
                                                              // (a failed draft rolls back, no second run)
     ggml_backend_t metal = nullptr, cpu = nullptr;
@@ -3254,7 +3255,10 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     // MOMOE_SNAP_MAX (16) tokens at most (longer windows: the state copied aside, the kept tokens run again)
     e.snap_T = 0;
     if (e.max_window > 1 && delta_family(m) && !getenv("MOMOE_NO_SNAP"))
-        e.snap_T = std::min(e.max_window, getenv("MOMOE_SNAP_MAX") ? std::max(2, atoi(getenv("MOMOE_SNAP_MAX"))) : 16);
+        // (a drafter's windows; copy drafting's longer ones, mostly kept whole, the saved state: 16 slots of
+        // Flash-Next's state were 1.28 GiB more on the M1 Ultra, and its expert pool lost 18%)
+        e.snap_T = std::min(e.draft_window > 0 ? e.draft_window : e.max_window,
+                            getenv("MOMOE_SNAP_MAX") ? std::max(2, atoi(getenv("MOMOE_SNAP_MAX"))) : 16);
     for (int il = 0; il < m.n_layer; ++il) {
         Layer & L = m.layers[il];
         ggml_context * cs = css[L.dev];
@@ -10238,6 +10242,7 @@ int main(int argc, char ** argv) {
     }
     e.load_mtp = mtp_k > 0 && e.ds.path.empty() && e.df.path.empty();
     e.max_window = std::max({2, mtp_k + 1, e.lookup_max + 1});
+    e.draft_window = mtp_k > 0 ? mtp_k + 1 : 0;
     e.lookup_cur = std::min(8, std::max(1, e.lookup_max));
     if (getenv("MOMOE_DIRECT")) g_direct = true;
     bool small_uma = false;                                  // a unified-memory machine under 16 GiB (uma_small)
