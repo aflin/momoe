@@ -2418,7 +2418,11 @@ static void ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor * 
         static_assert(MMVQ_MAX_BATCH_SIZE == MMVF_MAX_BATCH_SIZE);
         if (ne2 <= MMVQ_MAX_BATCH_SIZE) {
             if (ggml_is_quantized(src0->type)) {
-                const int mmvq_mmid_max = get_mmvq_mmid_max_batch(src0->type, cc);
+                // Momoe: MOMOE_MMVQ_MMID_MAX=N caps the batch the per-(token, expert) kernel takes (a test: past
+                // it MMQ groups the batch's tokens by expert and reads each expert once); unset, ggml's own table
+                static const int momoe_mmid_cap = getenv("MOMOE_MMVQ_MMID_MAX") ? atoi(getenv("MOMOE_MMVQ_MMID_MAX")) : -1;
+                const int mmvq_mmid_max = momoe_mmid_cap >= 0 ? std::min(momoe_mmid_cap, get_mmvq_mmid_max_batch(src0->type, cc))
+                                                              : get_mmvq_mmid_max_batch(src0->type, cc);
                 if (ne2 <= mmvq_mmid_max) {
                     ggml_cuda_mul_mat_vec_q(ctx, src0, src1, ids, dst);
                     return;
