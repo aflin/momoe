@@ -10150,6 +10150,13 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
 
 // ------------------------------------------------------------------------------------------------ main
 int main(int argc, char ** argv) {
+#if !defined(MOMOE_CUDA)
+    // ggml-metal's residency sets off (MOMOE_METAL_RESIDENCY=1: on).  With them, a server that had run a while read and
+    // wrote slower: the M1 Ultra (macOS 15), Qwen4-35B, after a benchmark's chats and 4K/16K prompts, 58.5 tok/s new
+    // code, 54.0 prose and 4.8 s to a 2.5K prompt's first token against 65.1, 65.2 and 2.2 s without; with --mtp 1 its
+    // 16K prompts fell to 724-768 tok/s from 1,046.  Fresh, the same either way
+    if (!getenv("MOMOE_METAL_RESIDENCY")) setenv("GGML_METAL_NO_RESIDENCY", "1", 0);
+#endif
     ggml_log_set([](ggml_log_level level, const char * text, void *) {   // (ggml's debug lines: one per token with
         if (level != GGML_LOG_LEVEL_DEBUG || getenv("MOMOE_GGML_DEBUG")) fputs(text, stderr);   // CUDA graphs)
     }, nullptr);
