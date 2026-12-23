@@ -9989,6 +9989,22 @@ int main(int argc, char ** argv) {
     }
     const double t_prompt = now_s() - t0;
     if (bench_window) {                                       // the cost of a window of T tokens (verify windows)
+        if (getenv("MOMOE_BENCH_MTP")) {                     // the MTP layer's reads of T positions (a test)
+            if (!e.m.has_mtp) die("MOMOE_BENCH_MTP: no MTP layer (--mtp 1)");
+            const int only = atoi(getenv("MOMOE_BENCH_MTP"));
+            for (int T : {1, 2, 4, 8, 16, 32, 64}) {
+                if (only > 1 && T != only) continue;
+                if (T > e.max_window + 1) break;
+                std::vector<float> hh((size_t) T * e.m.h_dim(), 0.01f), ho;
+                std::vector<int32_t> tk(T, prompt.back());
+                for (int r = 0; r < 3; ++r) mtp_forward(e, hh.data(), tk.data(), T, p, ho);
+                std::vector<double> ts;
+                for (int r = 0; r < 15; ++r) { const double a = now_s(); mtp_forward(e, hh.data(), tk.data(), T, p, ho); ts.push_back(now_s() - a); }
+                std::sort(ts.begin(), ts.end());
+                fprintf(stderr, "momoe-metal: MTP read of %d: %.2f ms\n", T, 1000 * ts[7]);
+            }
+            quit(0);
+        }
         const int t_only = getenv("MOMOE_BENCH_T") ? atoi(getenv("MOMOE_BENCH_T")) : 0;   // (one window size: profiling)
         const int t_max = std::max(8, t_only);
         std::vector<int32_t> w(t_max, prompt.back());
