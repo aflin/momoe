@@ -261,6 +261,35 @@ token, so the next-layer predictions no longer hide them. With drafting (`--mtp 
 pauses): 8.8-9.0 -> 15.1-15.2 tok/s, but the answers differ after 3 tokens and no-stall's (memoized and DP variants
 of the function) drafts better (3.81 tokens per window against 3.26): that comparison is not like for like.
 
+## Drafting: copy drafting, DFlash 2, verify windows (2026-12-22/23)
+
+The server (`--serve`) drafts with any of these; each window of drafted tokens is checked in one pass and only what
+the model would have written itself is kept.
+
+| Option | What it does |
+| --- | --- |
+| `--mtp N` (`--mtp-gguf FILE`) | the model's MTP layer drafts N tokens |
+| `--lookup N --lookup-min M` | copy drafting: when the last M tokens appeared before in the conversation, up to N of the tokens that followed them are the draft (the length doubles after a window kept whole, halves after one cut short); setup's `--lookup 64 --lookup-min 12`; with a drafter, copying is tried first |
+| `--dflash FILE` | a DFlash 2 block drafter (qwen4exp: Qwen4-35B-A3B, Qwen3.8-Flash-Next), fed the target's layer inputs inside its own graph; the drafter's matrices loaded as F16 when the file's are BF16 |
+| `--dflash-draft N` | drafts per block (3; Flash-Next on the Spark: 7) |
+| `--dflash-pmin F` | a draft stops where the selector's choice holds less than F of its row (0: the whole block; setup 0.5) |
+
+Verify windows (all drafters): the delta-net families keep each window token's recurrent state, written by the
+kernel itself into snapshot slots (the fused GATED_DELTA_NET + CPY), so a failed draft rolls back without running the
+kept tokens again; the slots are sized to the drafter's window (copy drafting's longer windows, mostly kept whole, save
+the state before the window instead: on the GPU with momoe-cuda). Preloaded on one card, windows of 2-31 tokens read the
+layer's own experts, not the pool's slots. The MTP layer's hidden input is moved to the GPU by a pinned node. On Metal
+the grouped expert kernel starts at 12 tokens for verify windows (ggml's 32 elsewhere), ggml-metal's residency sets
+are off (a server that ran a while slowed with them), and the kept graphs are freed before a prompt of more than one
+chunk.
+
+Switches for tests (unset: the defaults above): `MOMOE_NO_SNAP`, `MOMOE_SNAP_MAX=N`, `MOMOE_POOL_WINDOWS`,
+`MOMOE_MTP_HIN_CPU`, `MOMOE_METAL_MMID_MIN=N`, `MOMOE_METAL_RESIDENCY=1`, `MOMOE_KEEP_GRAPHS=1`, `MOMOE_DFLASH_PMIN`,
+`MOMOE_DFLASH_MIXED` (the attention mixes as the drafter's features); timings: `MOMOE_PP_TIME`, `MOMOE_MTP_TIME`, and
+for `--bench-window`: `MOMOE_BENCH_T=N`, `MOMOE_BENCH_ALL`, `MOMOE_BENCH_SNAP`, `MOMOE_BENCH_REAL`, `MOMOE_BENCH_MTP`,
+`MOMOE_BENCH_DFLASH`; `MOMOE_CLEAN_EXIT` (a normal exit, for profilers). Measured: the README's drafting table and
+design/benchmark-notes.md.
+
 ## Next
 
 - Flash-Next: speed (~100 ms per token with the experts in memory, about 35 ms of weight

@@ -30,7 +30,7 @@ the menu, name the family: `./momoe setup --family flint`. Then, in the `momoe` 
 ./momoe status                 # what is running, and its address (http://127.0.0.1:8080/v1 by default)
 ./momoe stop
 ./momoe start flint-ud-iq3_xxs # start a config again later (./momoe list shows them)
-./update.sh                    # the newest MoMoE; compiles again only what changed
+./update.sh                    # the newest MoMoE (a release: the newest release; a clone: git pull), keeps your models
 ```
 
 Any OpenAI- or Anthropic-compatible app can use the address `momoe status` shows. More in [Install](#install),
@@ -113,10 +113,10 @@ ahead and checks them in one step). "-" = not tried.
 | Model, size | PC | Spark | Jetson | M1 Ultra | M4 Air |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Qwen3.8-Flash-Next IQ3_XXS | 57.9* | 35.5 | - | 38.2 | 7.9* |
-| Qwen4-35B-A3B UD-Q4_K_XL | 117.1* | 57.0 | - | 63.5 | 25.5 (UD-IQ3_XXS) |
+| Qwen4-35B-A3B UD-Q4_K_XL | 117.1* | 65.4* | - | 63.5 | 25.5 (UD-IQ3_XXS) |
 | Flash-Next Coder IQ1_M | 54.8* | 33.3 | - | 48.9* | 12.4* |
 | Swift 1.5 IQ3_XXS | 63.4* | 34.6 | - | 37.9 | 11.4* (IQ2_XS) |
-| Flash-Next (Unsloth) UD-IQ4_XS | 18.4* | 30.2 | - | 19.0* | 6.1* |
+| Flash-Next (Unsloth) UD-IQ4_XS | 18.4* | 41.9* | - | 19.0* | 6.1* |
 | Qwen3.6-35B-A3B (Unsloth) UD-IQ4_XS | 158.7* | 125.2* | - | 129.3* | 56.5* |
 | Qwen3.6-35B-A3B (bartowski) IQ4_XS | 157.5* | 123.6* | - | 117.1* | 60.2* |
 | Ornith-1.5-35B-A3B IQ4_XS | 128.8* | 104.1* | - | 92.7* | 49.3* |
@@ -147,6 +147,33 @@ slower. A longer conversation makes each new token cost more, and a larger conte
 experts: in a Claude Code session, Ornith-1.5-35B on the PC wrote about 85 tok/s at 40K tokens of conversation and
 55-60 at 100K. Notes per model (how fast prompts are read, drafting, the files): [design/model-notes.md](design/model-notes.md).
 How each number was measured: [design/benchmark-notes.md](design/benchmark-notes.md).
+
+### Drafting on the Spark
+
+Setup turns drafting on where the graphics card shares the computer's memory (the DGX Spark). Qwen4 drafts with its
+MTP layer, Unsloth's Flash-Next with a DFlash 2 drafter (a small extra model that guesses several tokens at once), and
+both with copy drafting: when the answer repeats text from the conversation, as when rewriting a file, the next tokens
+are copied from it and checked in one step. Writing new code, rewriting a 170-line file, and prose, in tokens per
+second, measured on the same day:
+
+| Model on the Spark | New code | Rewrite | Prose |
+| --- | ---: | ---: | ---: |
+| Qwen4-35B-A3B UD-Q4_K_XL, MoMoE without drafting | 55.2 | 52.7 | 56.2 |
+| Qwen4-35B-A3B, MoMoE with setup's drafting | 78.3 | 446.8 | 66.6 |
+| Qwen4-35B-A3B, llama.cpp, its best drafting here | 104.5 | 322.7 | 68.5 |
+| Qwen4-35B-A3B, Nibbler 0.4.12 (NVIDIA's NVFP4 model) | 248.5 | 1370.6 | 124.3 |
+| Qwen3.8-Flash-Next (Unsloth) UD-IQ4_XS, MoMoE without drafting | 27.2 | 28.3 | 26.6 |
+| Qwen3.8-Flash-Next (Unsloth) UD-IQ4_XS, MoMoE with setup's drafting | 70.0 | 237.2 | 37.5 |
+
+llama.cpp's best differs by task (its DFlash 2 drafter for new code, MTP with copying for the rewrite). Nibbler runs
+NVIDIA's own 4-bit model with hand-written kernels for this one model. How these were measured:
+[design/benchmark-notes.md](design/benchmark-notes.md#drafting-on-the-spark-2026-12-23).
+
+On a Mac, drafting pays only when every expert stays in memory beside the drafter. A 64 GB Mac gives the GPU 48 GiB by
+default, which every expert of Flash-Next IQ3_XXS just fills, so setup leaves drafting off there. With a 16K context
+instead of 32K, the DFlash 2 drafter fits too and writes code 1.6 times as fast (63.6 against 38.8 tok/s; with copy
+drafting, it rewrites a file 3.3 times as fast). More context and drafting together need a higher GPU memory limit (`sudo sysctl iogpu.wired_limit_mb=...`,
+until the next restart), which is yours to weigh against what else the Mac runs.
 
 ### Against llama.cpp on the same machine
 
@@ -231,7 +258,8 @@ On Windows with an NVIDIA card, in PowerShell:
 irm https://rampart.dev/install-momoe.ps1 | iex
 ```
 
-It installs into `momoe` in your home folder. Running it again updates MoMoE and keeps your models and settings. The
+It installs into `momoe` in your home folder. Running it again, or `./update.sh` in that folder, updates MoMoE to the
+newest release and keeps your models, settings and Python packages. The
 NVIDIA card needs to be an RTX 20 series or newer with a current driver; the installer says if yours needs an update.
 
 ### From source

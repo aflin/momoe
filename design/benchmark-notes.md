@@ -124,9 +124,11 @@ the PC's Flash-Next wrote 65.5-76.7 here against 57.9 in the speed table). The P
 ## Drafting per model
 
 \* in the tables: the model's own multi-token-prediction (MTP) layer proposes up to 3 or 4 tokens ahead and the model
-checks them in one pass, keeping only what it would have written itself. Without \*: the Flash-Next family on the
-Spark, and Flash-Next IQ3_XXS and Swift on the M1 Ultra (where every expert fits only without the draft layer, which
-measured faster) were measured without it, LFM has no MTP layer, and MoMoE does not yet draft with Bolt's.
+checks them in one pass, keeping only what it would have written itself (on the Spark, Qwen4 and Unsloth's
+Flash-Next also with copy drafting, and Flash-Next with a DFlash 2 drafter instead of its MTP layer: below). Without
+\*: the other Flash-Next sizes on the Spark, and Flash-Next IQ3_XXS and Swift on the M1 Ultra (where every expert fits
+only without the draft layer, which measured faster) were measured without it, LFM has no MTP layer, and MoMoE does not
+yet draft with Bolt's.
 
 Ornith-122B drafts only where (nearly) every expert is in memory, and setup adds `--mtp 3` only there (the Spark 26.4
 -> 33.2 tok/s, the M1 Ultra 16.4 -> 19.8): on the PC the CPU computes the experts the card does not hold and drafting
@@ -213,3 +215,36 @@ every card); setup splits GLM-5.3-Flash and MiniMax M3.1 Flash by itself across 
 UD-IQ2_XXS: 4.5 tok/s on both against 3.8 on the 4070 Ti alone; MiniMax: 2.9-3.8 against 1.4 with the copies
 ([2026-11-04-glm53-pc](../bench/results/2026-11-04-glm53-pc/README.md),
 [2026-11-03-minimax31](../bench/results/2026-11-03-minimax31/README.md)).
+
+## Drafting on the Spark (2026-12-23)
+
+The README's drafting table: one request per task, thinking off, greedy (temperature 0), streamed, the rate taken by
+the client from the first to the last token: a new LRU cache class in Python (900 tokens), a 168-line Python file
+rewritten with one variable renamed (2,466 tokens), a short story (600-800 tokens). The DGX Spark, one engine at a time.
+MoMoE with the config setup writes (UD-Q4_K_XL: `--mtp 1 --mtp-gguf MTP/mtp-Qwen4-35B-A3B-Q8_0.gguf --lookup 64
+--lookup-min 12`; Unsloth's Flash-Next UD-IQ4_XS: `--dflash Qwen3.8-Flash-Next-DFlash2-Q4_K_M.gguf --dflash-draft 7
+--dflash-pmin 0.5 --lookup 64 --lookup-min 12`), the second run after a start (the first reads the model files from
+the SSD). llama.cpp e251ff1fd (2026-12-22): `llama-server`, every layer on the GPU, its best setting per task of none,
+`--spec-type ngram-mod`, `draft-mtp,ngram-mod` (the same MTP file), `draft-dflash2` and `draft-dflash2,ngram-mod` (the
+same drafter file as MoMoE's). Nibbler 0.4.12 built from source, its own files (NVIDIA's NVFP4 checkpoint, its DFlash 2
+drafter), `--ctx 32768 --slots 1 --kv-gib 4`.
+
+- The drafter files are conversions by others of the drafters' published weights: incoai's GGUF of its Flash-Next
+  drafter, gufo-org's of RadixArk's Qwen4 drafter. Each drafts as llama.cpp's port does: the same tokens kept per
+  verify step (Qwen4: 2.46 against 2.39 on the rewrite, 1.73 against 1.74 on prose).
+- Greedy text with drafting is not byte for byte the text without it: verifying several tokens in one batch changes
+  near-ties (llama.cpp's MTP drafting parts the same way). The rewrite was the same with and without drafting in every
+  run; new code and prose part at a near-tie (Qwen4: character 968 of 3,587 and 6 of 2,582).
+- The server benchmark (`tools/strata_bench.py`, medians of three), the same configs: Qwen4 chat 52.5 -> 65.4 tok/s,
+  agent turns 45.6 -> 54.0, prompts at 4K / 16K 2,076 / 2,000 -> 1,955 / 1,856; Flash-Next chat 29.5 -> 41.9, agent
+  26.0 -> 32.2, prompts 1,062 / 1,037 -> 1,076 / 1,033.  The speed table's Spark rows for these two are its chat speed.
+- Where the engine time went before this work: a failed draft ran the kept tokens again; windows of 9-31 tokens read
+  the expert pool's every slot (a 16-token window 81 ms, now 30); the MTP layer's first products ran on the CPU (a
+  64-token read 13 ms, now 3.3). Step by step in the commits of 2026-12-22 and 23.
+
+A 64 GB Mac (the M1 Ultra, macOS 15): Metal lets the GPU hold 48 GiB, and MoMoE keeps 3% of it free. Flash-Next
+IQ3_XXS with every expert in memory allocates 46.4 GiB at 32K context: 38.9 / 35.8 / 38.0 tok/s on the three tasks
+(the speed table's 38.2). The DFlash 2 drafter adds 0.67 GiB, the MTP layer 1.10; then the pool holds only 83-98% of
+the experts, every draft reads the rest from the SSD, and drafting is slower (29.5-29.9 on new code). At 16K context
+the drafter fits beside every expert (46.55 GiB): 63.6 / 58.0 / 36.7, with copy drafting 63.6 / 116.2 / 36.8. A
+higher limit (`iogpu.wired_limit_mb`) would allow both at a larger context; not measured.

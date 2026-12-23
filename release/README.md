@@ -27,7 +27,7 @@ The macOS release has its own script, `release/build-macos.sh` (no Docker): see 
 
 ## What is in the tar.gz
 
-The source tree at HEAD (only what is committed), with:
+What a user runs of the source tree at HEAD (only what is committed; `release/lean.py` leaves the rest out), with:
 
 | Folder | Engine | Built for |
 |---|---|---|
@@ -44,11 +44,25 @@ Ornith-1.5 correctly and DeepSeek's started; neither was run on such a machine.
 
 Each folder's `BUILD.json` is the stamp setup.py writes when it compiles an engine itself, marked
 `"release": true`. setup.py finds the engines built for this source and does not compile them, so a PC
-needs no compiler and no CUDA toolkit. It compiles anyway, as before, in these cases:
+needs no compiler and no CUDA toolkit.
 
-- a card outside the release's architectures;
-- a CPU without AVX2;
-- a `git pull` or edit that changes the engines' source.
+`release/lean.py` (run by each package step) writes every engine's source hash into the package's `RELEASE.json`
+(`"sources"`; setup.py's `source_hash` reads them there) and leaves out the engines' C++/CUDA sources, the
+benchmarks and their results, the design notes, the tests, the docs (all but the five `tools/strata_bench.py`
+reads), the CI, Docker and Nix files, and the other system's launchers; every LICENSE / NOTICE file stays. 0.1.2's
+x86_64 CUDA 13 package: 979 MB -> 838 MB unpacked. A release therefore compiles nothing: a card outside its
+architectures, a CPU without AVX2, AMD and Intel install from source, and setup says so.
+
+The engines' GPU code is compressed for size (`--compress-mode=size`, as ggml's; Strata's engines got nvcc's default
+before, a third larger): `momoe` 484 -> 152 MB, `momoe-q4` 359 -> 144, `strata-dsv41` 219 -> 29 (x86_64, CUDA 13).
+The instructions are the same (`cuobjdump -sass` of a kernel file, both ways, differs only in its "compressed" line);
+the engines started in the same time on an RTX 3060. The x86_64 CUDA 13 download: 910.6 MB (0.1.1) -> 729.4 MB;
+aarch64: 752.8 -> 633.0 MB.
+
+Updating an unpacked release: `./update.sh` in its folder reads the newest version from the release's
+`install-manifest.txt`, stops a running model, runs the release's `install-momoe.sh` for that folder (the models,
+packs, configs, logs and `.venv` move into the new version; the old one stays as `<folder>.previous`), then
+`setup.py --update`. The one-line installer run again does the same.
 
 `RELEASE.json` names the version, commit, CUDA version and architectures; `THIRD_PARTY_NOTICES.md` holds
 the licenses of the code compiled into the engines (all MIT).
