@@ -8954,6 +8954,9 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         ggml_backend_sched_set_tensor_backend(sc, te_cpu, e.cpu);
         ggml_backend_sched_set_tensor_backend(sc, te_gpu, e.metal);
     }
+    // the hidden rows on the GPU (else the scheduler put the input, and what reads it, on the CPU: Qwen4-35B's fc_h,
+    // its weight copied to the host every read, 13 ms for a 64-token read on the Spark)
+    if (n_cards(e) == 1 && !getenv("MOMOE_MTP_HIN_CPU")) ggml_backend_sched_set_tensor_backend(sc, hin, e.metal);
     if (!ggml_backend_sched_alloc_graph(sc, gf)) die("cannot allocate the MTP graph");
     if (G) {
         G->c = c;
