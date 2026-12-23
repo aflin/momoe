@@ -9107,6 +9107,15 @@ struct MtpGraph {
     uint64_t used = 0;
 };
 static MtpGraph g_mtpg[16];                            // (copy windows: many lengths)
+// the MTP reads no kept graph takes (the prompt's): a scheduler of their own (on the engine's they reset it, and the next
+// prompt chunk's graph was set up again: the M1 Ultra read a 16K prompt at 660 tok/s with --mtp 1, 1,075 without)
+static ggml_backend_sched_t mtp_sched(Engine & e) {
+    static ggml_backend_sched_t s = nullptr;
+    if (getenv("MOMOE_MTP_MAIN_SCHED")) return e.sched;     // (a test: as before)
+    if (!s) s = ggml_backend_sched_new(e.sched_backends.data(), nullptr, (int) e.sched_backends.size(), 8192, false, true);
+    return s;
+}
+
 static MtpGraph * mtp_graph(Engine & e, int T, int n_kv) {
     static const bool off = getenv("MOMOE_NO_GRAPH_REUSE") || getenv("MOMOE_FORCE_CB");
     if (off || e.m.glm5 || !e.preloaded || e.pause || e.nostall || debug_on() || T > e.max_window + 1 ||
@@ -9330,9 +9339,8 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
     ggml_build_forward_expand(gf, best);
     ggml_build_forward_expand(gf, bp);
     ggml_build_forward_expand(gf, hl);
-    ggml_backend_sched_t sc = G ? G->sched : e.sched;
+    ggml_backend_sched_t sc = G ? G->sched : mtp_sched(e);
     ggml_backend_sched_reset(sc);
-    if (!G) ++g_sched_gen;
     if (te_gpu) {
         ggml_backend_sched_set_tensor_backend(sc, te_cpu, e.cpu);
         ggml_backend_sched_set_tensor_backend(sc, te_gpu, e.metal);
@@ -9350,7 +9358,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         G->ready = true;
     }
     }
-    ggml_backend_sched_t sched = G ? G->sched : e.sched;
+    ggml_backend_sched_t sched = G ? G->sched : mtp_sched(e);
     ggml_backend_tensor_set(in.tokens, toks, 0, (size_t) T * sizeof(int32_t));
     ggml_backend_tensor_set(hin, h, 0, (size_t) T * m.h_dim() * sizeof(float));
     std::vector<int32_t> pos;
