@@ -162,6 +162,9 @@ static constexpr bool kHostMem = false;
 static constexpr bool kHostMem = true;
 #endif
 
+struct Model;
+static bool delta_family(const Model & m);
+
 static void tset(ggml_tensor * t, const void * src, size_t off, size_t n) {
     if (kHostMem) memcpy((char *) t->data + off, src, n);
     else ggml_backend_tensor_set(t, src, off, n);
@@ -199,7 +202,7 @@ struct Layer {
     // state
     ggml_tensor *k_cache = nullptr, *v_cache = nullptr;      // full attention: [256, n_kv_head, n_ctx] f16
     ggml_tensor *conv_state = nullptr, *ssm_state = nullptr; // delta net
-    ggml_tensor *ssm_snap = nullptr, *conv_snap = nullptr;   // verify windows: the delta net's per-token states
+    ggml_tensor *ssm_snap = nullptr, *conv_snap = nullptr, *ple_snap = nullptr;   // verify windows: the delta net's per-token states
     ggml_tensor *exps[3] = {nullptr, nullptr, nullptr};      // the MTP layer: its experts whole (gate / up / down)
     ggml_tensor *eh_proj = nullptr, *enorm = nullptr, *hnorm = nullptr, *head_norm = nullptr;   // MTP only
     ggml_tensor *fc_e = nullptr, *fc_h = nullptr;            // qwen4exp's MTP: eh_proj as its two halves
@@ -1137,6 +1140,8 @@ struct Engine {
     // last lookup_min tokens, up to N a window (lookup_cur, adapted: doubled after a window kept whole, halved after a
     // miss); the model's draft layer (--mtp) drafts where nothing matches
     int lookup_max = 0, lookup_min = 3, lookup_cur = 8;
+    int snap_T = 0;                                          // verify windows up to snap_T tokens keep per-token states
+                                                             // (a failed draft rolls back, no second run)
     ggml_backend_t metal = nullptr, cpu = nullptr;
     // momoe-cuda --layer-split auto|K[,K2..] (the PC engine's flag, the server adds it for a config's "gpu": [a, b]): the
     // layers in contiguous ranges, one per visible card (CUDA's numbering, the config's order), each range's weights,
@@ -3086,6 +3091,11 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     ggml_context * cs = css[nc - 1];                         // (the MTP layer's: the last card)
     const int conv_ch = m.ssm_inner + 2 * m.ssm_groups * m.ssm_state;
     const int head_v = m.ssm_dt_rank ? m.ssm_inner / m.ssm_dt_rank : 0;   // (lfm2moe has no SSM)
+    // the delta-net families' verify windows (qwen35moe, qwen3next, qwen4exp, gigachat4): a state per window token,
+    // MOMOE_SNAP_MAX (16) tokens at most (longer windows: the state copied aside, the kept tokens run again)
+    e.snap_T = 0;
+    if (e.max_window > 1 && delta_family(m) && !getenv("MOMOE_NO_SNAP"))
+        e.snap_T = std::min(e.max_window, getenv("MOMOE_SNAP_MAX") ? std::max(2, atoi(getenv("MOMOE_SNAP_MAX"))) : 16);
     for (int il = 0; il < m.n_layer; ++il) {
         Layer & L = m.layers[il];
         ggml_context * cs = css[L.dev];
@@ -3164,16 +3174,19 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
             L.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx);
             L.idx_pool = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx / m.kpool + 64);
         }
-        if (il == m.ple_layer)
+        if (il == m.ple_layer) {
             L.ple_state = ggml_new_tensor_1d(cs, GGML_TYPE_F32, (int64_t) (m.ple_kernel - 1) * m.ple_ngram * m.hc * m.n_embd);
+            if (e.snap_T)                                    // (its history and a window's values)
+                L.ple_snap = ggml_new_tensor_1d(cs, GGML_TYPE_F32, (int64_t) ((m.ple_kernel - 1) * m.ple_ngram + e.snap_T) * m.hc * m.n_embd);
+        }
         L.slot_map = ggml_new_tensor_2d(cs, GGML_TYPE_I32, 1, m.n_expert);
         L.res_mask = ggml_new_tensor_2d(cs, GGML_TYPE_F32, m.n_expert, 1);
         L.res_keep = ggml_new_tensor_2d(cs, GGML_TYPE_F32, 1, m.n_expert);
         if (e.hybrid && hybrid_model(m) && !m.nemo && L.exp_fd[1] >= 0)   // qwen35moe --hybrid: the CPU's
             L.cpu_dn = ggml_new_tensor_3d(cs, GGML_TYPE_F32, exp_width(m), m.n_used, HYB_MAX_T);   // experts' outputs
-        if (L.recurrent && e.load_mtp) {                     // a verify window's per-token states (rollback)
-            L.ssm_snap = ggml_new_tensor_2d(cs, GGML_TYPE_F32, (int64_t) head_v * head_v * m.ssm_dt_rank, e.max_window);
-            L.conv_snap = ggml_new_tensor_1d(cs, GGML_TYPE_F32, (int64_t) (m.ssm_conv - 1 + e.max_window) * conv_ch);
+        if (L.recurrent && e.snap_T) {                       // a verify window's per-token states (rollback)
+            L.ssm_snap = ggml_new_tensor_2d(cs, GGML_TYPE_F32, (int64_t) head_v * head_v * m.ssm_dt_rank, e.snap_T);
+            L.conv_snap = ggml_new_tensor_1d(cs, GGML_TYPE_F32, (int64_t) (m.ssm_conv - 1 + e.snap_T) * conv_ch);
         }
     }
     if (m.has_mtp && m.ling) {                               // its MLA block's latents
@@ -4608,7 +4621,7 @@ static ggml_tensor * hc_combine(Engine & e, ggml_context * c, ggml_tensor * res,
 // CPU) gated against each stream of the residual, added to it with a dilated causal convolution of the gated value
 // (its history: the layer's ple_state)
 static ggml_tensor * ple_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, Layer & L, ggml_tensor * emb,
-                               ggml_tensor * hidden, int T) {
+                               ggml_tensor * hidden, int T, bool snap) {
     Model & m = e.m;
     const int64_t hc_dim = (int64_t) m.hc * m.n_embd;
     ggml_tensor * key = ggml_mul_mat(c, L.ple_key, emb);
@@ -4631,6 +4644,9 @@ static ggml_tensor * ple_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, L
     ggml_tensor * padded = ggml_concat(c, st, ggml_transpose(c, nrm), 0);               // [hist + T, hc_dim]
     ggml_tensor * tail = ggml_view_2d(c, padded, hist, hc_dim, padded->nb[1], ggml_row_size(padded->type, T));
     ggml_build_forward_expand(gf, ggml_cpy(c, tail, st));
+    if (snap)                                                // (a rollback cuts the history from these)
+        ggml_build_forward_expand(gf, ggml_cpy(c, padded, ggml_view_2d(c, L.ple_snap, hist + T, hc_dim,
+                ggml_row_size(GGML_TYPE_F32, hist + T), 0)));
     ggml_tensor * co = nullptr;
     for (int64_t k = 0; k < kern; ++k) {
         const int64_t start = hist - (kern - 1 - k) * dil;
@@ -7210,7 +7226,6 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
     }
     ggml_tensor * ple_in = nullptr;
     if (m.ple_layer >= 0) {
-        if (out && out->snap) die("verify-window snapshots are not supported with qwen4exp");
         ple_in = ggml_new_tensor_2d(c, GGML_TYPE_F32, (int64_t) m.ple_dim * m.ple_heads, T);
         ggml_set_input(ple_in);
     }
@@ -7490,11 +7505,11 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
         ggml_tensor * res = ggml_repeat_4d(c, ggml_reshape_3d(c, x, m.n_embd, 1, T), m.n_embd, m.hc, T, 1);
         for (int il = 0; il < m.n_layer; ++il) {
             Layer & L = m.layers[il];
-            if (il == m.ple_layer) res = ple_layer(e, c, gf, L, ple_in, res, T);
+            if (il == m.ple_layer) res = ple_layer(e, c, gf, L, ple_in, res, T, out && out->snap);
             ggml_tensor * inject = nullptr;
             ggml_tensor * h = hc_mix(e, c, res, L.hc_attn_norm, L.hc_attn_down, L.hc_attn_up, L.hc_attn_inject, &inject);
             ggml_format_name(h, "hc_mixed-%d", il);
-            h = L.recurrent ? delta_net_layer(e, c, gf, L, h, T, false) : attn_layer(e, c, gf, L, h, in, p0, T, n_kv);
+            h = L.recurrent ? delta_net_layer(e, c, gf, L, h, T, out && out->snap) : attn_layer(e, c, gf, L, h, in, p0, T, n_kv);
             ggml_format_name(h, L.recurrent ? "linear_attn_out-%d" : "attn_out-%d", il);
             res = hc_combine(e, c, res, h, inject);
             ggml_tensor * f = hc_mix(e, c, res, L.hc_ffn_norm, L.hc_ffn_down, L.hc_ffn_up, L.hc_ffn_inject, &inject);
@@ -8575,22 +8590,46 @@ static void restore_state(Engine & e, const Saved & from) {
 
 // after a verify window of T tokens of which the first n_keep stay: the delta net's state and convolution window as
 // they were after token n_keep-1 (the attention caches need nothing: later positions are written again)
+// rows rows of width bytes, from src (at src_off, rows spitch apart) to dst (packed): on the device
+static void tcopy2d(ggml_tensor * dst, const ggml_tensor * src, size_t src_off, size_t spitch, size_t width, size_t rows) {
+    if (kHostMem) {
+        for (size_t r = 0; r < rows; ++r) memcpy((char *) dst->data + r * width, (const char *) src->data + src_off + r * spitch, width);
+        return;
+    }
+#if defined(MOMOE_CUDA)
+    if (cudaMemcpy2D(dst->data, width, (const char *) src->data + src_off, spitch, width, rows, cudaMemcpyDeviceToDevice) != cudaSuccess)
+        die("a rollback copy failed");
+#else
+    std::vector<char> b(rows * spitch);
+    tget(src, b.data(), src_off, (rows - 1) * spitch + width);
+    std::vector<char> o(rows * width);
+    for (size_t r = 0; r < rows; ++r) memcpy(&o[r * width], &b[r * spitch], width);
+    tset(dst, o.data(), 0, o.size());
+#endif
+}
+
+// the families whose recurrent layers are delta nets (their states: ssm_state, conv_state, qwen4exp's ple_state)
+static bool delta_family(const Model & m) {
+    return m.qwen4 || m.giga || !(m.nemo || m.glm5 || m.lfm || m.gemma4 || m.ling || m.ds41 || m.hy4 || m.nc);
+}
+
+// after a verify window of T tokens (T <= snap_T, run with snapshots) of which the first n_keep (>= 1) stay: the delta
+// net's state and convolution window (and qwen4exp's n-gram history) as they were after token n_keep-1 (the attention
+// caches need nothing: later positions are written again)
 static void rollback(Engine & e, int T, int n_keep) {
     Model & m = e.m;
     if (n_keep >= T) return;
     const int conv_ch = m.ssm_inner + 2 * m.ssm_groups * m.ssm_state;
-    const int cw = m.ssm_conv - 1;
+    const size_t cw = m.ssm_conv - 1, f = sizeof(float);
     for (auto & L : m.layers) {
-        if (!L.recurrent) continue;
-        const size_t D = ggml_nbytes(L.ssm_state);
-        std::vector<char> sv(D);                                                // slot s: s tokens back
-        tget(L.ssm_snap, sv.data(), (size_t) (T - n_keep) * D, D);
-        tset(L.ssm_state, sv.data(), 0, D);
-        std::vector<float> w((size_t) (cw + T) * conv_ch), st((size_t) cw * conv_ch);   // [cw + T, conv_ch], [cw, conv_ch]
-        tget(L.conv_snap, w.data(), 0, w.size() * sizeof(float));
-        for (int ch = 0; ch < conv_ch; ++ch)
-            for (int t = 0; t < cw; ++t) st[(size_t) ch * cw + t] = w[(size_t) ch * (cw + T) + n_keep + t];
-        tset(L.conv_state, st.data(), 0, st.size() * sizeof(float));
+        if (L.ple_snap) {
+            const size_t hist = (size_t) (m.ple_kernel - 1) * m.ple_ngram, hc_dim = (size_t) m.hc * m.n_embd;
+            tcopy2d(L.ple_state, L.ple_snap, n_keep * f, (hist + T) * f, hist * f, hc_dim);
+        }
+        if (!L.recurrent || !L.ssm_snap) continue;
+        const size_t D = ggml_nbytes(L.ssm_state);           // slot s: s tokens back
+        tcopy2d(L.ssm_state, L.ssm_snap, (size_t) (T - n_keep) * L.ssm_snap->nb[1], D, D, 1);
+        tcopy2d(L.conv_state, L.conv_snap, n_keep * f, (cw + T) * f, cw * f, conv_ch);
     }
 }
 
@@ -9472,8 +9511,12 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                     Out ov;
                     ov.all = true;
                     ov.logits = !greedy;
+                    // (delta nets, windows up to snap_T: every token's state kept in the window, a failed draft
+                    // rolls back to it; else the state is copied aside and the kept tokens run again)
+                    const bool snapw = T > 1 && T <= e.snap_T;
+                    ov.snap = snapw;
                     if (T > 1 && m.ds41) ds_window(e);   // (deepseek41: its own, smaller rollback)
-                    else if (T > 1) save_state(e, e.saved);
+                    else if (T > 1 && !snapw) save_state(e, e.saved);
                     forward(e, W.data(), T, p, &ov);
                     std::vector<int32_t> nx;                 // the next token after each kept position: the greedy
                     int n = 0;                               // one, or sampled position by position
@@ -9505,7 +9548,10 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                         // prompt ends where the server stopped, found no prefix it could continue: DeepSeek-V4.1 on the
                         // Spark read its 32,787 tokens of thinking again, 229 s, from the prompt's checkpoint)
                         if (m.ds41) ds_rollback(e, p, -1);
-                        else restore_state(e, e.saved);
+                        else if (snapw) {                // (no state from before the window: the window's first
+                            rollback(e, T, 1);           // token, already sent, stays)
+                            live.push_back(W[0]);
+                        } else restore_state(e, e.saved);
                         finish = "cancel";
                         break;
                     }
@@ -9520,6 +9566,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                         n = k;
                     }
                     if (n + 1 < T && m.ds41) ds_rollback(e, p, n);
+                    else if (n + 1 < T && snapw) rollback(e, T, n + 1);
                     else if (n + 1 < T) {
                         restore_state(e, e.saved);
                         forward(e, W.data(), n + 1, p);
@@ -9534,6 +9581,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
                         // (DeepSeek: its own rollback; the others: the state before the window and the rows again)
                         if (stop_skip && sv.stop && sent < n + 1 && T > 1 && finish && !strcmp(finish, "cancel")) {
                             if (m.ds41) ds_rollback(e, p, sent - 1);
+                            else if (snapw) rollback(e, T, sent);
                             else {
                                 restore_state(e, e.saved);
                                 forward(e, W.data(), sent, p);
@@ -9884,6 +9932,7 @@ int main(int argc, char ** argv) {
             Out o;                                            // MOMOE_BENCH_ALL / _SNAP: as a verify window
             o.all = getenv("MOMOE_BENCH_ALL") != nullptr;
             o.snap = getenv("MOMOE_BENCH_SNAP") != nullptr && T > 1;
+            if (o.snap && T > e.snap_T) die("MOMOE_BENCH_SNAP: windows past the snapshots' room (--lookup 8)");
             Out * op = (o.all || o.snap) ? &o : nullptr;
             for (int r = 0; r < 3; ++r) forward(e, w.data(), T, p, op);   // warm-up (the state is overwritten: timing only)
             std::vector<double> ts;
