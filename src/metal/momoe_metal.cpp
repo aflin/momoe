@@ -1139,7 +1139,7 @@ struct Engine {
             ggml_tensor *k_cache = nullptr, *v_cache = nullptr;   // [hd * n_kv, R]: a ring of positions (p % R)
         };
         std::string path;
-        bool on = false, mixed = false;                      // mixed: the attention mixes (hc_mixed), not the stream mean
+        bool on = false, mixed = false, causal = true;       // mixed: the attention mixes (hc_mixed), not the stream mean
         int block = 0, n_draft = 0, n_head = 0, n_kv = 0, hd = 0, top_k = 0, kern = 0, group = 0, swa = 0, R = 0;
         // (block: the file's; n_draft: the drafts a block gives, --dflash-draft, its positions n_draft + 1)
         int32_t mask_tok = 0;
@@ -1689,8 +1689,7 @@ static void load_dflash2(Engine & e) {
     D.swa = has("attention.sliding_window") ? gguf_int(g, k("attention.sliding_window")) : e.n_ctx;
     D.eps = gguf_float(g, k("attention.layer_norm_rms_epsilon"));
     D.rope_base = gguf_float(g, k("rope.freq_base"));
-    if (has("attention.causal") && !gguf_get_val_bool(g, gguf_find_key(g, k("attention.causal").c_str())))
-        die("--dflash: a non-causal drafter (not done)");
+    D.causal = !has("attention.causal") || gguf_get_val_bool(g, gguf_find_key(g, k("attention.causal").c_str()));
     for (uint64_t t : gguf_uarr(g, k("target_layers"))) {
         if ((int) t >= m.n_layer) die("--dflash: a target layer past the model's");
         D.targets.push_back((int) t);
@@ -1786,7 +1785,8 @@ static void load_dflash2(Engine & e) {
     fprintf(stderr, "momoe-metal: DFlash 2 drafter from %s: %.2f GiB, %d blocks, drafts of %d tokens (its block %d, selector "
             "top %d), its input from layers", path, bytes / 1073741824.0, n_layer, D.n_draft, D.block, D.top_k);
     for (int t : D.targets) fprintf(stderr, " %d", t);
-    fprintf(stderr, " (%s), a ring of %d positions\n", D.mixed ? "attention mixes" : "stream means", D.R);
+    fprintf(stderr, " (%s), %s, a ring of %d positions\n", D.mixed ? "attention mixes" : "stream means",
+            D.causal ? "causal" : "the block seen whole", D.R);
 }
 
 #if defined(MOMOE_CUDA)
@@ -7456,8 +7456,8 @@ static std::vector<int32_t> df_draft(Engine & e, int32_t tok, int p0) {
     const ggml_fp16_t zero = ggml_fp32_to_fp16(0.0f), ninf = ggml_fp32_to_fp16(-INFINITY);
     for (int r = 0; r < R; ++r) {                            // ring row r holds the latest position <= last there
         const int p = last - (((last - r) % R) + R) % R;
-        for (int i = 0; i < B; ++i)                          // (causal, within the window)
-            mask[(size_t) i * R + r] = p >= 0 && p <= p0 + i && p0 + i - p < D.swa ? zero : ninf;
+        for (int i = 0; i < B; ++i)                          // (within the window; causal: none after it, else the
+            mask[(size_t) i * R + r] = p >= 0 && p <= (D.causal ? p0 + i : last) && p0 + i - p < D.swa ? zero : ninf;   // block)
     }
     ggml_backend_tensor_set(D.tok, toks.data(), 0, toks.size() * sizeof(int32_t));
     ggml_backend_tensor_set(D.pos, pos.data(), 0, pos.size() * sizeof(int32_t));
