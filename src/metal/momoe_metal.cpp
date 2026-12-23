@@ -9871,8 +9871,10 @@ int main(int argc, char ** argv) {
     }
     const double t_prompt = now_s() - t0;
     if (bench_window) {                                       // the cost of a window of T tokens (verify windows)
-        std::vector<int32_t> w(8, prompt.back());
-        for (int T = 1; T <= 8; ++T) {
+        const int t_only = getenv("MOMOE_BENCH_T") ? atoi(getenv("MOMOE_BENCH_T")) : 0;   // (one window size: profiling)
+        const int t_max = std::max(8, t_only);
+        std::vector<int32_t> w(t_max, prompt.back());
+        for (int T = t_only ? t_only : 1; T <= (t_only ? t_only : 8); ++T) {
             Out o;                                            // MOMOE_BENCH_ALL / _SNAP: as a verify window
             o.all = getenv("MOMOE_BENCH_ALL") != nullptr;
             o.snap = getenv("MOMOE_BENCH_SNAP") != nullptr && T > 1;
