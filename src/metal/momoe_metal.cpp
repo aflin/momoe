@@ -8330,7 +8330,14 @@ static int forward_pool(Engine & e, const int32_t * toks, int T, int p0, Out * o
     return r;
 }
 
+#if !defined(MOMOE_CUDA)
+extern int ggml_metal_mmid_min;                              // ggml-metal: the grouped expert kernel's token threshold
+#endif
+
 static int forward_once(Engine & e, const int32_t * toks, int T, int p0, Out * out) {
+#if !defined(MOMOE_CUDA)
+    ggml_metal_mmid_min = out && (out->all || out->snap) ? 12 : 32;   // (verify windows: 12, measured faster; else ggml's)
+#endif
     Model & m = e.m;
     e.img_now = false;
     for (const auto & I : e.imgs) e.img_now |= I.s < p0 + T && I.s + I.n > p0;
