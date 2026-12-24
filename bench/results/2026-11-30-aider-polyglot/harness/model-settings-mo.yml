@@ -28,3 +28,27 @@
 - name: openai/gemma-4-26b-a4b-ud-q4_k_xl
   use_temperature: false
   edit_format: diff
+- name: openai/hy4-flash-maya-m
+  use_temperature: false
+  edit_format: diff
+- name: openai/ornith-1.5-122b-a10b-ud-iq3_xxs
+  use_temperature: false
+  edit_format: diff
+- name: openai/hy4-flash-maya-xs
+  use_temperature: false
+  edit_format: diff
+- name: openai/qwen4-35b-a3b-ud-q4_k_xl
+  use_temperature: false
+  edit_format: diff
+- name: openai/qwen4-35b-a3b-ud-q4_k_xl-xhigh
+  use_temperature: false
+  edit_format: diff
+  extra_params:
+    extra_body:
+      reasoning_effort: xhigh
+- name: openai/deepseek-v4.1-flash-ist-das-2.00bpw
+  use_temperature: false
+  edit_format: diff
+- name: openai/nemochonk-nano-95b-a7b-ud-q4_k_xl
+  use_temperature: false
+  edit_format: diff

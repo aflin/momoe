@@ -93,6 +93,7 @@ Run on the files setup installs, through MoMoE's server. Details: [docs/CODING_B
 | DeepSeek-V4.1-Flash IST-DAS 2.00 bpw | 78% |
 | Hy4-flash Maya-M IQ3_XXS | 76% |
 | Ornith-1.5-122B UD-IQ3_XXS | 74% |
+| NemoChonk Nano 95B-A7B UD-Q4_K_XL | 68% |
 | Ornith-1.5-35B IQ4_XS | 64% |
 | Qwen3.6-35B-A3B IQ4_XS | 60% |
 | Qwen4-35B-A3B UD-Q4_K_XL | 58% |

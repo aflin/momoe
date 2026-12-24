@@ -1,0 +1,26 @@
+{
+ "exe": "/usr/local/src/momoe/nc-wt/build-cuda/momoe-cuda",
+ "args": [
+  "-m",
+  "/usr/local/src/momoe/models/nemochonk-UD-Q4_K_XL/NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf",
+  "--ctx",
+  "131072",
+  "--chunk",
+  "4096"
+ ],
+ "cwd": "/usr/local/src/momoe/nc-wt",
+ "tokenizer": "/usr/local/src/momoe/nc-wt/packs/nemochonk-ud-q4_k_xl/tokenizer",
+ "model_name": "nemochonk-nano-95b-a7b-ud-q4_k_xl",
+ "log": "/usr/local/src/momoe/bench-tools/runs/engine-nemochonk-ud-q4_k_xl.log",
+ "port": 8080,
+ "setup_tag": "nemochonk-UD-Q4_K_XL",
+ "fit_max_tokens": true,
+ "gpu": 0,
+ "restore_thinking": true,
+ "sampling": {
+  "temperature": 1.0,
+  "top_p": 1.0,
+  "min_p": 0.005
+ },
+ "reasoning_effort": "high"
+}

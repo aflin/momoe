@@ -148,3 +148,28 @@
 {"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/word-count", "out": [false, true], "tok": 1746, "s": 47.90527534484863, "mal": 0, "to": 0, "part": "25b", "ptok": 6722}
 {"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/ocr-numbers", "out": [false, false], "tok": 20457, "s": 422.9259309768677, "mal": 0, "to": 0, "part": "25b", "ptok": 7823}
 {"model": "qwen4-35b-ud-q4_k_xl-xhigh", "ex": "rust/alphametics", "out": [false, false], "tok": 60665, "s": 1317.8102388381958, "mal": 0, "to": 0, "part": "25b", "ptok": 8791}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "go/food-chain", "out": [true], "tok": 8196, "s": 280.64977526664734, "mal": 0, "to": 0, "part": "25b", "ptok": 2697}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "go/pov", "out": [true], "tok": 19006, "s": 612.915637254715, "mal": 0, "to": 0, "part": "25b", "ptok": 3026}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "go/forth", "out": [false, true], "tok": 44159, "s": 1417.9012417793274, "mal": 0, "to": 0, "part": "25b", "ptok": 47682}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "go/bottle-song", "out": [false, true], "tok": 11008, "s": 359.6864643096924, "mal": 0, "to": 0, "part": "25b", "ptok": 17119}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "java/wordy", "out": [false, true], "tok": 20459, "s": 666.5342938899994, "mal": 0, "to": 0, "part": "25b", "ptok": 36537}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "java/change", "out": [false, true], "tok": 10340, "s": 382.0204887390137, "mal": 0, "to": 0, "part": "25b", "ptok": 22068}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "java/react", "out": [true], "tok": 32487, "s": 989.2369678020477, "mal": 0, "to": 0, "part": "25b", "ptok": 2392}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "java/sgf-parsing", "out": [false, false], "tok": 20114, "s": 597.0084638595581, "mal": 0, "to": 0, "part": "25b", "ptok": 14793}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "java/dominoes", "out": [false, false], "tok": 29316, "s": 861.7382869720459, "mal": 0, "to": 0, "part": "25b", "ptok": 8342}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "cpp/complex-numbers", "out": [false, true], "tok": 29318, "s": 1038.472548007965, "mal": 0, "to": 0, "part": "25b", "ptok": 61652}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "cpp/crypto-square", "out": [false, true], "tok": 31605, "s": 1069.4624485969543, "mal": 0, "to": 0, "part": "25b", "ptok": 62352}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "cpp/bank-account", "out": [false, true], "tok": 43260, "s": 1500.7407381534576, "mal": 0, "to": 0, "part": "25b", "ptok": 90497}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "javascript/simple-linked-list", "out": [false, true], "tok": 9755, "s": 350.11174273490906, "mal": 0, "to": 0, "part": "25b", "ptok": 14961}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "javascript/pig-latin", "out": [true], "tok": 9081, "s": 265.35315704345703, "mal": 0, "to": 0, "part": "25b", "ptok": 2687}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "javascript/promises", "out": [false, true], "tok": 30810, "s": 981.6733009815216, "mal": 0, "to": 0, "part": "25b", "ptok": 24877}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "javascript/state-of-tic-tac-toe", "out": [false, false], "tok": 25349, "s": 862.188371181488, "mal": 0, "to": 0, "part": "25b", "ptok": 25253}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "javascript/killer-sudoku-helper", "out": [false, true], "tok": 24573, "s": 840.0403611660004, "mal": 0, "to": 0, "part": "25b", "ptok": 24817}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "javascript/grade-school", "out": [false, false], "tok": 19313, "s": 629.3911125659943, "mal": 0, "to": 0, "part": "25b", "ptok": 9799}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "python/rest-api", "out": [false, false], "tok": 41150, "s": 1445.6503438949585, "mal": 1, "to": 0, "part": "25b", "ptok": 123491}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "python/react", "out": [true], "tok": 60878, "s": 1827.1275942325592, "mal": 0, "to": 0, "part": "25b", "ptok": 2196}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "python/dominoes", "out": [false, true], "tok": 19806, "s": 624.3391997814178, "mal": 0, "to": 0, "part": "25b", "ptok": 19719}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "python/poker", "out": [false, true], "tok": 11656, "s": 349.2506756782532, "mal": 0, "to": 0, "part": "25b", "ptok": 13175}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "rust/word-count", "out": [true], "tok": 43603, "s": 1307.1732468605042, "mal": 0, "to": 0, "part": "25b", "ptok": 2458}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "rust/ocr-numbers", "out": [true], "tok": 13624, "s": 397.13933086395264, "mal": 0, "to": 0, "part": "25b", "ptok": 2482}
+{"model": "nemochonk-ud-q4_k_xl", "ex": "rust/alphametics", "out": [false, false], "tok": 39240, "s": 1285.5183663368225, "mal": 0, "to": 0, "part": "25b", "ptok": 44180}
