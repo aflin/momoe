@@ -1,0 +1,210 @@
+"""tools/test_setup_studio.py - setup for an app that keeps its models in a folder of its own (many models side by side):
+--mmproj FILE|none and --draft FILE|off beside --gguf, so nothing is guessed from the folder (another model's image
+encoder or draft head); --leave-model-folder, so setup writes nothing there (the finish marks, which keep the SHA-256
+results, go to <data folder>/marks/).  The default stays as it was: guessed from the folder, marks beside the files.
+No network, no GPU: the GGUFs are small ones made here."""
+from __future__ import annotations
+
+import contextlib
+import io
+import sys
+import tempfile
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
+import setup  # noqa: E402
+from test_setup_byo import experts, gguf  # noqa: E402
+
+
+def model(path: Path, arch="qwen4exp") -> Path:
+    return gguf(path, [("general.architecture", 8, arch), (f"{arch}.block_count", 4, 2)], experts(2, 18, 18))
+
+
+class Folder(unittest.TestCase):
+    """A shared folder: our model, and another model's image encoder and MTP draft head beside it."""
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+        self.t = Path(self.d.name)
+        gen, own = self.t / "gen", self.t / "elsewhere"
+        gen.mkdir()
+        own.mkdir()
+        self.model = model(gen / "R-IQ3_XXS.gguf")
+        gguf(gen / "mmproj-Other-F16.gguf", [("general.architecture", 8, "clip")], [])
+        gguf(gen / "mtp-Other-Q8_0.gguf", [("general.architecture", 8, "qwen4exp")], [])
+        self.mm = gguf(own / "mmproj-R-F16.gguf", [("general.architecture", 8, "clip")], [])
+        self.dr = gguf(own / "R-MTP-draft.gguf", [("general.architecture", 8, "qwen4exp")], [])
+        p = mock.patch.dict(setup.OWN_FILES, clear=True)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def resolve(self, mmproj=None, draft=None, draft_file=None):
+        a = types.SimpleNamespace(gguf=str(self.model), mmproj=mmproj, draft=draft, draft_file=draft_file)
+        with mock.patch.object(setup, "say"):
+            return setup.byo_resolve(a)
+
+    def test_the_default_still_guesses_from_the_folder(self):
+        r = self.resolve()
+        self.assertEqual(r["mmproj"][1], "mmproj-Other-F16.gguf")    # (the reason for --mmproj in a shared folder)
+        self.assertEqual(r["draft"][1], "mtp-Other-Q8_0.gguf")
+        self.assertEqual(setup.OWN_FILES, {})
+
+    def test_given_files_are_used_where_they_are(self):
+        r = self.resolve(mmproj=str(self.mm), draft="on", draft_file=self.dr)
+        self.assertEqual(r["mmproj"], (None, self.mm.name, self.mm.stat().st_size, None))
+        self.assertEqual(r["draft"], (None, self.dr.name, self.dr.stat().st_size, None, self.dr))
+        self.assertEqual(setup.OWN_FILES, {self.mm.name: self.mm, self.dr.name: self.dr})
+        self.assertEqual(setup.own_file(self.t / "gen", self.mm.name), self.mm)
+        self.assertEqual(setup.own_file(self.t / "gen", "x.gguf"), self.t / "gen" / "x.gguf")
+
+    def test_none_and_off_guess_nothing(self):
+        r = self.resolve(mmproj="none", draft="off")
+        self.assertIsNone(r["mmproj"])
+        self.assertIsNone(r["draft"])
+
+    def test_a_given_file_must_be_a_gguf_that_exists(self):
+        with mock.patch.object(setup, "fail", side_effect=SystemExit(2)) as f:
+            with self.assertRaises(SystemExit):
+                setup.own_input(str(self.t / "nope.gguf"), "--mmproj")
+            self.assertIn("no such file", f.call_args[0][0])
+            (self.t / "x.bin").write_bytes(b"x")
+            with self.assertRaises(SystemExit):
+                setup.own_input(str(self.t / "x.bin"), "--draft")
+            self.assertIn("not a .gguf", f.call_args[0][0])
+        self.assertEqual(setup.own_input(str(self.mm), "--mmproj"), self.mm.resolve())
+
+    def test_only_with_gguf(self):
+        argv = ["setup.py", "--mmproj", str(self.mm)]
+        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit):
+                setup.main()
+        self.assertIn("go with --gguf", err.getvalue())
+
+
+class GgmlDrafter(unittest.TestCase):
+    """--draft FILE on Momoe's ggml engine: in place of the base family's drafter file (its flag kept); a family that
+    drafts with the layer inside its own file has none to replace."""
+
+    def setUp(self):
+        for p in (mock.patch.dict(setup.FAMILIES), mock.patch.dict(setup.MODELS), mock.patch.dict(setup.GGML_FAMILIES),
+                  mock.patch.dict(setup.OWN_FILES, clear=True), mock.patch.object(setup, "_byo_record", None),
+                  mock.patch.object(setup, "say")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+        self.dr = Path(self.d.name) / "my-drafter.gguf"
+        self.dr.write_bytes(b"x" * 2048)
+
+    def prepare(self, arch):
+        r = {"where": "/gen", "label": "IQ2_XXS", "parts": [(None, "M-IQ2_XXS.gguf", 1000, None, Path("/gen/M-IQ2_XXS.gguf"))],
+             "heads": [{"kv": {"general.architecture": arch}, "tensors": [], "data_start": 64}], "mmproj": None,
+             "draft": (None, self.dr.name, 2048, None, self.dr), "repo": None, "commit": None}
+        a = types.SimpleNamespace(gguf="x", family=None, model=None, gguf_dir=None, mmproj=None, draft="on",
+                                  draft_file=self.dr)
+        setup.OWN_FILES[self.dr.name] = self.dr
+        with mock.patch.object(setup, "byo_resolve", return_value=r), \
+                mock.patch.object(setup, "byo_strata_path", return_value=False), \
+                mock.patch.object(setup, "byo_check", return_value={"arch": arch, "name": "M", "expert_bytes": 1e9,
+                                                                    "ple": 1, "mtp": 0}):
+            setup.byo_prepare(a)
+        return setup.GGML_FAMILIES[setup.BYO]
+
+    def test_in_place_of_the_familys_drafter(self):
+        fam = self.prepare("hy_v4_flash")
+        base = setup.GGML_FAMILIES["hy4flash"]["drafter"]
+        self.assertEqual(fam["drafter"][:3], (self.dr.name, base[1], base[2]))
+        self.assertEqual(setup.drafter_of(fam, setup.BYO, False, False)[0], f"your drafter file ({self.dr.name})")
+
+    def test_a_family_without_a_drafter_file(self):
+        with mock.patch.object(setup, "fail", side_effect=SystemExit(2)) as f:
+            with self.assertRaises(SystemExit):
+                self.prepare("glm5-next")
+        self.assertIn("no separate drafter file", f.call_args[0][0])
+
+
+class QwenPictures(unittest.TestCase):
+    """Your own Qwen3.6-family GGUF reads a picture with the family's 1,024 image tokens, as a listed one does (it
+    misread a small picture's text at the default 300)."""
+
+    def test_by_its_base(self):
+        with mock.patch.object(setup, "_byo_record", {"base": "qwen36"}):
+            self.assertTrue(setup.qwen35_vision("byo"))
+        with mock.patch.object(setup, "_byo_record", {"base": "glm53"}):
+            self.assertFalse(setup.qwen35_vision("byo"))
+        with mock.patch.object(setup, "_byo_record", None):
+            self.assertFalse(setup.qwen35_vision("byo"))
+            self.assertTrue(setup.qwen35_vision("ornith"))
+            self.assertFalse(setup.qwen35_vision("unsloth"))
+
+
+class Marks(unittest.TestCase):
+    """--leave-model-folder: a file outside setup's folders gets its finish mark in <data>/marks/; setup's own files
+    keep theirs beside them; without the option every mark is beside its file, as before."""
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+        self.t = Path(self.d.name).resolve()
+        self.data, self.app = self.t / "data", self.t / "app" / "gen"
+        (self.data / "models" / "x").mkdir(parents=True)
+        self.app.mkdir(parents=True)
+        self.theirs = self.app / "M.gguf"
+        self.theirs.write_bytes(b"m" * 64)
+        self.ours = self.data / "models" / "x" / "M.gguf"
+        self.ours.write_bytes(b"m" * 64)
+        self.ps = [mock.patch.object(setup, "say"), mock.patch.object(setup, "warn")]
+        for p in self.ps:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def leave(self):
+        for p in (mock.patch.object(setup, "MARKS_DIR", self.data / "marks"),
+                  mock.patch.object(setup, "SETUP_DIRS", (self.data, self.t / "momoe"))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_default_beside_the_file(self):
+        setup.mark(self.theirs)
+        self.assertTrue((self.app / "M.gguf.done").exists())
+        self.assertTrue(setup.done(self.theirs))
+
+    def test_outside_files_marked_in_the_data_folder(self):
+        self.leave()
+        setup.mark(self.theirs, "sha256 abc")
+        self.assertEqual(sorted(p.name for p in self.app.iterdir()), ["M.gguf"])   # nothing written beside it
+        m = setup.mark_file(self.theirs)
+        self.assertEqual(m.parent.parent, self.data / "marks")
+        self.assertEqual(m.read_text(), "sha256 abc")
+        self.assertTrue(setup.done(self.theirs))
+        setup.mark(self.ours)
+        self.assertTrue((self.data / "models" / "x" / "M.gguf.done").exists())     # setup's own: beside it
+
+    def test_the_checksum_result_is_kept_there(self):
+        self.leave()
+        import hashlib
+        sha = hashlib.sha256(self.theirs.read_bytes()).hexdigest()
+        setup.verify_sha256(self.theirs, 64, sha, own=True)
+        self.assertFalse((self.app / "M.gguf.done").exists())
+        with mock.patch.object(setup, "_hash_file") as h:          # the second run reads the result, no hashing
+            setup.verify_sha256(self.theirs, 64, sha, own=True)
+        h.assert_not_called()
+
+    def test_two_folders_with_the_same_file_name(self):
+        self.leave()
+        other = self.t / "app2" / "M.gguf"
+        other.parent.mkdir()
+        other.write_bytes(b"n")
+        setup.mark(self.theirs)
+        self.assertFalse(setup.done(other))
+        self.assertNotEqual(setup.mark_file(self.theirs), setup.mark_file(other))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,7 +17,7 @@ Jetson. Where an option is for one of them only, the tables say so.
 | `momoe setup [setup options]` | install a model or change its settings, then start it ([setup's options](#setup-momoe-setup)); a running server is stopped first |
 | `momoe start [CONFIG] [options]` | start the server from `config/CONFIG.json`, in the background (`.json` and `strata-` can be left off, or give a path); with no `CONFIG` it asks which one when there are several, as `momoe run` does |
 | `momoe stop` | stop it |
-| `momoe status` | whether it runs, which model, on which port |
+| `momoe status [--json]` | whether it runs, which model, on which port; `--json`: as one JSON object (`running`, `ready`, `model`, `config`, `pid`, `base_url`, `openai_url`, `max_context`, `images`, `version`, ...; exit 0 when it runs, 3 when not) |
 | `momoe list` | the configs in `config/` |
 | `momoe log [server\|engine\|unsloth\|lmstudio\|all] [-n N] [--no-follow]` | the last N lines (20 by default; also `--lines N`) of the logs, followed as they grow. Without a name: the server's log and the engine log of the running config (or the last one started) |
 | `momoe run claude\|codex\|opencode [--config CONFIG] [their arguments]` | that agent, connected to this server (started first if needed) |
@@ -101,6 +101,9 @@ its question. "Engine" says which engine's setup uses it: **Strata** (Strata's e
 | `--data-dir DIR` | | where models, packs and draft layers go (remembered for every MoMoE folder on this PC) |
 | `--models-dir DIR` | | where the GGUF files go (default: the data folder's `models/`) |
 | `--gguf-dir DIR` | | use GGUF files you already have (a folder with every shard): checked, never downloaded or deleted |
+| `--mmproj FILE\|none` | | with `--gguf`: the image encoder to use, not an `mmproj*.gguf` found beside the model (pictures on, as `--vision yes`, unless `--vision` says otherwise); `none`: text only |
+| `--draft on\|off\|FILE` | | drafting on or off (where it is opt-in or measured); with `--gguf`: `FILE`, the drafter to use instead of one found beside the model, and `off` takes none from there |
+| `--leave-model-folder` | | write nothing into the folders of your own files: their finish marks (with the SHA-256 results) go to `<data folder>/marks/` |
 | `--source auto\|huggingface\|modelscope` | | where the files come from (default `auto`: Hugging Face) |
 | `--yes` | | the recommended answers, no questions |
 | `--no-start` | | install only |

@@ -5,7 +5,7 @@
     momoe start [CONFIG] [setup options] start the server from a config, in the background; --host, --api-key,
                                          --draft-vocab, --vram-reserve-mib apply to this start, --save keeps them
     momoe stop                           stop it
-    momoe status                         is it running, which model, where
+    momoe status [--json]                is it running, which model, where (--json: as one JSON object)
     momoe list                           the configs in config/
     momoe remove CONFIG|FOLDER [--dry-run] [-y|--yes] [--wipe]
                                          delete a model: its GGUF files (its folder in models/), its tokenizer pack
@@ -303,8 +303,36 @@ def terminate(pid, hard=False):
         pass
 
 
+def status_info(s, h) -> dict:
+    """`momoe status --json`: the running server (s: its state, h: its /health or None), or none, as one object for a
+    program to read (an app that starts and watches Momoe).  The API key itself is never in it."""
+    rel = read_json(ROOT / "RELEASE.json") or {}
+    info = {"running": s is not None, "ready": bool(h), "state": "stopped" if s is None else "ready" if h else "starting",
+            "version": rel.get("version"), "release": bool(rel)}
+    if s is None:
+        last = state_last()
+        info["last_config"] = last if last and Path(last).is_file() else (str(configs()[0]) if configs() else None)
+        return info
+    url = base_url(s)
+    info.update(model=s.get("model"), config=s.get("config"), config_name=Path(s["config"]).name, pid=s["pid"],
+                host=s.get("host") or "127.0.0.1", port=s.get("port"), started=s.get("started"),
+                uptime_s=int(time.time() - float(s.get("started", time.time()))), base_url=url,
+                openai_url=url + "/v1", anthropic_url=url + "/v1/messages", health_url=url + "/api/health",
+                log=s.get("log"))
+    if h:
+        info.update(max_context=h.get("max_context"), images=bool(h.get("images")), api_key_required=bool(h.get("api_key")),
+                    loaded=h.get("loaded"))
+    return info
+
+
 def cmd_status(args) -> int:
+    if any(a not in ("--json",) for a in args):
+        die("momoe status [--json]")
     s = running()
+    if "--json" in args:
+        h = health(s) if s is not None else None
+        print(json.dumps(status_info(s, h), indent=1))
+        return 0 if s is not None else 3
     if s is None:
         last = state_last()
         last = Path(last).name if last and Path(last).is_file() else (configs()[0].name if configs() else None)

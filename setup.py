@@ -210,6 +210,12 @@ VISION_LLAMA_COMMIT = "7182ef71e6d5dd0c8ea76486fac134fcd25025d4"   # 2026-10-16
 QWEN35_VISION = ("qwen36", "qwen36-bartowski", "ornith", "kat-coder", "ornith122")
 QWEN35_VISION_TOKENS = 1024
 
+
+def qwen35_vision(family: str) -> bool:
+    """The Qwen3.6 family's image tokens (QWEN35_VISION): a listed one, or your own GGUF made from it (--gguf; its family
+    is "byo", its base "qwen36": at the default 300 tokens it read "MOMOE 42" in a small picture as "MOVE")."""
+    return family in QWEN35_VISION or family == "byo" and (_byo_record or {}).get("base") in QWEN35_VISION
+
 MIN_DRIVER = 580                       # CUDA 13.0
 # Older NVIDIA GPUs (experimental): CUDA 13 dropped Pascal (sm_60/61) and Volta (sm_70), so a model whose GPUs include
 # one runs a second engine, compiled with a CUDA 12.x toolkit (-DSTRATA_EXPERIMENTAL_SM60=ON) and kept in its own
@@ -1419,16 +1425,39 @@ def out(cmd):
         return ""
 
 
+# --leave-model-folder: setup writes nothing outside its own folders (its install folder, the data folder, the models
+# folder) - the finish marks of files elsewhere (--gguf, --gguf-dir, --mmproj, --draft FILE: an app's own model
+# folder), which keep their SHA-256 results, go to <data folder>/marks/ instead of beside the files.  None: beside them.
+MARKS_DIR: Path | None = None
+SETUP_DIRS: tuple = ()
+
+
+def mark_file(path: Path) -> Path:
+    """Where a file's finish mark is: <path>.done beside it; with --leave-model-folder, for a file outside setup's own
+    folders, <data folder>/marks/<its folder's hash>/<name>.done."""
+    if MARKS_DIR is not None:
+        try:
+            parent = Path(path).parent.resolve()
+        except OSError:
+            parent = Path(path).parent
+        if not any(parent == d or d in parent.parents for d in SETUP_DIRS):
+            return MARKS_DIR / hashlib.sha1(str(parent).encode("utf-8")).hexdigest()[:16] / (Path(path).name + ".done")
+    return path.with_name(path.name + ".done")
+
+
 def done(path: Path) -> bool:
     """A step's finish mark: <path>.done exists (written only after the step completed)."""
-    return path.with_name(path.name + ".done").exists()
+    return mark_file(path).exists()
 
 
 def mark(path: Path, text=""):
     """Write the finish mark.  A folder that cannot be written (--gguf-dir on a read-only share, #570) only costs the
     mark: setup says so and goes on (the step is repeated on the next run), it does not stop."""
     try:
-        path.with_name(path.name + ".done").write_text(text or time.strftime("%Y-%m-%d %H:%M"), encoding="utf-8")
+        m = mark_file(path)
+        if MARKS_DIR is not None:
+            m.parent.mkdir(parents=True, exist_ok=True)
+        m.write_text(text or time.strftime("%Y-%m-%d %H:%M"), encoding="utf-8")
     except OSError as e:
         warn(f"the finish mark of {path.name} cannot be written ({e}): the next run does this step again")
 
@@ -3715,7 +3744,7 @@ def verify_sha256(s: Path, size: int, sha: str, own: bool = False, repair=None, 
     piece by piece and only the damaged pieces are written again, then it is checked a second time.
     `also`: other SHA-256 values that are the same file for our purposes (the Engram ISTA-DASLab converted in place on 2026-10-27,
     DSV41_SHA_ALSO)."""
-    m = s.with_name(s.name + ".done")
+    m = mark_file(s)
     if m.exists() and any(f"sha256 {x}" in m.read_text(encoding="utf-8", errors="replace") for x in (sha, *also)):
         return
     have = s.stat().st_size if s.exists() else -1
@@ -3778,7 +3807,7 @@ def ready_paths(model: str, models_dir: Path) -> dict:
 
 def ready_verified(p: Path, sha: str) -> bool:
     """Downloaded whole and checked: its finish mark holds the pinned SHA-256 (verify_sha256)."""
-    m = p.with_name(p.name + ".done")
+    m = mark_file(p)
     try:
         return p.is_file() and f"sha256 {sha}" in m.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -8355,8 +8384,8 @@ def momoe_vision(a, family: str, fam: dict, folder: Path, model: Path, cuda: tup
     elif asked == "gpu" and not on_gpu:
         say("  The image encoder of Momoe's ggml engine runs on the CPU (--vision gpu is read as yes)")
     url, name, size, sha = mm
-    f = folder / name
-    own = getattr(a, "gguf_dir", None)
+    f = own_file(folder, name)
+    own = getattr(a, "gguf_dir", None) or name in OWN_FILES
     if own and not f.exists():
         fail(f"{f} is missing (the image encoder)", f"put {name} in {folder}, or drop --gguf-dir to download it")
     if not own and not (f.exists() and done(f)):
@@ -8369,7 +8398,7 @@ def momoe_vision(a, family: str, fam: dict, folder: Path, model: Path, cuda: tup
     if n is not None and n < 1:
         fail(f"--vision-tokens {n}: give a number of tokens, 1 or more")
     v = {"exe": str(enc), "mmproj": str(f), "model": str(model), "gpu": on_gpu, "max_tokens": n or 300}
-    if family in QWEN35_VISION:                        # (at 300 they misread text in a picture; mtmd asks for 1,024)
+    if qwen35_vision(family):                          # (at 300 they misread text in a picture; mtmd asks for 1,024)
         if n is not None and n < QWEN35_VISION_TOKENS:
             warn(f"--vision-tokens {n}: {fam['title']} needs at least {QWEN35_VISION_TOKENS} to read text in a picture: "
                  f"{QWEN35_VISION_TOKENS}")
@@ -8391,6 +8420,8 @@ def drafter_of(fam: dict, family: str, mac: bool, own_mtp: bool):
         return "its own MTP layer (in the model file)", 0.0
     if mac and family in FAMILIES:
         return "a draft layer made from the original Qwen checkpoint's MTP tensors (a ~5 GB download, 0.9 GB)", 0.9
+    if fam.get("drafter") and fam["drafter"][0] in OWN_FILES:
+        return f"your drafter file ({fam['drafter'][0]})", fam["drafter"][3]
     if fam.get("drafter") and fam["drafter"][0] in EXTRA_FILES:
         size = EXTRA_FILES[fam["drafter"][0]][1] / 1e9
         size = f"{size:.0f} GB" if size >= 1 else f"{size * 1000:.0f} MB"
@@ -8668,6 +8699,9 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
     check_shards(paths)
     ok("model file present" if len(paths) == 1 else f"model files present ({len(paths)})")
     def fetch_extra(name, sub):                        # a file beside the model's (DeepSeek's Engram table, its drafter):
+        if name in OWN_FILES:                          # --draft FILE: the person's own, used where it is
+            ok(f"{name}: {OWN_FILES[name].parent} (your own)")
+            return OWN_FILES[name]
         size, sha = EXTRA_FILES[name][1:] if name in EXTRA_FILES else DSV41_ALL_FILES[name]   # (Hy4's MTP file)
                                                        # in its own folder, shared by the family's sizes; --gguf-dir:
         f = Path(a.models_dir) / sub / name            # yours, beside the shards or one folder up
@@ -8713,6 +8747,9 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
         name, sub, flag, drafter_gib = fam["drafter"]
         extras.append((fetch_extra(name, sub), flag))
         drafter_on = True
+    elif getattr(a, "draft_file", None):
+        warn(f"--draft {a.draft_file.name}: {fam['title']}'s drafter is used only on a GPU that shares the system's "
+             "memory (the DGX Spark" + (", or a Mac when asked" if fam.get("drafter_mac") else "") + "): not here")
     draft = None
     if mac and family in FAMILIES and not own_mtp and use_draft is not False:
         # the Flash-Next families' files have no MTP layer: Strata's own draft layer, as its setup makes it on a PC
@@ -10336,6 +10373,25 @@ def byo_check(heads: list, names: list, sizes: list, strata: bool) -> dict:
             "mtp": int(kv0.get(f"{arch}.nextn_predict_layers", 0) or 0) > 0}
 
 
+# --mmproj FILE / --draft FILE: the person's own files, by name, used where they are (never copied or downloaded)
+OWN_FILES: dict = {}
+
+
+def own_input(spec: str, flag: str) -> Path:
+    """A file given with --mmproj or --draft: an existing .gguf (a split one by its first part)."""
+    p = Path(spec).expanduser().resolve()
+    if not p.is_file():
+        fail(f"{flag} {spec}: no such file", "give the GGUF file's path (or, for --draft, on or off)")
+    if p.suffix.lower() != ".gguf":
+        fail(f"{flag} {spec}: not a .gguf file")
+    return p
+
+
+def own_file(folder: Path, name: str) -> Path:
+    """A file setup looks for beside the model: the one given with --mmproj / --draft FILE when it is that one."""
+    return OWN_FILES.get(name) or Path(folder) / name
+
+
 def byo_draft_files(paths) -> list:
     """A repository's (or folder's) MTP draft heads, as llama.cpp's qwen4exp converter writes them with --mtp: GGUFs
     named ...MTP-draft... or mtp-<model>-<quant>.gguf (bartowski's and ggml-org's).  With several (one per
@@ -10392,6 +10448,7 @@ def byo_resolve(a) -> dict:
     (url, name, bytes, sha) or None, "draft": an MTP draft head beside the model, as a part, or None, "repo", "commit",
     "heads"} - the files, their headers read and checked."""
     spec = a.gguf.strip()
+    mm_opt, dr_file, dr_opt = getattr(a, "mmproj", None), getattr(a, "draft_file", None), getattr(a, "draft", None)
     m = HF_GGUF.match(spec)
     u = HF_URL.match(spec)
     if m or u:
@@ -10406,9 +10463,9 @@ def byo_resolve(a) -> dict:
         base = f"https://{HF_HOST}/{repo}/resolve/{info['sha']}/"
         parts = [(base + p, p.rsplit("/", 1)[-1], *info["files"][p], None) for p in sets[label]]
         mm = sorted(p for p in info["files"] if p.rsplit("/", 1)[-1].lower().startswith("mmproj")
-                    and p.lower().endswith(".gguf"))
+                    and p.lower().endswith(".gguf")) if mm_opt is None else []
         mmproj = (base + mm[0], mm[0].rsplit("/", 1)[-1], *info["files"][mm[0]]) if mm else None
-        dr = byo_draft_files(info["files"])
+        dr = byo_draft_files(info["files"]) if dr_file is None and dr_opt != "off" else []
         draft = (base + dr[0], dr[0].rsplit("/", 1)[-1], *info["files"][dr[0]], None) if dr else None
         where, commit = f"hf:{repo}", info["sha"]
         try:
@@ -10445,15 +10502,23 @@ def byo_resolve(a) -> dict:
         parts = [(None, f.name, f.stat().st_size, None, f) for f in files]
         label = (GGUF_QUANT.search(files[0].name).group(1) if GGUF_QUANT.search(files[0].name)
                  else (files[0].name[:sm.start()] if sm else files[0].stem))
-        mm = sorted(p.parent.glob("mmproj*.gguf"))
+        mm = sorted(p.parent.glob("mmproj*.gguf")) if mm_opt is None else []
         mmproj = (None, mm[0].name, mm[0].stat().st_size, None) if mm else None
-        dr = byo_draft_files([str(x) for x in p.parent.glob("*.gguf")])
+        dr = byo_draft_files([str(x) for x in p.parent.glob("*.gguf")]) if dr_file is None and dr_opt != "off" else []
         draft = (None, Path(dr[0]).name, Path(dr[0]).stat().st_size, None, Path(dr[0])) if dr else None
         where, repo, commit = str(p), None, None
         try:
             heads = [GgufReader(f).header() for f in files]
         except (OSError, ValueError) as e:
             fail(f"{p.name}: {e}")
+    if mm_opt not in (None, "none"):                   # --mmproj FILE: that one, where it is
+        f = Path(mm_opt)
+        mmproj = (None, f.name, f.stat().st_size, None)
+        OWN_FILES[f.name] = f
+    if dr_file:                                        # --draft FILE: that one, where it is
+        f = Path(dr_file)
+        draft = (None, f.name, f.stat().st_size, None, f)
+        OWN_FILES[f.name] = f
     return {"where": where, "label": label, "parts": parts, "mmproj": mmproj, "draft": draft, "repo": repo,
             "commit": commit, "heads": heads}
 
@@ -10483,6 +10548,9 @@ def byo_prepare(a, hip: bool = False) -> None:
                    license=f"see https://{HF_HOST}/{r['repo']}" if r["repo"] else "see the model's own page")
         if arch == "qwen35moe":
             fam["own_mtp"] = c["mtp"]
+            if r.get("draft") and getattr(a, "draft_file", None):
+                fail(f"--draft {r['draft'][1]}: {title} drafts with the MTP layer inside its own file on Strata's engine",
+                     "leave out --draft FILE")
         elif c["mtp"]:                                 # Flash-Next with the head inside (llama.cpp PR #30592's -MTP files)
             fail(f"{names[0]} has the MTP draft head inside the model (a trailing layer), which Strata's engine does not "
                  "read", "take the same quantization without -MTP" + (" - setup makes the draft layer from the "
@@ -10496,7 +10564,7 @@ def byo_prepare(a, hip: bool = False) -> None:
             url, mname, msize, msha = r["mmproj"]
             fam.update(mmproj=mname, mmproj_hf=(url[:len(url) - len(mname)] if url else ""), vision=True)
             fam["sha256"][mname] = (msize, msha)
-        elif base.get("mmproj"):                       # none in the repository: the base model's, as pinned (a fine-tune
+        elif base.get("mmproj") and getattr(a, "mmproj", None) != "none":   # none in the repository: the base model's, as pinned (a fine-tune
             fam["sha256"][base["mmproj"]] = (base.get("sha256") or {}).get(base["mmproj"]) or (None, None)   # keeps its
         else:                                                                                       # picture reader)
             fam.update(mmproj=None, vision=False)
@@ -10529,6 +10597,13 @@ def byo_prepare(a, hip: bool = False) -> None:
         if r["mmproj"]:
             url, mname, msize, msha = r["mmproj"]
             fam["mmproj"] = [(url[len(hf_base):] if url else mname), msize, msha]
+        if getattr(a, "draft_file", None):              # --draft FILE: in place of the family's own drafter file
+            if not base.get("drafter"):
+                fail(f"--draft {a.draft_file.name}: {title} has no separate drafter file on Momoe's ggml engine"
+                     + (" (it drafts with the MTP layer inside its own file)" if base.get("draft_args") else ""),
+                     "leave out --draft FILE")
+            _, sub, flag, _gib = base["drafter"]
+            fam["drafter"] = (a.draft_file.name, sub, flag, round(a.draft_file.stat().st_size / 2**30, 2))
         GGML_FAMILIES[BYO] = fam
         a.family, a.model = BYO, q
     if local:
@@ -10741,11 +10816,20 @@ def main() -> int:
                     help="give an earlier answer that a client sends back without its thinking (Unsloth Studio) the "
                          "server's own back, so the conversation cache reuses the prompt instead of reading it again "
                          "after each message (\"restore_thinking\" in the config; default off, shown as false)")
-    ap.add_argument("--draft", choices=["on", "off"],
+    ap.add_argument("--draft", metavar="on|off|FILE",
                     help="drafting (Momoe's ggml engine, and Inkling-2-Mini's drafter, opt-in: faster chat, not agent "
                          "work): a draft layer proposes several tokens a step and the model keeps "
                          "the ones it would have written (the answer stays the model's). Without this setup decides by "
-                         "what was measured, or asks; on / off: as you choose, kept in the config for later setup runs")
+                         "what was measured, or asks; on / off: as you choose, kept in the config for later setup runs. "
+                         "With --gguf: FILE, the drafter to use (an MTP draft head, or the drafter file the model's "
+                         "family uses), instead of one found beside the model; off: none found beside it is used")
+    ap.add_argument("--mmproj", metavar="FILE|none",
+                    help="with --gguf: the image encoder (an mmproj GGUF) to use, instead of an mmproj*.gguf found "
+                         "beside the model; none: no image encoder (text only)")
+    ap.add_argument("--leave-model-folder", action="store_true",
+                    help="write nothing into the folders of your own files (--gguf, --gguf-dir, --mmproj, --draft FILE): "
+                         "their finish marks, which keep the SHA-256 checks' results, go to <data folder>/marks/ "
+                         "instead of beside them (for an app that keeps the models in a folder of its own)")
     ap.add_argument("--draft-vocab", choices=list(DRAFT_VOCABS),
                     help="the draft layer's tokens: cjk = with Chinese, Japanese and Korean (default), en = English "
                          "and code only (~110 MiB less VRAM, English answers 1-2%% faster), cyrillic = English, code "
@@ -10786,6 +10870,17 @@ def main() -> int:
                          "sycl = Intel Arc, EXPERIMENTAL: Linux, built from source (docs/INTEL_ARC.md)")
     ap.add_argument("--skip-build", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
+    a.draft_file = None
+    if a.draft is not None and a.draft not in ("on", "off"):   # --draft FILE: that drafter, drafting on
+        a.draft_file = own_input(a.draft, "--draft")
+        a.draft = "on"
+    if a.mmproj is not None and a.mmproj != "none":
+        a.mmproj = str(own_input(a.mmproj, "--mmproj"))
+        a.vision = a.vision or "yes"                   # an image encoder named: pictures on (--vision cpu/no still win)
+    elif a.mmproj == "none":
+        a.vision = a.vision or "none"
+    if (a.mmproj is not None or a.draft_file) and not a.gguf:
+        ap.error("--mmproj and --draft FILE go with --gguf (your own model); a model from the list uses its own files")
     global _restore_thinking
     _restore_thinking = None if a.restore_thinking is None else a.restore_thinking == "on"
     if a.build_release:
@@ -10826,6 +10921,10 @@ def main() -> int:
         a.models_dir = str(data / "models")
     if getattr(a, "gguf", None):                       # your own GGUF: read, checked, then installed as a listed one
         byo_prepare(a, hip=a.backend == "hip")
+    if a.leave_model_folder:                           # the finish marks of files outside setup's folders: in data/marks
+        global MARKS_DIR, SETUP_DIRS
+        MARKS_DIR = data / "marks"
+        SETUP_DIRS = tuple({ROOT.resolve(), data.resolve(), Path(a.models_dir).resolve()})
 
 
     # ---- 0. already installed: just start it
@@ -11165,7 +11264,7 @@ def main() -> int:
             return momoe_setup(a, data, port, extra[pick - len(fams) - 1])
         family = fams[pick - 1]
     fam = FAMILIES[family]
-    if getattr(a, "draft", None):                      # (Strata's engine drafts with its MTP layer as its pack is made)
+    if getattr(a, "draft", None) and not getattr(a, "gguf", None):   # (Strata's engine drafts with its MTP layer as its pack is made)
         warn(f"--draft {a.draft}: {fam['title']} runs on Strata's engine here, which always drafts; --draft is for "
              "Momoe's ggml engine (a Mac, the DGX Spark, the other families)")
     if fam.get("ready") and hip:
@@ -11583,11 +11682,13 @@ def main() -> int:
         if s.name in fam.get("sha256", {}):
             verify_sha256(s, *fam["sha256"][s.name], own=bool(a.gguf_dir))
     ok("model files present")
-    mmproj = Path(a.models_dir) / (fam["mmproj"] or "none")
+    mmproj = OWN_FILES.get(fam["mmproj"]) or Path(a.models_dir) / (fam["mmproj"] or "none")
     if fam["mmproj"] and not mmproj.exists():
         mmproj = find_in(roots, f"models/{fam['mmproj']}") or mmproj
     if vision != "none":
-        if not mmproj.exists() and a.gguf_dir and (Path(a.gguf_dir) / fam["mmproj"]).exists():
+        if fam["mmproj"] in OWN_FILES:                 # --mmproj FILE: the person's own, used where it is
+            pass
+        elif not mmproj.exists() and a.gguf_dir and (Path(a.gguf_dir) / fam["mmproj"]).exists():
             mmproj = Path(a.gguf_dir) / fam["mmproj"]
         else:
             download(fam["mmproj_hf"] + fam["mmproj"], mmproj, "vision encoder")
@@ -11991,7 +12092,7 @@ def main() -> int:
                          "gpu": vision == "gpu", "max_tokens": vt}
         if vision == "cpu":
             cfg["vision"]["threads"] = max(1, (os.cpu_count() or 8) // 2)
-        if family in QWEN35_VISION:
+        if qwen35_vision(family):
             cfg["vision"]["max_tokens"] = max(vt, QWEN35_VISION_TOKENS)
             cfg["vision"]["min_tokens"] = QWEN35_VISION_TOKENS
     elif a.vision_tokens is not None:

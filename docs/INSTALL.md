@@ -261,6 +261,22 @@ glm5-next, lfm2moe, flint, gemma4, bailingmoe3, mimo2 and minimax-m3.
   draft head, the original's shared draft layer is used. Files with the head inside (`IQ4_XS-MTP`, for llama.cpp PR
   #30592) are refused: Strata's engine does not read a trailing layer; the same quantization without `-MTP` and the
   draft file do the same.
+- **Many models in one folder** (an app's own model folder): by default setup takes an image encoder
+  (`mmproj*.gguf`) and a draft head found beside the model, which in a shared folder can be another model's. Name them
+  instead, and keep setup out of the folder:
+
+  ```
+  ./momoe setup --gguf ~/models/M-IQ4_XS.gguf --mmproj ~/models/mmproj-M-F16.gguf --draft ~/models/M-MTP-draft.gguf \
+                --leave-model-folder --yes
+  ```
+
+  `--mmproj FILE` and `--draft FILE` are used where they are; `--mmproj none` (text only) and `--draft off` take none
+  from the folder. On Momoe's ggml engine, `--draft FILE` takes the place of the family's own drafter file (Hy4-flash's
+  MTP block, for example); a family that drafts with the layer inside its own file has none to replace, and setup
+  says so. `--leave-model-folder`: setup writes nothing outside its own folders, so the finish marks of your files
+  (which keep their SHA-256 results, so a file is checked once) go to `<data folder>/marks/` instead of beside them.
+  Packs, tokenizers and draft layers setup makes are in the data folder either way. `momoe status --json` says what
+  runs, for a program to read.
 - **Not yet:** Flash-Next and qwen35moe GGUFs of your own on a Mac or a DGX Spark (their ggml path takes the listed
   files only), DeepSeek-V4.1-Flash (its own multi-file setup), old-style `.gguf.part1of2` files, and `HF_ENDPOINT`
   mirrors.
