@@ -65,6 +65,7 @@ class CudaCompilerChange(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             real, link = self.toolkit(d)
             b = self.folder(d, real)
+            (Path(d) / "CMakeLists.txt").write_text("project(t)\n")   # (a source tree: cmake_build checks for one)
             ran = []
             with mock.patch.object(setup, "run", side_effect=lambda c, **k: ran.append(c) or mock.Mock(returncode=0)), \
                     mock.patch.object(setup, "find_tool", side_effect=lambda n: f"/t/{n}"), \

@@ -164,6 +164,8 @@ class GgmlEngines(unittest.TestCase):
         self.root = Path(self.tmp.name)
         (self.root / "src" / "metal").mkdir(parents=True)
         (self.root / "src" / "metal" / "momoe_metal.cpp").write_text("int main() {}\n")
+        for script in ("build.sh", "build_cuda.sh"):          # (a checkout's: need_source looks for them)
+            (self.root / "src" / "metal" / script).write_text("#!/bin/sh\n")
         self.runs = []
         self.fail_build = False
 
@@ -233,6 +235,13 @@ class GgmlEngines(unittest.TestCase):
         out = self.update(nvcc=None)
         self.assertEqual(self.runs, [])
         self.assertIn("no CUDA toolkit", out)
+
+    def test_a_release_without_the_source_keeps_its_engine(self):
+        (self.root / "src" / "metal" / "build_cuda.sh").unlink()   # a ready-made release (release/lean.py): no source
+        self.cuda_build()
+        out = self.update()
+        self.assertEqual(self.runs, [])
+        self.assertIn("the installed one is kept", out)
 
     def test_metal_only_on_a_mac(self):
         b = self.root / "build-metal"
