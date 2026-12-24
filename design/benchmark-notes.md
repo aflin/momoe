@@ -256,7 +256,20 @@ server's own decode rate over the answer, the second of two runs. (The earlier r
 second half of the answer; the server's speed is what an app sees, and the verify windows' improvements of
 2026-12-22/23 are in its loop. Timing streamed chunks from the client undercounts with drafting: a window's kept
 tokens come in one chunk.) Qwen3.6 Unsloth 129.3 -> 149.6, bartowski 117.1 -> 159.7, KAT-Coder 104.9 -> 131.6,
-Ornith-35B 92.7 -> 109.8, Flash-Next Coder IQ1_M 48.9 -> 63.0 (3 drafts, the MTP pack), Ornith-122B 19.8 -> 30.8
-(a 36 GiB pool, 93% of the experts), Unsloth's Flash-Next 19.0 -> 25.1 (36 GiB, 65%). Ling-3.0-flash Sante not run
+Ornith-35B 92.7 -> 109.8, Flash-Next Coder IQ1_M 48.9 -> 63.0 (3 drafts, the MTP pack), Ornith-122B 19.8 -> 29.0
+(a 36 GiB pool, 93% of the experts), Unsloth's Flash-Next 19.0 -> 23.3 (36 GiB, 65%). A model whose pool holds only
+part of its experts is measured after a warm-up on another coding question, not on a repeat of the same one: a repeat
+finds the very experts its answer needs already in the pool (Ornith-122B 31.1, Flash-Next 25.5 on a repeat). Ling-3.0-flash Sante not run
 again (its file is not on the Mac). The llama.cpp comparison's M1 Ultra rows take the same new numbers; llama.cpp's
 there are from October.
+
+**The Spark's drafted (\*) rows, again (2026-12-24):** the same way as the M1 Ultra's above (0.1.2 installed by the
+one-liner, setup's config, the table's prompt through the server, the second of two runs; the files on the NFS share
+copied to local disk first). Qwen4 65.4 -> 73.2 (MTP + copy drafting, setup's new default; 65.4 was the server
+benchmark's chat), Unsloth's Flash-Next 41.9 -> 66.9 (DFlash 2 + copy drafting; 41.9 was that chat too), Qwen3.6
+Unsloth 125.2 -> 144.7, bartowski 123.6 -> 172.3, Ornith-35B 104.1 -> 118.4, KAT-Coder 99.4 -> 131.1, Ornith-122B 33.2
+-> 42.3, Hy4-flash Maya-XS 29.7 -> 33.6 (its drafter is opt-in, `--draft on`: setup's default config writes 22.9).
+Every expert in memory for those; the first run of each was slower (reading the files' pages the first time). GLM-5.3
+UD-IQ3_XXS (a 90.8 GiB pool, 89% of its experts) 19.7 -> 19.8 and DeepSeek-V4.1-Flash (76.4 GiB, 62%) 19.2 -> 27.8:
+after a warm-up on another coding question; on a repeat of the same prompt 21.1 and 40.2. The llama.cpp comparison's
+GLM-5.3 row takes the new number.

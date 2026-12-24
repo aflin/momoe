@@ -114,17 +114,17 @@ ahead and checks them in one step). "-" = not tried.
 | Model, size | PC | Spark | Jetson | M1 Ultra | M4 Air |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Qwen3.8-Flash-Next IQ3_XXS | 57.9* | 35.5 | - | 38.2 | 7.9* |
-| Qwen4-35B-A3B UD-Q4_K_XL | 117.1* | 65.4* | - | 63.5 | 25.5 (UD-IQ3_XXS) |
+| Qwen4-35B-A3B UD-Q4_K_XL | 117.1* | 73.2* | - | 63.5 | 25.5 (UD-IQ3_XXS) |
 | Flash-Next Coder IQ1_M | 54.8* | 33.3 | - | 63.0* | 12.4* |
 | Swift 1.5 IQ3_XXS | 63.4* | 34.6 | - | 37.9 | 11.4* (IQ2_XS) |
-| Flash-Next (Unsloth) UD-IQ4_XS | 18.4* | 41.9* | - | 25.1* | 6.1* |
-| Qwen3.6-35B-A3B (Unsloth) UD-IQ4_XS | 158.7* | 125.2* | - | 149.6* | 56.5* |
-| Qwen3.6-35B-A3B (bartowski) IQ4_XS | 157.5* | 123.6* | - | 159.7* | 60.2* |
-| Ornith-1.5-35B-A3B IQ4_XS | 128.8* | 104.1* | - | 109.8* | 49.3* |
-| KAT-Coder-V2.5-Dev i-quality-v2 | 126.2* | 99.4* | - | 131.6* | 41.1* |
+| Flash-Next (Unsloth) UD-IQ4_XS | 18.4* | 66.9* | - | 23.3* | 6.1* |
+| Qwen3.6-35B-A3B (Unsloth) UD-IQ4_XS | 158.7* | 144.7* | - | 149.6* | 56.5* |
+| Qwen3.6-35B-A3B (bartowski) IQ4_XS | 157.5* | 172.3* | - | 159.7* | 60.2* |
+| Ornith-1.5-35B-A3B IQ4_XS | 128.8* | 118.4* | - | 109.8* | 49.3* |
+| KAT-Coder-V2.5-Dev i-quality-v2 | 126.2* | 131.1* | - | 131.6* | 41.1* |
 | Nemotron 3.5 Bolt UD-IQ3_XXS | 34.0 | 28.4 | - | 37.5 (UD-Q3_K_XL) | 8.6 |
-| Ornith-1.5-122B-A10B UD-IQ3_XXS | 19.4 | 33.2* | - | 30.8* | 4.5 |
-| GLM-5.3-Flash UD-IQ3_XXS | does not fit | 19.7* | - | 4.6 | 1.4 |
+| Ornith-1.5-122B-A10B UD-IQ3_XXS | 19.4 | 42.3* | - | 29.0* | 4.5 |
+| GLM-5.3-Flash UD-IQ3_XXS | does not fit | 19.8* | - | 4.6 | 1.4 |
 | GLM-5.3-Flash UD-IQ2_XXS | 4.7 (two cards) | - | - | 5.3 | - |
 | Ling-3.2-air IQ3_XXS | 37.3 | - | - | - | - |
 | Ling-3.0-flash IQ3_XXS | 42.0 | - | - | - | - |
@@ -137,10 +137,10 @@ ahead and checks them in one step). "-" = not tried.
 | Gemma 4 26B-A4B | 92.4 (UD-IQ3_XXS) / 84.0 (UD-Q4_K_XL) | 59.3 (UD-Q4_K_XL) | - | 85.2 (UD-Q4_K_XL) | 28.8 (UD-IQ3_XXS) |
 | LFM2.5-24B-A2B | 75.9 (UD-Q4_K_XL) | 134.0 | 6.9 | 104.3 | 59.0 |
 | LFM2.5-8B-A1B UD-Q4_K_XL | 305.5 | 161.7 | 16.6 | 185.3 | 43.1 |
-| DeepSeek-V4.1-Flash IST-DAS 2.00 bpw | 3.8 | 19.2* | - | 7.4 | - |
+| DeepSeek-V4.1-Flash IST-DAS 2.00 bpw | 3.8 | 27.8* | - | 7.4 | - |
 | Inkling-2-Mini UD-IQ4_XS | 46.4 | 51.5 | - | 41.6 | 14.8 |
 | GigaChat4 37B-A4B Q4_K_M | 58.4 | 68.2 | - | 68.2 | 18.2 |
-| Hy4-flash Maya-XS (IQ2_XXS) | 20.8 (two cards: 22.3) | 29.7* | - | 13.3 | 3.8 |
+| Hy4-flash Maya-XS (IQ2_XXS) | 20.8 (two cards: 22.3) | 33.6* | - | 13.3 | 3.8 |
 | NemoChonk Nano 95B-A7B | 50.0 (UD-IQ2_XXS) / 33.2 (UD-IQ3_XXS) | 36.3 (UD-Q4_K_XL) | - | 51.9 (UD-IQ2_XXS) | - |
 
 These are short tests: short prompts on setup's config, whose context is small (16K to 64K tokens). Real use is
@@ -204,7 +204,7 @@ on the text: Flash-Next on the PC wrote 57.9 tok/s in the table above and 65.5-7
 | LFM2.5-8B-A1B UD-Q4_K_XL | 305.5 | 305.8 |
 | NemoChonk Nano UD-IQ2_XXS / UD-IQ3_XXS | 45.1-47.1 / 31.7-32.1 | 57.2 / 33.1 |
 | **Spark** (128 GB shared) | | |
-| GLM-5.3-Flash UD-IQ3_XXS | 19.7* (13.3 without drafting) | 10.85 |
+| GLM-5.3-Flash UD-IQ3_XXS | 19.8* (13.3 without drafting) | 10.85 |
 | GLM-5.3-Flash UD-IQ4_XS | 11.7* (9.3 without drafting) | 3.52 |
 | Qwen4-35B-A3B UD-Q4_K_XL | 55.3-55.4 | 58.8 |
 | Flint / Gemma 4 / Lightning UD-Q4_K_XL | 73.2 / 59.3 / 66.9 | 76.0 / 57.5 / 69.6 |
