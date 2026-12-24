@@ -113,22 +113,22 @@ ahead and checks them in one step). "-" = not tried.
 
 | Model, size | PC | Spark | Jetson | M1 Ultra | M4 Air |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Qwen3.8-Flash-Next IQ3_XXS | 57.9* | 35.5 | - | 38.2 | 7.9* |
-| Qwen4-35B-A3B UD-Q4_K_XL | 117.1* | 73.2* | - | 63.5 | 25.5 (UD-IQ3_XXS) |
-| Flash-Next Coder IQ1_M | 54.8* | 33.3 | - | 63.0* | 12.4* |
-| Swift 1.5 IQ3_XXS | 63.4* | 34.6 | - | 37.9 | 11.4* (IQ2_XS) |
-| Flash-Next (Unsloth) UD-IQ4_XS | 18.4* | 66.9* | - | 23.3* | 6.1* |
-| Qwen3.6-35B-A3B (Unsloth) UD-IQ4_XS | 158.7* | 144.7* | - | 149.6* | 56.5* |
-| Qwen3.6-35B-A3B (bartowski) IQ4_XS | 157.5* | 172.3* | - | 159.7* | 60.2* |
-| Ornith-1.5-35B-A3B IQ4_XS | 128.8* | 118.4* | - | 109.8* | 49.3* |
-| KAT-Coder-V2.5-Dev i-quality-v2 | 126.2* | 131.1* | - | 131.6* | 41.1* |
+| Qwen3.8-Flash-Next IQ3_XXS | 78.5* | 35.5 | - | 38.2 | 7.9* |
+| Qwen4-35B-A3B UD-Q4_K_XL | 135.7* | 73.2* | - | 63.5 | 25.5 (UD-IQ3_XXS) |
+| Flash-Next Coder IQ1_M | 31.7* | 33.3 | - | 63.0* | 12.4* |
+| Swift 1.5 IQ3_XXS | 78.5* | 34.6 | - | 37.9 | 11.4* (IQ2_XS) |
+| Flash-Next (Unsloth) UD-IQ4_XS | 34.0* | 66.9* | - | 23.3* | 6.1* |
+| Qwen3.6-35B-A3B (Unsloth) UD-IQ4_XS | 205.7* | 144.7* | - | 149.6* | 56.5* |
+| Qwen3.6-35B-A3B (bartowski) IQ4_XS | 209.0* | 172.3* | - | 159.7* | 60.2* |
+| Ornith-1.5-35B-A3B IQ4_XS | 170.8* | 118.4* | - | 109.8* | 49.3* |
+| KAT-Coder-V2.5-Dev i-quality-v2 | 162.9* | 131.1* | - | 131.6* | 41.1* |
 | Nemotron 3.5 Bolt UD-IQ3_XXS | 34.0 | 28.4 | - | 37.5 (UD-Q3_K_XL) | 8.6 |
 | Ornith-1.5-122B-A10B UD-IQ3_XXS | 19.4 | 42.3* | - | 29.0* | 4.5 |
 | GLM-5.3-Flash UD-IQ3_XXS | does not fit | 19.8* | - | 4.6 | 1.4 |
 | GLM-5.3-Flash UD-IQ2_XXS | 4.7 (two cards) | - | - | 5.3 | - |
 | Ling-3.2-air IQ3_XXS | 37.3 | - | - | - | - |
 | Ling-3.0-flash IQ3_XXS | 42.0 | - | - | - | - |
-| Ling-3.0-flash Sante IQ3_XXS | 42.6 | - | - | 27.0* | - |
+| Ling-3.0-flash Sante IQ3_XXS | 42.6 | - | - | 31.5* | - |
 | MiMo-V2.6-Flash-MOPD BPW2.5 | 5.4 | - | - | 7.0 | - |
 | MiMo-V2.5 UD-IQ2_XXS | 5.9 | - | - | 6-9 | - |
 | MiniMax M3.1 Flash UD-IQ2_XXS | 2.8 (two cards) | - | - | 2.7 | - |
@@ -181,15 +181,15 @@ until the next restart), which is yours to weigh against what else the Mac runs.
 Tokens per second, on the same prompt. llama.cpp is shown with the best of the settings tried. \* = with drafting,
 both using the model's own draft layer. How the settings were chosen: [design/benchmark-notes.md](design/benchmark-notes.md#against-llamacpp).
 
-MoMoE's numbers here come from a different test than the table above: the prompt llama.cpp was given, sometimes run
-several times (the ranges). So a few differ from the table above, most of all with drafting (\*), whose speed depends
-on the text: Flash-Next on the PC wrote 57.9 tok/s in the table above and 65.5-76.7 here.
+MoMoE's drafted (\*) numbers on the PC, the Spark and the M1 Ultra are the table's above (0.1.2, through its server).
+The others come from the prompt llama.cpp was given, sometimes run several times (the ranges), so a few differ from
+the table above.
 
 | Model | MoMoE | llama.cpp |
 | --- | ---: | ---: |
 | **PC** (RTX 4070 Ti 12 GB) | | |
-| Qwen3.8-Flash-Next IQ3_XXS | 65.5-76.7* | 23.1 |
-| Ornith-1.5-35B-A3B IQ4_XS | 131.6-153.5* | 77.8 |
+| Qwen3.8-Flash-Next IQ3_XXS | 78.5* | 23.1 |
+| Ornith-1.5-35B-A3B IQ4_XS | 170.8* | 77.8 |
 | Ornith-1.5-122B-A10B UD-IQ3_XXS | 19.4 | 4.62 |
 | Ling-3.0-flash Sante IQ3_XXS | 42.6 | 27.4 |
 | MiMo-V2.6-Flash-MOPD BPW2.5 | 5.4 | 5.1-5.8 |
@@ -205,7 +205,7 @@ on the text: Flash-Next on the PC wrote 57.9 tok/s in the table above and 65.5-7
 | NemoChonk Nano UD-IQ2_XXS / UD-IQ3_XXS | 45.1-47.1 / 31.7-32.1 | 57.2 / 33.1 |
 | **Spark** (128 GB shared) | | |
 | GLM-5.3-Flash UD-IQ3_XXS | 19.8* (13.3 without drafting) | 10.85 |
-| GLM-5.3-Flash UD-IQ4_XS | 11.7* (9.3 without drafting) | 3.52 |
+| GLM-5.3-Flash UD-IQ4_XS | 12.4* (9.3 without drafting) | 3.52 |
 | Qwen4-35B-A3B UD-Q4_K_XL | 55.3-55.4 | 58.8 |
 | Flint / Gemma 4 / Lightning UD-Q4_K_XL | 73.2 / 59.3 / 66.9 | 76.0 / 57.5 / 69.6 |
 | Swift 1.5 IQ3_XXS | 35.2 | 36.0 |

@@ -46,8 +46,9 @@ How the README's table reads: writing speed in tokens per second. llama.cpp is s
 `--n-cpu-moe N` (the experts of N layers in RAM); "MoE cache G" is `--cpu-moe --moe-cache-mib` (every expert in RAM, a
 cache of G on the GPU, llama.cpp's own expert cache since 2026-10-07). \* = drafting, both sides with the same MTP
 layer. "MoMoE" is with setup's config, on the same prompt as llama.cpp's, not the one in the README's speed table, so
-with drafting (\*) it can differ from it: how many drafted tokens are kept depends on the text (on this chat 85-89%, so
-the PC's Flash-Next wrote 65.5-76.7 here against 57.9 in the speed table). The PC's `momoe-cuda` rows were measured again on
+with drafting (\*) it could differ from it: how many drafted tokens are kept depends on the text (on this chat 85-89%: the
+PC's Flash-Next wrote 65.5-76.7 here against 57.9 in the speed table then). Since 2026-12-24 the drafted rows of the PC,
+the Spark and the M1 Ultra are the speed table's. The PC's `momoe-cuda` rows were measured again on
 2026-12-03; llama.cpp's are from their first runs (October-November 2026).
 
 - **Drafting rows (\*):** llama.cpp drafts with the same MTP layer (`llama-server --spec-type draft-mtp`, b11724), shown
@@ -273,3 +274,16 @@ Every expert in memory for those; the first run of each was slower (reading the 
 UD-IQ3_XXS (a 90.8 GiB pool, 89% of its experts) 19.7 -> 19.8 and DeepSeek-V4.1-Flash (76.4 GiB, 62%) 19.2 -> 27.8:
 after a warm-up on another coding question; on a repeat of the same prompt 21.1 and 40.2. The llama.cpp comparison's
 GLM-5.3 row takes the new number.
+
+**The PC's drafted (\*) rows and the last two others, again (2026-12-24):** the same way (0.1.2 by the one-liner,
+setup's config, the server, the table's prompt). The PC: firefly's RTX 4070 Ti alone (`--gpu 1`), setup and the server
+in a 62 GiB memory group (the RAM the PC column was measured with). A 12 GB card holds only part of each model's
+experts, so every row is after a warm-up on another coding question. Flash-Next IQ3_XXS 57.9 -> 78.5, Qwen4 117.1 ->
+135.7, Swift 1.5 63.4 -> 78.5, Unsloth's Flash-Next 18.4 -> 34.0, Qwen3.6 Unsloth 158.7 -> 205.7, bartowski 157.5 ->
+209.0, Ornith-35B 128.8 -> 170.8, KAT-Coder 126.2 -> 162.9; Flash-Next Coder IQ1_M 54.8 -> 31.7, the one lower: on a
+repeat of the same prompt it writes 52.2 (the old number was the server benchmark's chat, its prompts repeated), and
+holding 1 GB of VRAM back (it starts with 507 MiB free) changed nothing (33.4); Strata's engine is unchanged since
+0.1.1. The older PC numbers were `tools/strata_bench.py`'s chat. The M1 Ultra: Ling-3.0-flash Sante 27.0 -> 31.5 (a 38
+GiB pool, 82% of its experts; 35.2 on a repeat). The Spark: GLM-5.3 UD-IQ4_XS 11.7 -> 12.4 (88.1 GiB, 66%; 12.4 on a
+repeat too). The llama.cpp comparison's drafted rows take these numbers.
+
