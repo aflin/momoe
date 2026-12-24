@@ -53,8 +53,8 @@ the PC's Flash-Next wrote 65.5-76.7 here against 57.9 in the speed table). The P
 - **Drafting rows (\*):** llama.cpp drafts with the same MTP layer (`llama-server --spec-type draft-mtp`, b11724), shown
   at its best number of drafted tokens (2-4); MoMoE drafts 4. Both sides: greedy, the same prompt, 400 tokens (MoMoE:
   its engine, the answer's second half; llama.cpp: its server's own timing over all 400). On the M1 Ultra, without
-  drafting the two are level (92.0-96.1 tok/s against 89.6-96.1); llama.cpp gains more from drafting (Qwen3.6: 1.66x
-  against 1.41x). Ornith's MTP layer is a weak drafter in both (llama.cpp: 54% of its drafts kept at 2, 28% at 4):
+  drafting the two are level (92.0-96.1 tok/s against 89.6-96.1); llama.cpp gained more from drafting (Qwen3.6: 1.66x
+  against 1.41x, October; with 0.1.2 through its server, 2026-12-23: 1.63x, 149.6 against llama.cpp's 150.1). Ornith's MTP layer is a weak drafter in both (llama.cpp: 54% of its drafts kept at 2, 28% at 4):
   without drafting both write 96.1. On the M4 Air, where it runs from a 14 GiB pool and the SSD, drafting still wins
   (30.7-31.7 against 24.6-25.2 tok/s without: a window shares the experts' reads).
 - **The M4 Air** (2026-10-21, every expert in memory): MoMoE is ahead on the Qwen3.6 family, without drafting

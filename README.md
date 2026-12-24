@@ -240,7 +240,7 @@ In short:
 - **When the whole model fits in memory, the two are about the same.**
 - **When the model is larger than the RAM too, they are about the same,** both waiting for the SSD (MiMo on the PC).
 - **llama.cpp is ahead in a few places:** Flint IQ3_XXS, LFM2.5-24B and NemoChonk UD-IQ2_XXS on the PC (NemoChonk:
-  llama.cpp's own expert cache), LFM2.5-8B on the Mac mini, and Qwen3.6 with drafting on the M1 Ultra.
+  llama.cpp's own expert cache), and LFM2.5-8B on the Mac mini.
 
 ## Install
 
