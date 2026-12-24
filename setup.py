@@ -6994,8 +6994,15 @@ def installed_configs():
 
 
 def source_version() -> str:
-    """The engine version the source tree builds (CMakeLists.txt's project version)."""
-    m = re.search(r"project\(strata VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text(encoding="utf-8"))
+    """The engine version the source tree builds (CMakeLists.txt's project version; an unpacked release leaves the
+    file out and records the version in RELEASE.json, release/lean.py)."""
+    recorded = release_info().get("source_version")
+    if recorded:
+        return recorded
+    try:
+        m = re.search(r"project\(strata VERSION ([\d.]+)", (ROOT / "CMakeLists.txt").read_text(encoding="utf-8"))
+    except OSError:
+        return "0"
     return m.group(1) if m else "0"
 
 

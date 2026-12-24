@@ -72,6 +72,7 @@ def main(argv=None) -> int:
                if k.endswith("_SOURCES") and isinstance(v, tuple) and all(isinstance(x, str) for x in v)}
     info = json.loads(rel.read_text(encoding="utf-8"))
     info["sources"] = sources
+    info["source_version"] = setup.source_version()     # (CMakeLists.txt's project version: setup's stale_binary)
     rel.write_text(json.dumps(info, indent=1), encoding="utf-8")
 
     before = sum(f.stat().st_size for f in pkg.rglob("*") if f.is_file())
