@@ -248,3 +248,15 @@ IQ3_XXS with every expert in memory allocates 46.4 GiB at 32K context: 38.9 / 35
 the experts, every draft reads the rest from the SSD, and drafting is slower (29.5-29.9 on new code). At 16K context
 the drafter fits beside every expert (46.55 GiB): 63.6 / 58.0 / 36.7, with copy drafting 63.6 / 116.2 / 36.8. A
 higher limit (`iogpu.wired_limit_mb`) would allow both at a larger context; not measured.
+
+**The M1 Ultra's drafted (\*) rows, again (2026-12-23):** the 0.1.2 release installed by its installer, each model set up
+by `momoe setup` with its own config (the files copied from the NFS share to the local disk first), the speed table's
+prompt through the server (the model's chat template and thinking default, greedy, 300 tokens); the number is the
+server's own decode rate over the answer, the second of two runs. (The earlier rows were the engine on its own, the
+second half of the answer; the server's speed is what an app sees, and the verify windows' improvements of
+2026-12-22/23 are in its loop. Timing streamed chunks from the client undercounts with drafting: a window's kept
+tokens come in one chunk.) Qwen3.6 Unsloth 129.3 -> 149.6, bartowski 117.1 -> 159.7, KAT-Coder 104.9 -> 131.6,
+Ornith-35B 92.7 -> 109.8, Flash-Next Coder IQ1_M 48.9 -> 63.0 (3 drafts, the MTP pack), Ornith-122B 19.8 -> 30.8
+(a 36 GiB pool, 93% of the experts), Unsloth's Flash-Next 19.0 -> 25.1 (36 GiB, 65%). Ling-3.0-flash Sante not run
+again (its file is not on the Mac). The llama.cpp comparison's M1 Ultra rows take the same new numbers; llama.cpp's
+there are from October.

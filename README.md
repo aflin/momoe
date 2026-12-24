@@ -114,15 +114,15 @@ ahead and checks them in one step). "-" = not tried.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Qwen3.8-Flash-Next IQ3_XXS | 57.9* | 35.5 | - | 38.2 | 7.9* |
 | Qwen4-35B-A3B UD-Q4_K_XL | 117.1* | 65.4* | - | 63.5 | 25.5 (UD-IQ3_XXS) |
-| Flash-Next Coder IQ1_M | 54.8* | 33.3 | - | 48.9* | 12.4* |
+| Flash-Next Coder IQ1_M | 54.8* | 33.3 | - | 63.0* | 12.4* |
 | Swift 1.5 IQ3_XXS | 63.4* | 34.6 | - | 37.9 | 11.4* (IQ2_XS) |
-| Flash-Next (Unsloth) UD-IQ4_XS | 18.4* | 41.9* | - | 19.0* | 6.1* |
-| Qwen3.6-35B-A3B (Unsloth) UD-IQ4_XS | 158.7* | 125.2* | - | 129.3* | 56.5* |
-| Qwen3.6-35B-A3B (bartowski) IQ4_XS | 157.5* | 123.6* | - | 117.1* | 60.2* |
-| Ornith-1.5-35B-A3B IQ4_XS | 128.8* | 104.1* | - | 92.7* | 49.3* |
-| KAT-Coder-V2.5-Dev i-quality-v2 | 126.2* | 99.4* | - | 104.9* | 41.1* |
+| Flash-Next (Unsloth) UD-IQ4_XS | 18.4* | 41.9* | - | 25.1* | 6.1* |
+| Qwen3.6-35B-A3B (Unsloth) UD-IQ4_XS | 158.7* | 125.2* | - | 149.6* | 56.5* |
+| Qwen3.6-35B-A3B (bartowski) IQ4_XS | 157.5* | 123.6* | - | 159.7* | 60.2* |
+| Ornith-1.5-35B-A3B IQ4_XS | 128.8* | 104.1* | - | 109.8* | 49.3* |
+| KAT-Coder-V2.5-Dev i-quality-v2 | 126.2* | 99.4* | - | 131.6* | 41.1* |
 | Nemotron 3.5 Bolt UD-IQ3_XXS | 34.0 | 28.4 | - | 37.5 (UD-Q3_K_XL) | 8.6 |
-| Ornith-1.5-122B-A10B UD-IQ3_XXS | 19.4 | 33.2* | - | 19.8* | 4.5 |
+| Ornith-1.5-122B-A10B UD-IQ3_XXS | 19.4 | 33.2* | - | 30.8* | 4.5 |
 | GLM-5.3-Flash UD-IQ3_XXS | does not fit | 19.7* | - | 4.6 | 1.4 |
 | GLM-5.3-Flash UD-IQ2_XXS | 4.7 (two cards) | - | - | 5.3 | - |
 | Ling-3.2-air IQ3_XXS | 37.3 | - | - | - | - |
@@ -213,10 +213,10 @@ on the text: Flash-Next on the PC wrote 57.9 tok/s in the table above and 65.5-7
 | LFM2.5-24B-A2B UD-IQ3_XXS | 6.9 | 4.8 |
 | LFM2.5-8B-A1B UD-Q4_K_XL / UD-IQ3_XXS | 16.6 / 20.3 | 17.2 / 20.5 |
 | **M1 Ultra** (64 GB), with / without drafting where two | | |
-| Qwen3.6-35B-A3B (Unsloth) UD-IQ4_XS | 129.3* / 92.0 | 150.1* / 90.3 |
-| Qwen3.6-35B-A3B (bartowski) IQ4_XS | 117.1* / 95.8 | 146.1* / 96.1 |
-| KAT-Coder-V2.5-Dev i-quality-v2 | 104.9* / 91.0 | 106.8* / 89.6 |
-| Ornith-1.5-35B-A3B IQ4_XS | 92.7* / 96.1 | 96.2* / 96.1 |
+| Qwen3.6-35B-A3B (Unsloth) UD-IQ4_XS | 149.6* / 92.0 | 150.1* / 90.3 |
+| Qwen3.6-35B-A3B (bartowski) IQ4_XS | 159.7* / 95.8 | 146.1* / 96.1 |
+| KAT-Coder-V2.5-Dev i-quality-v2 | 131.6* / 91.0 | 106.8* / 89.6 |
+| Ornith-1.5-35B-A3B IQ4_XS | 109.8* / 96.1 | 96.2* / 96.1 |
 | Nemotron 3.5 Bolt UD-Q3_K_XL | 37.5 | 38.5 (but it cannot read a prompt) |
 | Flint / Gemma 4 / Lightning UD-Q4_K_XL | 84.4 / 85.2 / 89.9 | 77.8 / 86.7 / 92.1 |
 | LFM2.5-24B-A2B UD-IQ3_XXS / LFM2.5-8B-A1B UD-Q4_K_XL | 104.3 / 185.3 | 108.7 / 169-190 |
