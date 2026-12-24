@@ -1,7 +1,7 @@
 <h1 align="center">MoMoE</h1>
 
 <p align="center"><b>More MoEs: large mixture-of-experts models on one graphics card plus system RAM</b><br>
-built on <a href="https://github.com/Niko1221/Strata">Strata</a> · tested on Linux with NVIDIA and on Apple Silicon Macs · free and open source (MIT)</p>
+its own engines (on llama.cpp's ggml) and <a href="https://github.com/Niko1221/Strata">Strata</a>'s · tested on Linux and Windows with NVIDIA and on Apple Silicon Macs · free and open source (MIT)</p>
 
 ## Quick start
 
