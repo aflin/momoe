@@ -4,6 +4,8 @@ and their files too (as far as the sharing goes); nothing outside models/ and pa
 would delete runs, and without a terminal unless -y or --wipe."""
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -177,6 +179,57 @@ class Remove(unittest.TestCase):
                 self.assertRaises(SystemExit):
             momoe.cmd_remove(["b", "--wipe"])
         self.assertTrue(self.cfg_b.exists())
+
+
+class RemoveJson(unittest.TestCase):
+    """momoe remove NAME --yes --json for an app's --gguf config: its config, logs, pack and finish marks in marks/ go,
+    the model file in the app's folder never; the deleted paths in the JSON; without --yes nothing is asked."""
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.t = Path(self.d.name).resolve()
+        self.ps = [mock.patch.object(momoe, "ROOT", self.t), mock.patch.object(momoe, "STATE_DIR", self.t / ".momoe"),
+                   mock.patch.object(momoe, "STATE", self.t / ".momoe" / "server.json"),
+                   mock.patch.object(momoe, "JSON_OUT", True),
+                   mock.patch.dict(momoe.os.environ, {"XDG_CONFIG_HOME": str(self.t / "xdg"), "APPDATA": str(self.t / "xdg")})]
+        for p in self.ps:
+            p.start()
+        for d in ("config", "logs", "packs/byo-m", "app/gen"):
+            (self.t / d).mkdir(parents=True)
+        self.model = self.t / "app" / "gen" / "M.gguf"
+        self.model.write_bytes(b"m" * 10)
+        (self.t / "packs" / "byo-m" / "index.txt").write_text("x")
+        import hashlib
+        self.mark = self.t / "marks" / hashlib.sha1(str(self.model.parent).encode()).hexdigest()[:16] / "M.gguf.done"
+        self.mark.parent.mkdir(parents=True)
+        self.mark.write_text("sha256 x")
+        self.cfg = self.t / "config" / "studio-m.json"
+        self.cfg.write_text(json.dumps({"exe": "e", "args": ["--pack", str(self.t / "packs" / "byo-m"), "--native", str(self.model)],
+                                        "log": str(self.t / "logs" / "studio-m.log")}))
+        (self.t / "logs" / "studio-m.log").write_text("log")
+
+    def tearDown(self):
+        for p in self.ps:
+            p.stop()
+        self.d.cleanup()
+
+    def test_removes_what_setup_made_and_never_the_model(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(momoe.cmd_remove(["studio-m", "--yes", "--json"]), 0)
+        doc = json.loads(out.getvalue())
+        self.assertTrue(doc["ok"])
+        self.assertEqual(set(doc["deleted"]), {str(self.mark), str(self.t / "packs" / "byo-m"), str(self.cfg),
+                                               str(self.t / "logs" / "studio-m.log")})
+        self.assertTrue(self.model.exists())
+        self.assertFalse(self.mark.exists())
+
+    def test_json_without_yes_asks_nothing(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            momoe.cmd_remove(["studio-m", "--json"])
+        self.assertFalse(json.loads(out.getvalue())["ok"])
+        self.assertTrue(self.cfg.exists())
 
 
 if __name__ == "__main__":

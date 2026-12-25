@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import sys
 import tempfile
 import types
@@ -206,6 +207,39 @@ class Qwen4Trunk(unittest.TestCase):
                 trunk = self.run_prepare(gen / "Q4.gguf", pack)
             self.assertEqual(trunk.parent, pack)
             self.assertFalse((gen / "qwen4-35b-a3b-trunk40.gguf.tmp").exists())
+
+
+class SetupJson(unittest.TestCase):
+    """setup --json: stdout holds one JSON document (the result, or the error), the tools' output goes to stderr."""
+
+    def run_setup(self, *args):
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            env = {**__import__("os").environ, "HOME": d, "XDG_CONFIG_HOME": d, "APPDATA": d}
+            r = subprocess.run([sys.executable, str(ROOT / "setup.py"), *args], capture_output=True, text=True, env=env,
+                               timeout=120)
+        return r.returncode, r.stdout
+
+    def test_an_error_as_json(self):
+        rc, out = self.run_setup("--json", "--mmproj", "/no/such.gguf")
+        self.assertEqual(rc, 1)
+        doc = json.loads(out)
+        self.assertEqual((doc["schema"], doc["ok"]), (1, False))
+        self.assertIn("no such file", doc["error"])
+
+    def test_a_wrong_option_as_json(self):
+        rc, out = self.run_setup("--json", "--no-such-option")
+        self.assertEqual(rc, 2)
+        self.assertFalse(json.loads(out)["ok"])
+
+    def test_the_result_from_the_config_written(self):
+        cfg = {"exe": "/x/momoe-cuda", "args": ["-m", "/g/M.gguf", "--ctx", "32768", "--mtp", "3"], "port": 8191, "gpu": 1,
+               "model_name": "m", "vision": {"mmproj": "/g/mm.gguf"}}
+        with mock.patch.object(setup, "_written_config", (Path("/c/studio-m.json"), cfg)), \
+                mock.patch.object(setup, "JSON_WARNINGS", ["w"]):
+            r = setup.json_result(0)
+        self.assertEqual((r["ok"], r["config_name"], r["port"], r["gpu"], r["context"], r["images"], r["drafting"],
+                          r["engine"], r["warnings"]), (True, "studio-m", 8191, 1, 32768, True, True, "momoe-cuda", ["w"]))
 
 
 class QwenPictures(unittest.TestCase):

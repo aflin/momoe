@@ -1291,8 +1291,23 @@ def ok(msg):
     say(f"  [ok] {msg}")
 
 
+# --json (for a program: Rampart Studio): setup's messages go to stderr, and stdout gets one JSON document at the end -
+# the result (json_result) or {"ok": false, "error", "hint"} from fail().  None: setup as always.
+JSON_STDOUT = None
+JSON_WARNINGS: list = []
+JSON_SCHEMA = 1
+_written_config = None                                 # (path, config): the last one write_setup_config wrote
+
+
+def json_emit(doc: dict) -> None:
+    if JSON_STDOUT is not None:
+        print(json.dumps({"schema": JSON_SCHEMA, **doc}, indent=1), file=JSON_STDOUT, flush=True)
+
+
 def warn(msg):
     say(f"  [!]  {msg}")
+    if JSON_STDOUT is not None:
+        JSON_WARNINGS.append(msg)
 
 
 def fail(msg, hint=None):
@@ -1300,7 +1315,37 @@ def fail(msg, hint=None):
     if hint:
         say(f"       {hint}")
     say("\nSetup stopped. Fix the item above and run it again - everything already done is kept and skipped.")
+    json_emit({"ok": False, "error": msg, "hint": hint, "warnings": JSON_WARNINGS})
     sys.exit(1)
+
+
+def dir_bytes(p: Path) -> int:
+    try:
+        return sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file() and not f.is_symlink())
+    except OSError:
+        return 0
+
+
+def json_result(rc: int) -> dict:
+    """setup --json's result: the config it wrote and what it chose (from that config)."""
+    if _written_config is None:
+        return {"ok": rc == 0, "config": None, "warnings": JSON_WARNINGS,
+                **({} if rc == 0 else {"error": "setup ended without writing a config", "hint": None})}
+    path, c = _written_config
+    args = [str(x) for x in c.get("args", [])]
+    def val(*flags):
+        for f in flags:
+            if f in args and args.index(f) + 1 < len(args):
+                return args[args.index(f) + 1]
+        return None
+    ctx = val("--ctx", "--max-context")
+    pack = val("--pack") or (str(Path(c["tokenizer"]).parent) if c.get("tokenizer") else None)
+    drafting = any(f in args for f in ("--mtp", "--mtp-gguf", "--dflash", "--dspark", "--lookup", "--draft", "--spec-draft"))
+    return {"ok": rc == 0, "config": str(path), "config_name": Path(path).stem, "model": c.get("model_name"),
+            "port": c.get("port"), "gpu": c.get("gpu"), "context": int(ctx) if ctx and ctx.isdigit() else None,
+            "images": bool(c.get("vision")), "drafting": drafting, "engine": Path(str(c.get("exe") or "")).name,
+            "prepared_bytes": dir_bytes(Path(pack)) if pack and Path(pack).is_dir() else None,
+            "byo": c.get("byo"), "warnings": JSON_WARNINGS}
 
 
 def flush_typed_ahead() -> None:
@@ -6887,6 +6932,8 @@ def write_setup_config(cfg_path: Path, cfg: dict, source: Path | None = None) ->
     this folder has none yet (a copy set up like the last one).  A line says what was kept, one what was not."""
     if _byo_record is not None:                        # --gguf: the model's source, and the family it is set up as
         cfg = {**cfg, "byo": _byo_record}
+    global _written_config
+    _written_config = (cfg_path, cfg)
     old_path = cfg_path if cfg_path.is_file() else source
     old = None
     if old_path is not None and old_path.is_file():
@@ -10859,6 +10906,9 @@ def main() -> int:
     ap.add_argument("--mmproj", metavar="FILE|none",
                     help="with --gguf: the image encoder (an mmproj GGUF) to use, instead of an mmproj*.gguf found "
                          "beside the model; none: no image encoder (text only)")
+    ap.add_argument("--json", action="store_true",
+                    help="for a program: setup's messages go to stderr, and stdout gets one JSON document at the end "
+                         "(the config it wrote and what it chose, or the error); asks nothing (as --yes)")
     ap.add_argument("--leave-model-folder", action="store_true",
                     help="write nothing into the folders of your own files (--gguf, --gguf-dir, --mmproj, --draft FILE): "
                          "their finish marks, which keep the SHA-256 checks' results, go to <data folder>/marks/ "
@@ -10902,7 +10952,22 @@ def main() -> int:
                          "Linux or Windows (chosen by itself when the PC has no NVIDIA card Momoe can use), "
                          "sycl = Intel Arc, EXPERIMENTAL: Linux, built from source (docs/INTEL_ARC.md)")
     ap.add_argument("--skip-build", action="store_true", help=argparse.SUPPRESS)
+    if "--json" in sys.argv[1:]:                       # a wrong option: the JSON error too
+        def json_error(message, ap=ap):
+            ap.print_usage(sys.stderr)
+            print(f"{ap.prog}: error: {message}", file=sys.stderr)
+            print(json.dumps({"schema": JSON_SCHEMA, "ok": False, "error": message, "hint": "setup --help lists the options"}),
+                  flush=True)
+            sys.exit(2)
+        ap.error = json_error
     a = ap.parse_args()
+    if a.json:                                         # stdout for the result only; nothing asked
+        global JSON_STDOUT
+        sys.stdout.flush()                             # (the tools setup runs write to fd 1: it goes to stderr too)
+        JSON_STDOUT = os.fdopen(os.dup(1), "w", encoding="utf-8")
+        os.dup2(2, 1)
+        sys.stdout = sys.stderr
+        a.yes = True
     a.draft_file = None
     if a.draft is not None and a.draft not in ("on", "off"):   # --draft FILE: that drafter, drafting on
         a.draft_file = own_input(a.draft, "--draft")
@@ -12173,7 +12238,10 @@ def main() -> int:
 
 if __name__ == "__main__":
     try:
-        sys.exit(main())
+        rc = main()
+        json_emit(json_result(rc or 0))
+        sys.exit(rc)
     except KeyboardInterrupt:
         say("\nstopped.")
+        json_emit({"ok": False, "error": "stopped", "hint": None, "warnings": JSON_WARNINGS})
         sys.exit(1)

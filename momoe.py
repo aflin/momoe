@@ -53,13 +53,23 @@ WIN = os.name == "nt"
 PY = ROOT / (".venv/Scripts/python.exe" if WIN else ".venv/bin/python")
 
 
+JSON_OUT = False                                       # --json: one JSON document on stdout; messages go to stderr
+SCHEMA = 1
+
+
 def say(msg=""):
-    print(msg, flush=True)
+    print(msg, file=sys.stderr if JSON_OUT else sys.stdout, flush=True)
 
 
-def die(msg, code=1):
+def die(msg, code=1, hint=None):
     print(f"momoe: {msg}", file=sys.stderr, flush=True)
+    if JSON_OUT:
+        print(json.dumps({"schema": SCHEMA, "ok": False, "error": msg, "hint": hint}), flush=True)
     sys.exit(code)
+
+
+def json_out(doc: dict) -> None:
+    print(json.dumps({"schema": SCHEMA, **doc}, indent=1), flush=True)
 
 
 # ------------------------------------------------------------------------------------------------ configs and state
@@ -324,7 +334,8 @@ def status_info(s, h) -> dict:
     """`momoe status --json`: the running server (s: its state, h: its /health or None), or none, as one object for a
     program to read (an app that starts and watches Momoe).  The API key itself is never in it."""
     rel = read_json(ROOT / "RELEASE.json") or {}
-    info = {"running": s is not None, "ready": bool(h), "state": "stopped" if s is None else "ready" if h else "starting",
+    info = {"schema": SCHEMA, "running": s is not None, "ready": bool(h),
+            "state": "stopped" if s is None else "ready" if h else "starting",
             "version": rel.get("version"), "release": bool(rel)}
     if s is None:
         last = state_last()
@@ -339,7 +350,44 @@ def status_info(s, h) -> dict:
     if h:
         info.update(max_context=h.get("max_context"), images=bool(h.get("images")), api_key_required=bool(h.get("api_key")),
                     loaded=h.get("loaded"))
+    c = read_json(Path(s["config"])) or {}
+    g = c.get("gpu")
+    info["gpus"] = g if isinstance(g, list) else ([g] if isinstance(g, int) else [])
+    info.update(processes(s["pid"]))
+    if not h:                                          # what the start is doing: the server log's last line
+        lines, _ = tail_lines(Path(s.get("log") or ROOT / "logs" / "server.log"), 1)
+        info["activity"] = lines[-1].strip() if lines else None
     return info
+
+
+def processes(pid) -> dict:
+    """The server and its children (the engine, the image encoder): pids, names, RAM, and the VRAM nvidia-smi gives
+    each (a GPU's memory is held by the engine, not by the server)."""
+    out = {"pids": {"server": int(pid)}, "ram_mib": None, "vram_mib": None}
+    try:
+        import psutil
+        p = psutil.Process(int(pid))
+        procs = [p] + p.children(recursive=True)
+        for q in procs[1:]:
+            name = q.name()
+            role = "engine" if name.startswith(("momoe", "strata")) and "vision" not in name else \
+                "image_encoder" if "vision" in name else name
+            out["pids"].setdefault(role, int(q.pid))
+        out["ram_mib"] = int(sum(q.memory_info().rss for q in procs) / 2**20)
+        pids = {q.pid for q in procs}
+    except Exception:  # noqa: BLE001 - no psutil, or it ended meanwhile
+        return out
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,gpu_uuid,used_memory", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=10)
+        per = [(int(a), b.strip(), int(c)) for a, b, c in (l.split(",") for l in r.stdout.splitlines() if l.count(",") == 2)]
+        mine = [(pp, u, m) for pp, u, m in per if pp in pids]
+        if mine:
+            out["vram_mib"] = sum(m for _, _, m in mine)
+            out["vram_by_process"] = [{"pid": pp, "gpu_uuid": u, "mib": m} for pp, u, m in mine]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return out
 
 
 def cmd_status(args) -> int:
@@ -489,6 +537,50 @@ def _strings(v):
             yield from _strings(x)
 
 
+def data_roots() -> list:
+    """Where a model's files are: this folder, and the data folder setup was given (--data-dir, in its settings)."""
+    if WIN:
+        sp = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "Momoe" / "settings.json"
+    else:
+        sp = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "momoe" / "settings.json"
+    roots = [ROOT.resolve()]
+    d = (read_json(sp) or {}).get("data_dir")
+    if isinstance(d, str) and d and Path(d).is_dir() and Path(d).resolve() not in roots:
+        roots.append(Path(d).resolve())
+    return roots
+
+
+def owned_dirs() -> list:
+    return [r / top for r in data_roots() for top in OWNED]
+
+
+def marks_of(cfg: Path) -> set:
+    """The finish marks setup keeps in <data>/marks/ (--leave-model-folder) for the files of this config that are
+    outside its folders (an app's model folder): <data>/marks/<the folder's hash>/<name>.done."""
+    import hashlib
+    c = read_json(cfg)
+    out = set()
+    if not isinstance(c, dict):
+        return out
+    owned = [d.resolve() for d in owned_dirs()]
+    for v in _strings(c):
+        if not v or len(v) > 4096 or "\n" in v or not v.endswith(".gguf"):
+            continue
+        p = Path(v)
+        try:
+            p = p.resolve()
+        except (OSError, RuntimeError):
+            continue
+        if not p.is_absolute() or any(d in p.parents for d in owned):
+            continue
+        key = hashlib.sha1(str(p.parent).encode("utf-8")).hexdigest()[:16]
+        for r in data_roots():
+            m = r / "marks" / key / (p.name + ".done")
+            if m.exists():
+                out.add(m)
+    return out
+
+
 def model_paths(cfg: Path) -> set:
     """What a config's model is made of: for every file or folder it names inside models/ or packs/, that folder's
     entry right under models/ or packs/ (a model's folder: models/gemma4-UD-IQ3_XXS; its pack: packs/gemma4-ud-iq3_xxs)."""
@@ -505,11 +597,10 @@ def model_paths(cfg: Path) -> set:
             p = p.resolve()
         except (OSError, RuntimeError):
             continue
-        for top in OWNED:
-            d = (ROOT / top).resolve()
+        for d in (x.resolve() for x in owned_dirs()):
             if p != d and d in p.parents and p.exists():
                 found.add(d / p.relative_to(d).parts[0])
-    return found
+    return found | marks_of(cfg)
 
 
 def size_of(p: Path) -> int:
@@ -584,7 +675,7 @@ def ask(question: str) -> bool:
 
 
 def cmd_remove(args) -> int:
-    flags = ("--dry-run", "--yes", "-y", "--wipe")
+    flags = ("--dry-run", "--yes", "-y", "--wipe", "--json")
     names = [a for a in args if not a.startswith("-")]
     if len(names) != 1 or any(a.startswith("-") and a not in flags for a in args):
         have = configs()
@@ -592,6 +683,9 @@ def cmd_remove(args) -> int:
             (f" (configs: {', '.join(p.stem for p in have)})" if have else ""))
     name, dry, wipe = names[0], "--dry-run" in args, "--wipe" in args
     yes = "--yes" in args or "-y" in args
+    if JSON_OUT and not (yes or wipe or dry):
+        die("momoe remove --json asks nothing: add --yes (this model), --wipe (with the configs sharing its files) or "
+            "--dry-run (what would go)")
     uses = {p: model_paths(p) for p in all_configs()}
     d = config_dir()
     if any(p.is_file() for p in (Path(name), d / name, d / (name + ".json"), d / f"strata-{name.lower()}.json")):
@@ -644,6 +738,9 @@ def cmd_remove(args) -> int:
     say(f"  {gb(total + more)} in all with the other configs" if not alone else
         f"  {gb(total)}" + (f" ({gb(total + more)} with the other configs)" if extra_cfgs else "") + " in all")
     if dry:
+        if JSON_OUT:
+            json_out({"ok": True, "dry_run": True, "would_delete": [str(p) for p in alone],
+                      "with_others": [str(p) for p in extra], "bytes": total, "other_configs": [str(p) for p in extra_cfgs]})
         return 0
     go, also = bool(alone), False
     if wipe:
@@ -667,6 +764,10 @@ def cmd_remove(args) -> int:
     failed = delete(gone)
     n = (total if go else 0) + (more if also else 0)
     say(f"Deleted {gb(n)}." if not failed else f"{failed} could not be deleted (above).")
+    if JSON_OUT:
+        json_out({"ok": not failed, "deleted": [str(p) for p in gone if not p.exists()],
+                  "not_deleted": [str(p) for p in gone if p.exists()], "bytes": n,
+                  "kept_for_other_configs": [str(p) for p in extra_cfgs] if not also else []})
     return 1 if failed else 0
 
 
@@ -1210,6 +1311,8 @@ def main(argv) -> int:
             "log": cmd_log, "run": cmd_run, "remove": cmd_remove, "delete": cmd_remove}
     if argv[0] not in cmds:
         die(f"unknown command {argv[0]!r}: momoe " + "|".join(cmds) + " (momoe help)")
+    global JSON_OUT
+    JSON_OUT = "--json" in argv[1:]
     return cmds[argv[0]](argv[1:])
 
 
