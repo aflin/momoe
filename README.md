@@ -244,8 +244,9 @@ In short:
   on the Mac mini.
 - **When the whole model fits in memory, the two are about the same.**
 - **When the model is larger than the RAM too, they are about the same,** both waiting for the SSD (MiMo on the PC).
-- **llama.cpp is ahead in a few places:** Flint IQ3_XXS, LFM2.5-24B and NemoChonk UD-IQ2_XXS on the PC (NemoChonk:
-  llama.cpp's own expert cache), and LFM2.5-8B on the Mac mini.
+- **llama.cpp is ahead in a few places:** Lightning UD-Q4_K_XL, LFM2.5-24B and NemoChonk UD-IQ2_XXS on the PC
+  (NemoChonk: llama.cpp's own expert cache), and LFM2.5-8B on the Mac mini. Lightning UD-Q4_K_XL wrote 38.7 tok/s on
+  the PC in October and 24.0 since an engine change in December, not found yet (its UD-IQ3_XXS got faster).
 
 ## Install
 
