@@ -8466,7 +8466,8 @@ def draft_choice(a, fam: dict, family: str, mac: bool, unified: bool, gpu, ram: 
     what this machine's memory holds of the model with and without the drafter, else an earlier config's choice; None:
     setup's measured rules decide (as before the option)."""
     has = drafter_of(fam, family, mac, own_mtp)
-    if has and fam.get("drafter_unified_only") and not (unified and (not mac or fam.get("drafter_mac"))):
+    mac_layer = mac and family in FAMILIES and not own_mtp   # a Mac's Flash-Next draft layer, not the family's drafter file
+    if has and not mac_layer and fam.get("drafter_unified_only") and not (unified and (not mac or fam.get("drafter_mac"))):
         has = None                                     # (Hy4's MTP block: measured only where the GPU shares the memory;
                                                        # drafter_mac: a Mac too, when asked)
     asked = getattr(a, "draft", None)
