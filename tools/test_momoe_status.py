@@ -96,5 +96,15 @@ class StatusJson(unittest.TestCase):
             momoe.cmd_status(["--jsn"])
 
 
+class StartHelp(unittest.TestCase):
+    def test_start_help_starts_nothing(self):
+        out = io.StringIO()
+        with mock.patch.object(momoe, "start_config", side_effect=AssertionError("started")), \
+                mock.patch.object(momoe, "pick_config", side_effect=AssertionError("asked")), contextlib.redirect_stdout(out):
+            self.assertEqual(momoe.cmd_start(["--help"]), 0)
+            self.assertEqual(momoe.cmd_start(["swift", "-h"]), 0)
+        self.assertIn("momoe start [CONFIG] [options]", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1442,16 +1442,24 @@ MARKS_DIR: Path | None = None
 SETUP_DIRS: tuple = ()
 
 
+def left_alone(path: Path) -> bool:
+    """--leave-model-folder: `path` is in a folder setup does not own (an app's model folder), so nothing is written
+    beside it.  False without the option."""
+    if MARKS_DIR is None:
+        return False
+    try:
+        parent = Path(path).parent.resolve()
+    except OSError:
+        parent = Path(path).parent
+    return not any(parent == d or d in parent.parents for d in SETUP_DIRS)
+
+
 def mark_file(path: Path) -> Path:
     """Where a file's finish mark is: <path>.done beside it; with --leave-model-folder, for a file outside setup's own
     folders, <data folder>/marks/<its folder's hash>/<name>.done."""
-    if MARKS_DIR is not None:
-        try:
-            parent = Path(path).parent.resolve()
-        except OSError:
-            parent = Path(path).parent
-        if not any(parent == d or d in parent.parents for d in SETUP_DIRS):
-            return MARKS_DIR / hashlib.sha1(str(parent).encode("utf-8")).hexdigest()[:16] / (Path(path).name + ".done")
+    if left_alone(path):
+        parent = Path(path).parent.resolve()
+        return MARKS_DIR / hashlib.sha1(str(parent).encode("utf-8")).hexdigest()[:16] / (Path(path).name + ".done")
     return path.with_name(path.name + ".done")
 
 
@@ -6036,7 +6044,10 @@ def qwen4_strata_prepare(first: Path, pack: Path, quiet: bool = False) -> tuple[
     tensors in the engine's 16-bit form) and the neutral 40 x 256 expert profile.  Each made once.  Returns
     (trunk, profile)."""
     tools = ROOT / "engine-q4" / "tools"
-    trunk = first.with_name("qwen4-35b-a3b-trunk40.gguf")
+    # beside the model; with --leave-model-folder and a folder setup does not own, in the pack's folder (a 12-24 GB
+    # .gguf in an app's model folder would be listed there as a model)
+    trunk = (pack if left_alone(first) else first.parent) / "qwen4-35b-a3b-trunk40.gguf"
+    trunk.parent.mkdir(parents=True, exist_ok=True)
     trunk_stamp = prep_stamp_path(trunk)
     fresh = trunk.exists() and trunk.stat().st_size > 0 and prep_current(trunk_stamp, "qwen4_split_gguf", first)
     if not fresh:
@@ -10570,6 +10581,12 @@ def byo_prepare(a, hip: bool = False) -> None:
             if r["draft"][3]:
                 fam["sha256"][r["draft"][1]] = (r["draft"][2], r["draft"][3])
             say(f"  MTP draft head: {r['draft'][1]} ({r['draft'][2] / 1e9:.1f} GB), the repository's own")
+        # no drafting: --draft off, or a Qwen3.6-family file without its MTP layer (Flash-Next's draft layer, which
+        # setup would fetch otherwise, is another model's; the engine runs without one)
+        if getattr(a, "draft", None) == "off" or arch == "qwen35moe" and not c["mtp"]:
+            fam.update(no_draft=True, own_mtp=False)
+            say("  drafting: off (" + ("--draft off" if getattr(a, "draft", None) == "off" else
+                                     "the file has no MTP layer, and Flash-Next's is another model's") + ")")
         if r["mmproj"]:
             url, mname, msize, msha = r["mmproj"]
             fam.update(mmproj=mname, mmproj_hf=(url[:len(url) - len(mname)] if url else ""), vision=True)
@@ -10921,7 +10938,7 @@ def main() -> int:
             a.gpu = int(a.gpu)
         else:
             ap.error(f"--gpu takes a GPU number as nvidia-smi numbers them, e.g. --gpu 1 (or --gpus 0,2), not {a.gpu!r}")
-    say("Momoe - Qwen3.8-Flash-Next on a normal PC (a GPU + system RAM + CPU)")
+    say("MoMoE - mixture-of-experts models on a normal PC (a GPU + system RAM + CPU)")
     for d in (engine_dir(13), engine_dir(12)):          # Momoe: an engine installed under Strata's names
         momoe_names(d)
     move_configs()                                     # Momoe: configs from before config/
@@ -11613,7 +11630,7 @@ def main() -> int:
     mtp_have = find_in(roots, "mtp/rt/experts.bin") is not None
     q2_avx = model == "Q2_0" and avx512 and family == "qwen"
     own_mtp = bool(fam.get("own_mtp"))                # Qwen3.6: the draft layer is in the model file, nothing fetched
-    margin = 1 if own_mtp else 2 if mtp_have else 8   # working room: a guess, not bytes that will be written
+    margin = 1 if own_mtp or fam.get("no_draft") else 2 if mtp_have else 8   # working room: a guess, not bytes written
     real = to_fetch + \
         (40 if q2_avx and not pack_bin else 0) + (1 if vision != "none" else 0) + \
         (MODELS[model]["arena_gb"] + 1 if low_ram and not q2_avx and not pack_bin else 0)
@@ -11740,7 +11757,10 @@ def main() -> int:
     # a setup run again without --draft-vocab keeps the subset this model's config chose before (cyrillic, fr, en)
     own_cfg = config_path_for(a.config_name, tag)    # the config this setup writes (asked below unless given)
     draft_vocab = a.draft_vocab or saved_draft_vocab(own_cfg)
-    if own_mtp:
+    if fam.get("no_draft"):                            # --gguf without a draft layer (byo_prepare): nothing fetched
+        rt = None
+        ok("drafting: off")
+    elif own_mtp:
         # Qwen3.6-35B-A3B: the draft layer is the model file's own MTP block (blk.40, "nextn") - nothing is fetched
         # or converted; --mtp names the model file and --mtp-draft-vocab the shipped token subset (the same
         # tokenizer as Flash-Next's, so data/'s subsets apply)
@@ -11765,7 +11785,7 @@ def main() -> int:
                 env=env)
         refresh_draft_vocab(rt, draft_vocab or "cjk")
         ok(f"MTP draft layer: {rt}")
-    for line in draft_vocab_note(gpu.get("vram_gb", 0.0), draft_vocab):   # #474: a recommendation, nothing changes
+    for line in ([] if rt is None else draft_vocab_note(gpu.get("vram_gb", 0.0), draft_vocab)):   # #474: a recommendation
         say("  " + line)
 
     # ---- 7. the start script
@@ -11779,13 +11799,14 @@ def main() -> int:
         if ple is None:
             fail("the model has no per_layer_token_embd tensor (is this a Qwen3.8-Flash-Next GGUF?)")
     # (a 4-shard file: the engine finds the PLE table's shard itself from shard 1, the measured setup)
-    mtp_args = ["--mtp", str(rt)]
-    if own_mtp:                                        # the model file's own draft layer, the chosen token subset
+    # (--spec is the native pack's window as well: the engine needs it, 2 or more, also without a draft layer)
+    mtp_args = ["--spec", "4", "--spec-min-p", "0.5", *([] if rt is None else ["--mtp", str(rt)])]
+    if own_mtp and rt is not None:                     # the model file's own draft layer, the chosen token subset
         mtp_args += ["--mtp-draft-vocab", str(ROOT / "data" / DRAFT_VOCABS.get(draft_vocab or "cjk", "draft_vocab.bin"))]
     args = ["--pack", str(pack), "--native", str(shards[0]),
             *(["--ple-gguf", str(ple)] if ple is not None and len(shards) <= 2 else []),
             "--expert-profile", str(ROOT / "data" / fam.get("profile", "expert-profile.bin")), "--expert-cache", "auto",
-            "--prefill", "auto", "--spec", "4", "--spec-min-p", "0.5", *mtp_args,
+            "--prefill", "auto", *mtp_args,
             "--max-context", str(ctx)]
     if scaling is not None:     # the resolved config: explicit flags as given, or the automatic yarn+factor
         args += ["--rope-scaling", scaling, "--rope-scale", f"{rope_scale:g}"]

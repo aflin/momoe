@@ -129,6 +129,85 @@ class GgmlDrafter(unittest.TestCase):
         self.assertIn("no separate drafter file", f.call_args[0][0])
 
 
+class NoDraft(unittest.TestCase):
+    """Your own GGUF on Strata's engine without a draft layer: a Qwen3.6-family file without its MTP layer (Flash-Next's
+    draft layer, fetched before, is another model's: the engine refused to start), or --draft off."""
+
+    def setUp(self):
+        for p in (mock.patch.dict(setup.FAMILIES), mock.patch.dict(setup.MODELS), mock.patch.dict(setup.OWN_FILES, clear=True),
+                  mock.patch.object(setup, "_byo_record", None), mock.patch.object(setup, "say")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def prepare(self, arch, mtp, draft=None):
+        r = {"where": "/gen", "label": "Q8_0", "parts": [(None, "M-Q8_0.gguf", 1000, None, Path("/gen/M-Q8_0.gguf"))],
+             "heads": [{"kv": {"general.architecture": arch}, "tensors": [], "data_start": 64}], "mmproj": None,
+             "draft": None, "repo": None, "commit": None}
+        a = types.SimpleNamespace(gguf="x", family=None, model=None, gguf_dir=None, mmproj="none", draft=draft, draft_file=None)
+        with mock.patch.object(setup, "byo_resolve", return_value=r), mock.patch.object(setup, "byo_strata_path", return_value=True), \
+                mock.patch.object(setup, "byo_check", return_value={"arch": arch, "name": "M", "expert_bytes": 30e9, "ple": 0,
+                                                                    "mtp": mtp}):
+            setup.byo_prepare(a)
+        return setup.FAMILIES[setup.BYO]
+
+    def test_a_qwen36_file_without_its_mtp_layer(self):
+        fam = self.prepare("qwen35moe", mtp=False)
+        self.assertTrue(fam.get("no_draft"))
+        self.assertFalse(fam["own_mtp"])
+
+    def test_a_qwen36_file_with_it_drafts(self):
+        fam = self.prepare("qwen35moe", mtp=True)
+        self.assertFalse(fam.get("no_draft"))
+        self.assertTrue(fam["own_mtp"])
+
+    def test_draft_off_is_off(self):
+        self.assertTrue(self.prepare("qwen35moe", mtp=True, draft="off").get("no_draft"))
+        self.assertTrue(self.prepare("qwen4exp", mtp=False, draft="off").get("no_draft"))
+        self.assertFalse(self.prepare("qwen4exp", mtp=False).get("no_draft"))
+
+
+class EngineCheck(unittest.TestCase):
+    """The engine's Qwen3.6 check takes a file without qwen35moe.nextn_predict_layers (no MTP layer: 0), as its layout
+    reader does; the C++ guard is include/strata/artifact/gguf_reader.hpp (checked here as text, run end to end on
+    firefly with such a file)."""
+
+    def test_the_key_is_optional(self):
+        src = (ROOT / "include" / "strata" / "artifact" / "gguf_reader.hpp").read_text()
+        i = src.index("inline std::string check_architecture_qwen35moe")
+        body = src[i:src.index("\n}\n", i)]
+        keys = body[body.index("keys[] = {"):body.index("};")]
+        self.assertNotIn("nextn_predict_layers", keys)
+        self.assertIn("if (mtp && mtp->u >= nl->u)", body)
+
+
+class Qwen4Trunk(unittest.TestCase):
+    """Qwen4's trunk view (12-24 GB, a .gguf): beside the model, or with --leave-model-folder in the pack's folder."""
+
+    def run_prepare(self, first, pack):
+        def fake_run(cmd, **k):                        # the trunk view written as a stand-in; the rest not
+            out = Path(cmd[cmd.index("--out") + 1])
+            if out.name.endswith(".gguf.tmp"):
+                out.write_bytes(b"x")
+        with mock.patch.object(setup, "run", side_effect=fake_run), \
+                mock.patch.object(setup, "say"), mock.patch.object(setup, "ok"), \
+                mock.patch.object(setup, "prep_current", return_value=True), mock.patch.object(setup, "prep_write_stamp"):
+            trunk, _ = setup.qwen4_strata_prepare(first, pack, quiet=True)
+        return trunk
+
+    def test_where_the_trunk_goes(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Path(d).resolve()
+            gen, data = t / "gen", t / "data"
+            gen.mkdir()
+            (gen / "Q4.gguf").write_bytes(b"m")
+            pack = data / "packs" / "q4"
+            self.assertEqual(self.run_prepare(gen / "Q4.gguf", pack).parent, gen)          # the default: beside it
+            with mock.patch.object(setup, "MARKS_DIR", data / "marks"), mock.patch.object(setup, "SETUP_DIRS", (data,)):
+                trunk = self.run_prepare(gen / "Q4.gguf", pack)
+            self.assertEqual(trunk.parent, pack)
+            self.assertFalse((gen / "qwen4-35b-a3b-trunk40.gguf.tmp").exists())
+
+
 class QwenPictures(unittest.TestCase):
     """Your own Qwen3.6-family GGUF reads a picture with the family's 1,024 image tokens, as a listed one does (it
     misread a small picture's text at the default 300)."""

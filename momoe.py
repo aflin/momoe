@@ -236,7 +236,24 @@ def move_log(cfg: Path) -> None:
     say(f"  the engine log is now {new}")
 
 
+START_HELP = """momoe start [CONFIG] [options]   start the server from config/CONFIG.json, in the background
+
+    CONFIG                 a config's name (.json and strata- can be left off) or a path; without one: the only
+                           config, else a question (as momoe run asks)
+    --host HOST            listen on HOST (default 127.0.0.1; another needs --api-key)
+    --api-key KEY          require this key
+    --port N               this start's port
+    --draft-vocab cjk|en|cyrillic|fr, --vram-reserve-mib N
+                           for this start; --save keeps them in the config
+    --foreground           stay in this terminal (Ctrl+C stops it)
+
+momoe stop ends it; momoe status [--json] says what runs."""
+
+
 def cmd_start(args) -> int:
+    if any(a in ("-h", "--help", "help") for a in args):
+        say(START_HELP)
+        return 0
     fg = "--foreground" in args
     if not args or args[0].startswith("-"):
         # No config named (a name comes first; what is here are options and their values, passed on): the question
