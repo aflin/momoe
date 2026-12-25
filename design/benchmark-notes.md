@@ -287,3 +287,13 @@ holding 1 GB of VRAM back (it starts with 507 MiB free) changed nothing (33.4); 
 GiB pool, 82% of its experts; 35.2 on a repeat). The Spark: GLM-5.3 UD-IQ4_XS 11.7 -> 12.4 (88.1 GiB, 66%; 12.4 on a
 repeat too). The llama.cpp comparison's drafted rows take these numbers.
 
+**Flash-Next IQ3_XXS and Swift 1.5 IQ3_XXS with drafting on the Spark (2026-12-24):** setup gave these two families no
+drafter on the Spark (only Unsloth's family was measured with it), so their speed table cells were without drafting.
+Measured with 0.1.3 (the one-liner), setup's config, then the same with the Unsloth family's drafting (the DFlash 2
+drafter, `--dflash-draft 7 --dflash-pmin 0.5`, copy drafting `--lookup 64 --lookup-min 12`); every expert in memory,
+about 3 GB more taken by the drafter (67 -> 64 GB left). The table's prompt (the second of two runs): IQ3_XXS 35.2 ->
+82.4, Swift 34.9 -> 78.3; the three tasks (`speed3.py`): IQ3_XXS 34.3 / 33.5 / 34.2 -> 91.9 / 276.7 / 43.5, Swift
+30.0 / 33.3 / 29.2 -> 72.8 / 288.2 / 35.5. Faster on every task, so it is now setup's default on the Spark for both
+families (the drafter is Flash-Next's; Swift is a fine-tune of it). The Coder (half the experts) was not measured and
+keeps no drafter.
+

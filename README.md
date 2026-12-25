@@ -113,10 +113,10 @@ ahead and checks them in one step). "-" = not tried.
 
 | Model, size | PC | Spark | Jetson | M1 Ultra | M4 Air |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Qwen3.8-Flash-Next IQ3_XXS | 78.5* | 35.5 | - | 38.2 | 7.9* |
+| Qwen3.8-Flash-Next IQ3_XXS | 78.5* | 82.4* | - | 38.2 | 7.9* |
 | Qwen4-35B-A3B UD-Q4_K_XL | 135.7* | 73.2* | - | 63.5 | 25.5 (UD-IQ3_XXS) |
 | Flash-Next Coder IQ1_M | 31.7* | 33.3 | - | 63.0* | 12.4* |
-| Swift 1.5 IQ3_XXS | 78.5* | 34.6 | - | 37.9 | 11.4* (IQ2_XS) |
+| Swift 1.5 IQ3_XXS | 78.5* | 78.3* | - | 37.9 | 11.4* (IQ2_XS) |
 | Flash-Next (Unsloth) UD-IQ4_XS | 34.0* | 66.9* | - | 23.3* | 6.1* |
 | Qwen3.6-35B-A3B (Unsloth) UD-IQ4_XS | 205.7* | 144.7* | - | 149.6* | 56.5* |
 | Qwen3.6-35B-A3B (bartowski) IQ4_XS | 209.0* | 172.3* | - | 159.7* | 60.2* |
@@ -152,10 +152,10 @@ How each number was measured: [design/benchmark-notes.md](design/benchmark-notes
 ### Drafting on the Spark
 
 Setup turns drafting on where the graphics card shares the computer's memory (the DGX Spark). Qwen4 drafts with its
-MTP layer, Unsloth's Flash-Next with a DFlash 2 drafter (a small extra model that guesses several tokens at once), and
-both with copy drafting: when the answer repeats text from the conversation, as when rewriting a file, the next tokens
-are copied from it and checked in one step. Writing new code, rewriting a 170-line file, and prose, in tokens per
-second, measured on the same day:
+MTP layer, Flash-Next and Swift 1.5 with a DFlash 2 drafter (a small extra model that guesses several tokens at once),
+and all of them with copy drafting: when the answer repeats text from the conversation, as when rewriting a file, the
+next tokens are copied from it and checked in one step. Writing new code, rewriting a 170-line file, and prose, in
+tokens per second (the IQ3_XXS rows a day later than the others):
 
 | Model on the Spark | New code | Rewrite | Prose |
 | --- | ---: | ---: | ---: |
@@ -165,6 +165,10 @@ second, measured on the same day:
 | Qwen4-35B-A3B, Nibbler 0.4.12 (NVIDIA's NVFP4 model) | 248.5 | 1370.6 | 124.3 |
 | Qwen3.8-Flash-Next (Unsloth) UD-IQ4_XS, MoMoE without drafting | 27.2 | 28.3 | 26.6 |
 | Qwen3.8-Flash-Next (Unsloth) UD-IQ4_XS, MoMoE with setup's drafting | 70.0 | 237.2 | 37.5 |
+| Qwen3.8-Flash-Next IQ3_XXS, MoMoE without drafting | 34.3 | 33.5 | 34.2 |
+| Qwen3.8-Flash-Next IQ3_XXS, MoMoE with setup's drafting | 91.9 | 276.7 | 43.5 |
+| Swift 1.5 IQ3_XXS, MoMoE without drafting | 30.0 | 33.3 | 29.2 |
+| Swift 1.5 IQ3_XXS, MoMoE with setup's drafting | 72.8 | 288.2 | 35.5 |
 
 llama.cpp's best differs by task (its DFlash 2 drafter for new code, MTP with copying for the rewrite). Nibbler runs
 NVIDIA's own 4-bit model with hand-written kernels for this one model. How these were measured:

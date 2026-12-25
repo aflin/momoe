@@ -560,14 +560,24 @@ FAMILIES = {
              "hf": hf("ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF") + "{q}/",
              "file": "Qwen3.8-Flash-Next-GSQ-RCO-{q}-0000{i}-of-00002.gguf", "tag": "",
              "mmproj_hf": hf("ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF"),
-             "mmproj": "mmproj-Qwen3.8-Flash-Next-BF16.gguf", "name": "qwen3.8-flash-next"},
+             "mmproj": "mmproj-Qwen3.8-Flash-Next-BF16.gguf", "name": "qwen3.8-flash-next",
+             # the DGX Spark: the DFlash 2 drafter and copy drafting, as Unsloth's family (measured with IQ3_XXS, 0.1.3:
+             # the README's prompt 35.2 -> 82.4 tok/s, new code 34.3 -> 91.9, rewriting 33.5 -> 276.7, prose 34.2 -> 43.5)
+             "drafter": (FN_DFLASH_FILE, "flash-next-dflash2", "--dflash", 0.4),
+             "draft_args": ["--dflash-draft", "7", "--dflash-pmin", "0.5", "--lookup", "64", "--lookup-min", "12"],
+             "drafter_unified_only": True},
     "swift": {"title": "Swift 1.5", "by": "UkisAI's fine-tune of Qwen3.8-Flash-Next",
               "about": "thinks much shorter (-63% thinking tokens, 1.8x sooner answers by its authors' numbers)",
               "hf": hf("ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF"),
               "file": "Swift-Qwen3.8-Flash-Next-GSQ-RCO-{q}-0000{i}-of-00002.gguf", "tag": "swift-",
               "mmproj_hf": hf("ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF"),
               "mmproj": "mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf", "name": "swift-1.5",
-              "license": "Swift Open License 1.0: https://huggingface.co/ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF"},
+              "license": "Swift Open License 1.0: https://huggingface.co/ukisai/Swift-1.5-Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+              # the DGX Spark: the same drafting (Swift IQ3_XXS: the README's prompt 34.9 -> 78.3 tok/s, new code 30.0 ->
+              # 72.8, rewriting 33.3 -> 288.2, prose 29.2 -> 35.5; the drafter is Flash-Next's, Swift a fine-tune of it)
+              "drafter": (FN_DFLASH_FILE, "flash-next-dflash2", "--dflash", 0.4),
+              "draft_args": ["--dflash-draft", "7", "--dflash-pmin", "0.5", "--lookup", "64", "--lookup-min", "12"],
+              "drafter_unified_only": True},
     # ISTA-DASLab's expert-pruned release: half of each layer's experts removed, chosen for code, agentic tool use and
     # vision; its shard 2 (the n-gram table) and vision encoder are the original's files, shared with it
     "coder": {"title": "Qwen3.8-Flash-Next Coder", "by": "ISTA-DASLab's coding version",

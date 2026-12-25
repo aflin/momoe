@@ -1,5 +1,6 @@
 """tools/test_setup_drafting.py - Momoe: the drafting setup installs where the GPU shares the memory (the DGX Spark):
-Qwen4-35B-A3B's MTP file with copy drafting, Unsloth's Qwen3.8-Flash-Next with the DFlash 2 drafter and copy drafting;
+Qwen4-35B-A3B's MTP file with copy drafting, Qwen3.8-Flash-Next (Unsloth's, ISTA's GSQ-RCO and Swift 1.5) with the
+DFlash 2 drafter and copy drafting (not the Coder: not measured);
 --draft off leaves them out; their files pinned (size, SHA-256)."""
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ def run_setup(family, **extra):
     a = mock.Mock(gpu=None, gpus=None, family=family, model=None, context=None, host=None, api_key=None,
                   check=False, vision_tokens=None, gguf_dir=None, config_name=None, no_start=True, yes=True,
                   draft_vocab=None, models_dir="/m", helper_tier=False, layer_split=None, backend=None, vision="no",
-                  kv=None, draft=None)
+                  kv=None, draft=None, draft_file=None)
     for k, v in extra.items():
         setattr(a, k, v)
     with mock.patch.object(setup, "gpus", return_value=SPARK), mock.patch.object(setup, "gpu_problem", return_value=None), \
@@ -62,6 +63,22 @@ class Drafting(unittest.TestCase):
         self.assertIn("--lookup", a)
         self.assertNotIn("--mtp", a)
         a = run_setup("unsloth", draft="off")
+        for flag in ("--dflash", "--lookup"):
+            self.assertNotIn(flag, a)
+
+
+    def test_gsq_rco_flash_next_and_swift_on_the_spark(self):
+        for fam in ("qwen", "swift"):
+            a = run_setup(fam, model="IQ3_XXS")
+            self.assertTrue(a[a.index("--dflash") + 1].endswith(setup.FN_DFLASH_FILE), fam)
+            self.assertEqual(a[a.index("--dflash-draft") + 1], "7")
+            self.assertEqual(a[a.index("--lookup") + 1], "64")
+            a = run_setup(fam, model="IQ3_XXS", draft="off")
+            for flag in ("--dflash", "--lookup"):
+                self.assertNotIn(flag, a)
+
+    def test_the_coder_is_left_as_it_was(self):
+        a = run_setup("coder", model="IQ1_M")
         for flag in ("--dflash", "--lookup"):
             self.assertNotIn(flag, a)
 

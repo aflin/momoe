@@ -15,6 +15,8 @@ that answer's experts already in the pool). How the M1 Ultra and Spark rows were
 
 Done: the M1 Ultra (2026-12-23, Ling Sante 2026-12-24), the Spark and the PC (2026-12-24), in `benchmark-notes.md`.
 
+Not measured yet: Flash-Next Coder IQ1_M with the DFlash 2 drafter on the Spark (setup gives it none).
+
 ## Other
 
 - The llama.cpp side of the comparison is from October-November 2026 (llama.cpp b11724 and near); MoMoE's drafted
