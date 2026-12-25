@@ -7,6 +7,10 @@
     momoe stop                           stop it
     momoe status [--json]                is it running, which model, where (--json: as one JSON object)
     momoe list                           the configs in config/
+    momoe models [--json] [--family F] [--all]
+                                         the models setup offers on this machine (--json: with their files)
+    momoe inspect FILE [--json] [--mmproj FILE] [--draft FILE]
+                                         what a GGUF is, whether Momoe runs it here, and whether its companions fit
     momoe remove CONFIG|FOLDER [--dry-run] [-y|--yes] [--wipe]
                                          delete a model: its GGUF files (its folder in models/), its tokenizer pack
                                          in packs/, the config and its logs (also: momoe delete); lists them and
@@ -388,6 +392,65 @@ def processes(pid) -> dict:
     except (OSError, ValueError, subprocess.SubprocessError):
         pass
     return out
+
+
+def setup_json(flags: list) -> int:
+    """A setup.py query for a program (models / inspect / options --json): its JSON document to stdout as it is."""
+    if not PY.exists():
+        die("Momoe is not set up yet: run momoe setup first (it makes the Python environment these use)")
+    return subprocess.call([str(PY), str(ROOT / "setup.py"), *flags], cwd=str(ROOT))
+
+
+def cmd_models(args) -> int:
+    """momoe models [--json] [--family F] [--all]: the models setup offers on this machine."""
+    fam = args[args.index("--family") + 1] if "--family" in args and args.index("--family") + 1 < len(args) else None
+    flags = ["--catalog-json", *(["--catalog-family", fam] if fam else []), *(["--catalog-all"] if "--all" in args else [])]
+    if "--json" in args:
+        return setup_json(flags)
+    r = subprocess.run([str(PY), str(ROOT / "setup.py"), *flags], capture_output=True, text=True, cwd=str(ROOT))
+    try:
+        doc = json.loads(r.stdout)
+    except ValueError:
+        die("momoe models: setup gave no answer" + (f" ({r.stderr.strip()[-300:]})" if r.stderr else ""))
+    for f in doc.get("families", []):
+        say(f"{f['id']:18} {f['title'] or ''}  [{f['engine'] or 'not here: ' + str(f['why_not'])}]")
+        for z in f["sizes"]:
+            if z.get("in_menu", True):
+                say(f"    {z['id']:24} {z['download_gb'] or '?':>6} GB, wants {z['ram_gb']} GB RAM"
+                    f"{'  (recommended)' if z['recommended'] else ''}{'' if z['fits'] == 'yes' else '  (' + z['fits'] + ')'}")
+    return 0 if doc.get("ok") else 1
+
+
+def cmd_inspect(args) -> int:
+    """momoe inspect FILE [--json] [--mmproj FILE] [--draft FILE]: what the file is and whether Momoe runs it here."""
+    def opt(name):
+        return args[args.index(name) + 1] if name in args and args.index(name) + 1 < len(args) else None
+    files = [x for i, x in enumerate(args) if not x.startswith("-") and (i == 0 or args[i - 1] not in ("--mmproj", "--draft"))]
+    if len(files) != 1:
+        die("momoe inspect FILE [--json] [--mmproj FILE] [--draft FILE]")
+    flags = ["--inspect-json", files[0], *(["--mmproj", opt("--mmproj")] if opt("--mmproj") else []),
+             *(["--draft", opt("--draft")] if opt("--draft") else [])]
+    if "--json" in args:
+        return setup_json(flags)
+    r = subprocess.run([str(PY), str(ROOT / "setup.py"), *flags], capture_output=True, text=True, cwd=str(ROOT))
+    try:
+        d = json.loads(r.stdout)
+    except ValueError:
+        die("momoe inspect: setup gave no answer" + (f" ({r.stderr.strip()[-300:]})" if r.stderr else ""))
+    if not d.get("ok"):
+        die(d.get("error") or "not readable")
+    say(f"{d['file']}: {d['arch']}, {d['layers']} layers, {d['experts']} experts ({d['experts_per_token']} a token)")
+    say(f"  runs here: {'yes, on ' + d['engine'] if d['runs'] else 'no: ' + str(d['why_not'])}")
+    if d.get("listed"):
+        say(f"  listed: {d['listed']['family']} {d['listed']['size']} (set up with its settings)")
+    for k in ("mmproj",):
+        c = d["images"].get(k)
+        if c:
+            say(f"  --mmproj: {'fits' if c['ok'] else 'no: ' + c['why']}")
+    c = d["drafting"].get("draft")
+    if c:
+        say(f"  --draft: {'fits' if c['ok'] else 'no: ' + c['why']}")
+    return 0 if d["runs"] else 1
 
 
 def cmd_status(args) -> int:
@@ -1308,6 +1371,7 @@ def main(argv) -> int:
         say(__doc__.strip())
         return 0
     cmds = {"setup": cmd_setup, "start": cmd_start, "stop": cmd_stop, "status": cmd_status, "list": cmd_list,
+            "models": cmd_models, "inspect": cmd_inspect,
             "log": cmd_log, "run": cmd_run, "remove": cmd_remove, "delete": cmd_remove}
     if argv[0] not in cmds:
         die(f"unknown command {argv[0]!r}: momoe " + "|".join(cmds) + " (momoe help)")

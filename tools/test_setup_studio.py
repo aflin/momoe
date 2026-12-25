@@ -242,6 +242,89 @@ class SetupJson(unittest.TestCase):
                           r["engine"], r["warnings"]), (True, "studio-m", 8191, 1, 32768, True, True, "momoe-cuda", ["w"]))
 
 
+PC = {"os": "linux", "backend": "cuda", "unified_memory": False, "ram_gb": 62.0, "cpu": "x (AVX2)",
+      "gpus": [{"index": 1, "name": "NVIDIA GeForce RTX 4070 Ti", "vram_gb": 12.0, "compute": "8.9", "unified": False}]}
+SPARK = {**PC, "unified_memory": True, "ram_gb": 121.0,
+         "gpus": [{"index": 0, "name": "NVIDIA GB10", "vram_gb": 119.7, "compute": "12.1", "unified": True}]}
+
+
+class Catalog(unittest.TestCase):
+    """momoe models --json: every family setup offers, its sizes' files as setup downloads them (repository, revision,
+    path, bytes, SHA-256), setup's recommendation for this machine, the engine and the drafting it would use."""
+
+    def doc(self, pc=PC, **kw):
+        with mock.patch.object(setup, "machine", return_value=pc), mock.patch.object(setup, "release_info", return_value={}):
+            return setup.catalog_json(kw.get("family"), kw.get("all_", False))
+
+    def test_files_as_setup_downloads_them(self):
+        f = self.doc(family="qwen36")["families"][0]
+        z = next(z for z in f["sizes"] if z["id"] == "UD-IQ4_XS")
+        model = [x for x in z["files"] if x["role"] == "model"]
+        self.assertEqual(model[0]["repo"], "unsloth/Qwen3.6-35B-A3B-MTP-GGUF")
+        self.assertEqual(len(model[0]["revision"]), 40)
+        self.assertEqual(model[0]["bytes"], setup.momoe_files("qwen36", z["key"])[0][2])
+        self.assertTrue(any(x["role"] == "mmproj" for x in z["files"]))
+        self.assertEqual(sum(z["recommended"] for z in f["sizes"]), 1)
+
+    def test_engines_and_drafting_by_machine(self):
+        pc = {f["id"]: f for f in self.doc(all_=True)["families"]}
+        self.assertEqual((pc["qwen"]["engine"], pc["qwen4"]["engine"], pc["gemma4"]["engine"]), ("strata", "strata-q4", "momoe-cuda"))
+        self.assertTrue(pc["qwen"]["drafting"].get("from_checkpoint"))           # a PC: Strata's draft layer
+        sp = {f["id"]: f for f in self.doc(SPARK, all_=True)["families"]}
+        self.assertEqual(sp["qwen"]["engine"], "momoe-cuda")
+        self.assertEqual((sp["qwen"]["drafting"]["kind"], sp["qwen"]["drafting"]["default_here"]), ("dflash2", "on"))
+        self.assertEqual(sp["hy4flash"]["drafting"]["default_here"], "off")       # opt-in
+        q4 = next(z for z in pc["qwen4"]["sizes"] if z["recommended"])
+        draft = next(x for x in q4["files"] if x["role"] == "draft")
+        self.assertFalse(draft["used_here"])                                     # the Spark's file, not the PC's
+
+    def test_one_family_and_an_unknown_one(self):
+        self.assertEqual([f["id"] for f in self.doc(family="gemma4")["families"]], ["gemma4"])
+        self.assertFalse(self.doc(family="nope")["ok"])
+
+
+class Inspect(unittest.TestCase):
+    """momoe inspect FILE --json: architecture, whether it runs here and as what; a listed model's file recognised by
+    its names and sizes; an image encoder or draft head of another width refused."""
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+        self.t = Path(self.d.name)
+        self.m = gguf(self.t / "M-Q8_0.gguf", [("general.architecture", 8, "qwen35moe"), ("qwen35moe.block_count", 4, 40),
+                                               ("qwen35moe.embedding_length", 4, 2048)], experts(2, 8, 8))
+        self.mm_ok = gguf(self.t / "mm-a.gguf", [("general.architecture", 8, "clip"), ("clip.vision.projection_dim", 4, 2048)], [])
+        self.mm_bad = gguf(self.t / "mm-b.gguf", [("general.architecture", 8, "clip"), ("clip.vision.projection_dim", 4, 2560)], [])
+
+    def inspect(self, *a):
+        with mock.patch.object(setup, "machine", return_value=PC), mock.patch.object(setup, "say"):
+            return setup.inspect_json(str(self.m), *a)
+
+    def test_an_own_qwen36_file(self):
+        d = self.inspect(None, None)
+        self.assertEqual((d["ok"], d["arch"], d["family"], d["engine"], d["listed"], d["mtp_layers"]),
+                         (True, "qwen35moe", "qwen36", "strata", None, 0))
+        self.assertEqual(d["drafting"]["possible"], [])
+
+    def test_companions(self):
+        self.assertTrue(self.inspect(str(self.mm_ok), None)["images"]["mmproj"]["ok"])
+        bad = self.inspect(str(self.mm_bad), None)["images"]["mmproj"]
+        self.assertFalse(bad["ok"])
+        self.assertIn("another model's encoder", bad["why"])
+
+    def test_not_a_model_momoe_runs(self):
+        other = gguf(self.t / "Q.gguf", [("general.architecture", 8, "qwen2")], [])
+        with mock.patch.object(setup, "machine", return_value=PC), mock.patch.object(setup, "say"):
+            d = setup.inspect_json(str(other), None, None)
+        self.assertEqual((d["ok"], d["runs"]), (True, False))
+        self.assertIn("qwen2", d["why_not"])
+
+    def test_a_listed_models_files(self):
+        name, size = "Qwen3.6-35B-A3B-UD-IQ4_XS.gguf", setup.momoe_files("qwen36", "Qwen3.6-UD-IQ4_XS")[0][2]
+        self.assertEqual(setup.listed_match([name], [size]), ("qwen36", "Qwen3.6-UD-IQ4_XS"))
+        self.assertIsNone(setup.listed_match([name], [size - 1]))                # another size: not that file
+
+
 class QwenPictures(unittest.TestCase):
     """Your own Qwen3.6-family GGUF reads a picture with the family's 1,024 image tokens, as a listed one does (it
     misread a small picture's text at the default 300)."""

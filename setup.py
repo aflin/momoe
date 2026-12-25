@@ -10793,6 +10793,339 @@ def build_release() -> int:
     return 0
 
 
+
+# ------------------------------------------------------------------------------------------------ for a program (Studio)
+# momoe models / inspect / options --json: what setup would offer, read from setup's own tables and rules (the files
+# by the URLs setup downloads them from, the sizes by its own recommendation for this machine), so a program lists and
+# downloads exactly what setup would use.  One JSON document; "schema" changes only when a field changes its meaning.
+HF_FILE_URL = re.compile(r"^https?://[^/]+/(?P<repo>[^/]+/[^/]+)/resolve/(?P<rev>[^/]+)/(?P<path>.+)$")
+
+
+def url_file(url: str, role: str, name: str, size, sha, **more) -> dict:
+    """A file as Studio downloads it: repository, revision and path (from setup's own URL), bytes, SHA-256."""
+    m = HF_FILE_URL.match(url or "")
+    out = {"role": role, "name": name, "bytes": size, "sha256": sha,
+           **({"repo": m["repo"], "revision": m["rev"], "path": m["path"]} if m else {"url": url})}
+    out.update(more)
+    return out
+
+
+def machine() -> dict:
+    """This machine as setup sees it: the OS, the backend its engines use, RAM, CPU and GPUs (nvidia-smi's numbers)."""
+    found = gpus() if not sys.platform == "darwin" else []
+    amd = [] if found or sys.platform == "darwin" else (amd_gpus_win() if WIN else amd_gpus())
+    cpu, avx2, avx512 = cpu_info()
+    backend = "metal" if sys.platform == "darwin" else "cuda" if found else "hip" if amd else "cpu"
+    unified = sys.platform == "darwin" or any(g.get("unified") for g in found)
+    return {"os": "windows" if WIN else "macos" if sys.platform == "darwin" else "linux", "backend": backend,
+            "unified_memory": unified, "ram_gb": round(ram_gb(), 1),
+            "cpu": cpu + (" (AVX-512)" if avx512 else " (AVX2)" if avx2 else ""),
+            "gpus": [{"index": g["index"], "name": g["name"], "vram_gb": round(g["vram_gb"], 1),
+                      "compute": f"{g['arch'][:-1]}.{g['arch'][-1]}" if g.get("arch") else None,
+                      "unified": bool(g.get("unified"))} for g in found]
+                    + [{"index": g.get("index", i), "name": g.get("name"), "vram_gb": g.get("vram_gb"), "vendor": "amd"}
+                       for i, g in enumerate(amd)]}
+
+
+def engine_here(family: str, pc: dict) -> tuple:
+    """(engine, why not): the engine setup would run this family with here (as main() routes it), or None and why."""
+    mac, uni, be = pc["os"] == "macos", pc["unified_memory"] and pc["os"] != "macos", pc["backend"]
+    if family in INKLING_FAMILIES:
+        return ("strata-inkling", None) if be in ("cuda", "hip", "metal") else (None, "needs a GPU")
+    if mac:
+        return "momoe-metal", None
+    if be == "cpu":
+        return None, "needs an NVIDIA or AMD graphics card (or an Apple Silicon Mac)"
+    if uni:
+        return "momoe-cuda", None
+    if family in MULTI_FILE_FAMILIES:
+        return "strata-dsv41", None
+    if family == "qwen4":
+        return ("strata-q4", None) if be == "cuda" else (None, "Qwen4's engine is built for NVIDIA cards")
+    if family in GGML_FAMILIES:
+        return ("momoe-cuda", None) if be == "cuda" else (None, "Momoe's ggml engine is built for NVIDIA cards and Macs")
+    fam = FAMILIES.get(family, {})
+    if fam.get("nvidia_only") and be != "cuda":
+        return None, "Strata's engine runs this family on NVIDIA cards only"
+    return "strata", None
+
+
+def family_drafting(family: str, fam: dict, pc: dict) -> dict:
+    mac, uni = pc["os"] == "macos", pc["unified_memory"] and pc["os"] != "macos"
+    engine = engine_here(family, pc)[0]
+    own = fam.get("own_mtp") or family in ("qwen36", "ornith", "qwen36-bartowski", "kat-coder")
+    if family in FAMILIES and (engine == "strata" or mac) and not own:
+        # Flash-Next on Strata's engine (a PC) or a Mac: Strata's draft layer, not the family's DFlash 2 drafter file
+        return {"kind": "mtp", "file": None, "from_checkpoint": True, "default_here": "on",
+                "why": "Strata's draft layer, made from the original checkpoint's MTP tensors (~5 GB, setup fetches)"
+                       + ("; on a Mac only where every expert fits beside it" if mac else "")}
+    if engine == "strata-q4":                          # Qwen4 on a PC: its engine drafts with the file's own blk.40
+        return {"kind": "mtp", "file": None, "in_model_file": True, "default_here": "on",
+                "why": "the model file's own MTP layer, packed for Qwen4's engine"}
+    if fam.get("drafter"):
+        name, _sub, flag, _gib = fam["drafter"]
+        kind = {"--dflash": "dflash2", "--mtp-gguf": "mtp", "--dspark": "dspark"}.get(flag, flag)
+        here = not fam.get("drafter_unified_only") or uni or (mac and fam.get("drafter_mac"))
+        on = here and uni and not fam.get("draft_opt_in")
+        return {"kind": kind, "file": name, "copy": "--lookup" in fam.get("draft_args", []),
+                "default_here": "on" if on else "off",
+                "why": "measured faster where the GPU shares the memory" if on else
+                       "opt-in (--draft on)" if here else "measured only where the GPU shares the memory"}
+    if own:
+        return {"kind": "mtp", "file": None, "in_model_file": True, "default_here": "on", "why": "the file's own MTP layer"}
+    if fam.get("draft_args") or "--mtp" in list(fam.get("engine_args", [])):
+        on = not fam.get("draft_opt_in")
+        return {"kind": "mtp", "file": None, "in_model_file": True, "default_here": "on" if on else "off",
+                "why": "the file's own MTP block" + ("" if on else ": opt-in (--draft on)")}
+    return {"kind": None, "default_here": "off", "why": "no drafter for this family"}
+
+
+def family_entry(family: str, pc: dict) -> dict:
+    """One family for `momoe models --json`: its sizes, their files (model, image encoder, drafter, table), RAM, and
+    what setup would pick on this machine."""
+    fam = GGML_FAMILIES.get(family) or FAMILIES.get(family) or INKLING_FAMILIES.get(family) or {}
+    engine, why = engine_here(family, pc)
+    ram = pc["ram_gb"]
+    vram = max([g.get("vram_gb") or 0 for g in pc["gpus"]] or [0])
+    shared = pc["unified_memory"]
+    try:
+        if family in INKLING_FAMILIES:
+            rec = inkling_recommend(ram)
+        else:
+            rec = momoe_size(family, None, ram)
+            if family in SIZE_RULES:
+                rec = globals()[SIZE_RULES[family]](ram, shared, 0.0 if shared else vram)
+    except SystemExit:
+        rec = None
+    mm = momoe_mmproj(family, fam) if family not in INKLING_FAMILIES else None
+    drafter = fam.get("drafter")
+    sizes = []
+    names = list(INKLING_FAMILIES[family]["models"]) if family in INKLING_FAMILIES else list(momoe_sizes(family))
+    for q in names:
+        if family in INKLING_FAMILIES:
+            d = INKLING_FAMILIES[family]["models"][q]
+            n = inkling_file(q)
+            files = [url_file(hf(INKLING_REPO) + n, "model", n, *INKLING_FILES.get(n, (None, None)))]
+            need = d["ram_gb"]
+        else:
+            need = momoe_sizes(family)[q][1]
+            if family in FAMILIES and MODELS.get(q, {}).get("repo"):
+                files = [{"role": r if r in ("model", "mmproj") else r, "name": Path(pth).name, "repo": repo,
+                          "revision": rev, "path": pth, "bytes": size, "sha256": sha}
+                         for r, repo, rev, pth, size, sha in ready_files(q)]
+            else:
+                files = [url_file(u, "model", nm, sz, sh) for u, nm, sz, sh in momoe_files(family, q)]
+        if mm:
+            files.append(url_file(mm[0], "mmproj", mm[1], mm[2], mm[3]))
+        if drafter and drafter[0] in EXTRA_FILES:
+            repo, size, sha = EXTRA_FILES[drafter[0]]
+            dr = family_drafting(family, fam, pc)
+            files.append(url_file(hf(repo) + drafter[0], "draft", Path(drafter[0]).name, size, sha, kind=dr["kind"],
+                                  used_here=dr.get("file") == drafter[0] and dr["default_here"] == "on",
+                                  used_with=None if dr.get("file") == drafter[0] else "a GPU sharing the memory (the DGX Spark)"))
+        for name, sub, flag in fam.get("extra", ()):     # (DeepSeek's Engram table)
+            if name in DSV41_ALL_FILES:
+                files.append(url_file(dsv41_hf(name) + name, "table", name, *DSV41_ALL_FILES[name][:2], flag=flag))
+        model_bytes = sum(f["bytes"] or 0 for f in files if f["role"] == "model")
+        fits = "yes" if ram >= need else "tight" if ram >= 0.75 * need else "no"
+        sizes.append({"id": size_of(q) if family in FAMILIES else q, "key": q,
+                      "about": (MODELS.get(q, {}).get("about") if family in FAMILIES else
+                                (fam.get("models", {}).get(q) or {}).get("about")),
+                      "download_gb": round(model_bytes / 1e9, 1) if model_bytes else MODELS.get(q, {}).get("download_gb"),
+                      "ram_gb": need, "fits": fits,
+                      "fits_why": None if fits == "yes" else
+                                  f"wants about {need} GB of memory, this machine has {ram:.0f} GB: the experts that do "
+                                  "not fit are read from the SSD (slower)",
+                      "recommended": q == rec, "experimental": bool(MODELS.get(q, {}).get("experimental")),
+                      "in_menu": not MODELS.get(q, {}).get("more"),
+                      "files": files})
+        for f in files:
+            if f["role"] == "model" and f.get("sha256") is None:
+                f["checked_by"] = "its own tensor directory (setup pins no size or SHA-256 for it)"
+    return {"id": family, "title": fam.get("title"), "by": fam.get("by"), "about": fam.get("about"),
+            "license": fam.get("license"), "arch": fam.get("arch") or ("qwen35moe" if family in QWEN35_VISION or
+                                                                        fam.get("own_mtp") else "qwen4exp"),
+            "engine": engine, "runs_here": engine is not None, "why_not": why,
+            "images": bool(mm) or bool(fam.get("vision")), "drafting": family_drafting(family, fam, pc),
+            "sizes": sizes}
+
+
+class Refused(Exception):
+    """fail() inside soft(): setup's own reason, returned instead of stopping."""
+    def __init__(self, msg, hint=None):
+        super().__init__(msg)
+        self.msg, self.hint = msg, hint
+
+
+def soft(fn, *args, **kw):
+    """fn with setup's fail() raising Refused (inspect reports why a file does not run, setup's own words)."""
+    global fail
+    real = fail
+    def refuse(msg, hint=None):
+        raise Refused(msg, hint)
+    fail = refuse
+    try:
+        return fn(*args, **kw)
+    finally:
+        fail = real
+
+
+def listed_match(names: list, sizes: list):
+    """(family, size key) of the listed model these files are (every part's name and size as setup pins them), or None."""
+    want = list(zip(names, sizes))
+    for family in dict.fromkeys([*FAMILIES, *GGML_FAMILIES]):
+        if family == BYO:
+            continue
+        for q in momoe_sizes(family):
+            try:
+                files = momoe_files(family, q)
+            except (KeyError, SystemExit):
+                continue
+            got = [(nm, sz) for _u, nm, sz, _sh in files]
+            if len(got) == len(want) and all(n == gn and (gs is None or gs == s) for (n, s), (gn, gs) in zip(want, got)):
+                return family, q
+    for q in INKLING_FAMILIES["inkling2"]["models"]:
+        n = inkling_file(q)
+        if want == [(n, INKLING_FILES.get(n, (None,))[0])]:
+            return "inkling2", q
+    return None
+
+
+def companion_check(path: str | None, n_embd, arch: str, role: str) -> dict | None:
+    """--mmproj / --draft FILE beside a model: does it belong to it (an image encoder's projection width, a draft
+    head's architecture and width, against the model's)."""
+    if not path:
+        return None
+    p = Path(path).expanduser()
+    if not p.is_file():
+        return {"file": str(p), "ok": False, "why": "no such file"}
+    try:
+        kv = GgufReader(p).header()["kv"]
+    except (OSError, ValueError) as e:
+        return {"file": str(p), "ok": False, "why": f"not a GGUF file ({e})"}
+    a = kv.get("general.architecture")
+    if role == "mmproj":
+        if a != "clip":
+            return {"file": str(p), "ok": False, "why": f"a {a} file, not an image encoder (clip)"}
+        dim = kv.get("clip.vision.projection_dim")
+        ok = n_embd is None or dim is None or int(dim) == int(n_embd)
+        return {"file": str(p), "ok": ok, "projector": kv.get("clip.projector_type") or kv.get("clip.vision.projector_type"),
+                "why": None if ok else f"its projection width is {dim}, the model's embedding is {n_embd}: another model's encoder"}
+    dim = kv.get(f"{a}.embedding_length")
+    ok = (n_embd is None or dim is None or int(dim) == int(n_embd))
+    return {"file": str(p), "ok": ok, "arch": a,
+            "why": None if ok else f"its width is {dim}, the model's is {n_embd}: another model's draft layer"}
+
+
+def listed_gguf(a) -> bool:
+    """--gguf naming a listed model's own files (local, every part, the names and sizes setup pins): set up as that
+    model - its family, size, drafter and measured settings - from where the files are (as --gguf-dir).  A --mmproj or
+    --draft FILE given takes the place of the file the model expects (its pinned SHA-256 still checked).  False:
+    not a listed model's files (byo_prepare makes a family for it)."""
+    spec = a.gguf.strip()
+    if HF_GGUF.match(spec) or HF_URL.match(spec):
+        return False
+    try:
+        r = soft(byo_resolve, argparse.Namespace(gguf=spec, mmproj="none", draft="off", draft_file=None))
+    except Refused:
+        return False
+    hit = listed_match([x[1] for x in r["parts"]], [x[2] for x in r["parts"]])
+    if not hit or a.family or a.model:
+        return False
+    family, q = hit
+    a.family, a.model, a.gguf_dir = family, q, str(r["parts"][0][4].parent)
+    fam = GGML_FAMILIES.get(family) or FAMILIES.get(family) or {}
+    mm = fam.get("mmproj")
+    mm_name = mm[0] if isinstance(mm, (list, tuple)) else mm
+    if a.mmproj not in (None, "none") and mm_name:
+        OWN_FILES[mm_name] = Path(a.mmproj)
+    if a.draft_file is not None and fam.get("drafter"):
+        OWN_FILES[fam["drafter"][0]] = Path(a.draft_file)
+    say(f"  {r['parts'][0][4].name}: the listed {fam.get('title') or family} {size_of(q)} - set up with its own settings, "
+        "the files used where they are")
+    return True
+
+
+def inspect_json(spec: str, mmproj: str | None, draft: str | None) -> dict:
+    """momoe inspect FILE --json: what the file is, whether Momoe runs it here and as what, and its companions checked."""
+    pc = machine()
+    a = argparse.Namespace(gguf=spec, mmproj="none", draft="off", draft_file=None)
+    try:
+        r = soft(byo_resolve, a)
+    except Refused as e:
+        return {"ok": False, "error": e.msg, "hint": e.hint}
+    names, sizes = [x[1] for x in r["parts"]], [x[2] for x in r["parts"]]
+    kv = r["heads"][0]["kv"]
+    arch = kv.get("general.architecture")
+    n_embd = kv.get(f"{arch}.embedding_length")
+    out = {"ok": True, "file": str(r["parts"][0][4]), "parts": [str(x[4]) for x in r["parts"]], "bytes": sum(sizes),
+           "arch": arch, "name": kv.get("general.name"), "layers": kv.get(f"{arch}.block_count"),
+           "experts": kv.get(f"{arch}.expert_count"), "experts_per_token": kv.get(f"{arch}.expert_used_count"),
+           "embedding": n_embd, "label": r["label"], "mtp_layers": int(kv.get(f"{arch}.nextn_predict_layers", 0) or 0)}
+    params = sum(n for h in r["heads"] for nm, _t, n, _o in h["tensors"] if ".ffn_" in nm and "_exps." in nm)
+    listed = listed_match(names, sizes)
+    hip = pc["backend"] == "hip"
+    out["listed"] = {"family": listed[0], "size": size_of(listed[1]) if listed[0] in FAMILIES else listed[1],
+                     "key": listed[1], "matched_by": "file names and sizes"} if listed else None
+    family = listed[0] if listed else BYO_BASE.get(arch)
+    out["family"] = family
+    runs, why = True, None
+    if arch not in BYO_BASE and not listed:
+        runs, why = False, f"a {arch or 'unknown'} model: Momoe's engines run " + ", ".join(BYO_ARCHS)
+    else:
+        strata = byo_strata_path(arch, hip) and not listed
+        try:
+            c = soft(byo_check, r["heads"], names, sizes, strata)
+            out["routed_expert_bits"] = round(c["expert_bytes"] * 8 / params, 2) if params else None
+        except Refused as e:
+            if not listed:
+                runs, why = False, e.msg + (f" ({e.hint})" if e.hint else "")
+        if runs and not listed and not strata and arch in ("qwen4exp", "qwen35moe"):
+            runs, why = False, (f"your own {arch} GGUF runs on Strata's engine, on a PC with its own NVIDIA or AMD card; "
+                                "on a Mac or a DGX Spark only the listed files for now")
+    engine, ewhy = engine_here(family, pc) if family else (None, why)
+    if runs and engine is None:
+        runs, why = False, ewhy
+    out.update(runs=runs, why_not=why, engine=engine if runs else None)
+    # what setup writes in the data folder for it (a guess before setup: packs and draft layers are made there)
+    prep, note = 0.1, "the tokenizer and the engine's map of the file"
+    if engine == "strata-q4":
+        prep, note = sizes[0] / 1e9 + 0.6, "Qwen4's trunk view (about its first file's size) and its draft layer"
+    elif engine == "strata" and arch == "qwen4exp":
+        prep, note = 1.0, "the pack and Strata's draft layer (0.9 GB; its ~5 GB of MTP tensors downloaded once)"
+    out.update(prepared_gb=round(prep, 1) if runs else None, prepared_note=note if runs else None)
+    fam = GGML_FAMILIES.get(family) or FAMILIES.get(family) or {}
+    out["images"] = {"possible": bool(fam.get("mmproj")) or bool(fam.get("vision")),
+                     "mmproj": companion_check(mmproj, n_embd, arch, "mmproj")}
+    possible = (["mtp (in the file)"] if out["mtp_layers"] else []) + \
+        ([{"--dflash": "dflash2", "--mtp-gguf": "mtp", "--dspark": "dspark"}.get(fam["drafter"][2], "drafter")]
+         if fam.get("drafter") and engine in ("momoe-cuda", "momoe-metal") else []) + \
+        (["mtp (Strata's draft layer)"] if arch == "qwen4exp" and engine in ("strata", "momoe-metal") else [])
+    out["drafting"] = {"possible": possible, "draft": companion_check(draft, n_embd, arch, "draft")}
+    if listed:
+        out["ram_gb"] = (INKLING_FAMILIES["inkling2"]["models"][listed[1]]["ram_gb"] if listed[0] == "inkling2"
+                         else momoe_sizes(listed[0])[listed[1]][1])
+    else:
+        out["ram_gb"] = math.ceil(sum(sizes) / 1e9) + 4
+    return out
+
+
+def catalog_json(family: str | None, all_: bool) -> dict:
+    pc = machine()
+    rel = release_info()
+    fams = [f for f in dict.fromkeys([*FAMILIES, *GGML_FAMILIES, *INKLING_FAMILIES]) if f != BYO]
+    if family:
+        if family not in fams:
+            return {"ok": False, "error": f"no family {family!r}", "hint": "families: " + ", ".join(fams)}
+        fams = [family]
+    out = []
+    for f in fams:
+        e = family_entry(f, pc)
+        if e["runs_here"] or all_ or family:
+            out.append(e)
+    return {"ok": True, "momoe": rel.get("version"), "engine": source_version(), "release": bool(rel),
+            "build": rel.get("build"), "pc": pc, "families": out}
+
 def main() -> int:
     # Momoe: a Mac is set up by momoe_setup below (momoe-metal); upstream's metal/setup_mac.py (its Metal engine, Flash-Next)
     # is not called - upstream_mac_setup runs it
@@ -10906,6 +11239,10 @@ def main() -> int:
     ap.add_argument("--mmproj", metavar="FILE|none",
                     help="with --gguf: the image encoder (an mmproj GGUF) to use, instead of an mmproj*.gguf found "
                          "beside the model; none: no image encoder (text only)")
+    ap.add_argument("--catalog-json", action="store_true", help=argparse.SUPPRESS)   # (momoe models --json)
+    ap.add_argument("--inspect-json", metavar="FILE", help=argparse.SUPPRESS)        # (momoe inspect FILE --json)
+    ap.add_argument("--catalog-family", help=argparse.SUPPRESS)
+    ap.add_argument("--catalog-all", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--json", action="store_true",
                     help="for a program: setup's messages go to stderr, and stdout gets one JSON document at the end "
                          "(the config it wrote and what it chose, or the error); asks nothing (as --yes)")
@@ -10968,6 +11305,14 @@ def main() -> int:
         os.dup2(2, 1)
         sys.stdout = sys.stderr
         a.yes = True
+    if a.inspect_json:                                 # momoe inspect FILE --json: nothing installed
+        doc = inspect_json(a.inspect_json, a.mmproj, a.draft if a.draft not in (None, "on", "off") else None)
+        json_emit(doc) if JSON_STDOUT is not None else print(json.dumps({"schema": JSON_SCHEMA, **doc}, indent=1))
+        sys.exit(0 if doc.get("ok") else 1)
+    if a.catalog_json:                                 # momoe models --json: nothing installed
+        doc = catalog_json(a.catalog_family, a.catalog_all)
+        json_emit(doc) if JSON_STDOUT is not None else print(json.dumps({"schema": JSON_SCHEMA, **doc}, indent=1))
+        sys.exit(0 if doc.get("ok") else 1)
     a.draft_file = None
     if a.draft is not None and a.draft not in ("on", "off"):   # --draft FILE: that drafter, drafting on
         a.draft_file = own_input(a.draft, "--draft")
@@ -11017,7 +11362,7 @@ def main() -> int:
     roots = [data, *elsewhere]
     if a.models_dir is None:
         a.models_dir = str(data / "models")
-    if getattr(a, "gguf", None):                       # your own GGUF: read, checked, then installed as a listed one
+    if getattr(a, "gguf", None) and not listed_gguf(a):   # your own GGUF: read, checked, then installed as a listed one
         byo_prepare(a, hip=a.backend == "hip")
     if a.leave_model_folder:                           # the finish marks of files outside setup's folders: in data/marks
         global MARKS_DIR, SETUP_DIRS
