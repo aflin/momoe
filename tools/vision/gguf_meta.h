@@ -8,6 +8,11 @@
 // The weights are never read, mapped or type-checked, and the split keys are dropped so the loader does not go looking
 // for the other shards.  If the header cannot be read (a type this reader does not know), it falls back to loading the
 // file itself, as before.
+//
+// A pre-tokenizer name newer than this llama.cpp (VISION_LLAMA_COMMIT) is written into the copy as the older one it
+// works like (pre_alias): the picture reader tokenizes only the image marker, as special tokens, so how text splits
+// into words does not change what it computes.  Qwen4's "qwen4" is Qwen3.6's "qwen35" with ignore_merges (llama.cpp
+// 74e7f4465): without it Qwen4-35B-A3B's encoder did not start ("unknown pre-tokenizer type: 'qwen4'").
 #pragma once
 
 #include "gguf.h"
@@ -78,6 +83,9 @@ inline bool copy_meta(const std::string& src, const std::string& dst, std::strin
     gguf_context* out = gguf_init_empty();
     if (!out) { err = "out of memory"; return false; }
     struct Freer { gguf_context* g; ~Freer() { gguf_free(g); } } freer{out};
+    auto pre_alias = [](const std::string& v) -> std::string {
+        return v == "qwen4" ? "qwen35" : v;      // (newer than this llama.cpp; see above)
+    };
     for (uint64_t i = 0; i < n_kv; ++i) {
         std::string key;
         uint32_t type = 0;
@@ -86,7 +94,7 @@ inline bool copy_meta(const std::string& src, const std::string& dst, std::strin
         if (type == GGUF_TYPE_STRING) {
             std::string v;
             if (!r.str(v)) { err = r.err; return false; }
-            if (keep) gguf_set_val_str(out, key.c_str(), v.c_str());
+            if (keep) gguf_set_val_str(out, key.c_str(), (key == "tokenizer.ggml.pre" ? pre_alias(v) : v).c_str());
         } else if (type == GGUF_TYPE_ARRAY) {
             uint32_t et = 0;
             uint64_t n = 0;

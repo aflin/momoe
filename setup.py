@@ -10892,8 +10892,10 @@ def machine() -> dict:
                        for i, g in enumerate(amd)]}
 
 
-def engine_here(family: str, pc: dict) -> tuple:
-    """(engine, why not): the engine setup would run this family with here (as main() routes it), or None and why."""
+def engine_here(family: str, pc: dict, images: bool = False) -> tuple:
+    """(engine, why not): the engine setup would run this family with here (as main() routes it), or None and why.
+    images: pictures asked for (--vision, --mmproj FILE): Qwen4 on a PC then runs momoe-cuda, the engine with the image
+    encoder, instead of its own text-only engine (momoe_setup)."""
     mac, uni, be = pc["os"] == "macos", pc["unified_memory"] and pc["os"] != "macos", pc["backend"]
     if family in INKLING_FAMILIES:
         return ("strata-inkling", None) if be in ("cuda", "hip", "metal") else (None, "needs a GPU")
@@ -10906,13 +10908,17 @@ def engine_here(family: str, pc: dict) -> tuple:
     if family in MULTI_FILE_FAMILIES:
         return "strata-dsv41", None
     if family == "qwen4":
-        return ("strata-q4", None) if be == "cuda" else (None, "Qwen4's engine is built for NVIDIA cards")
+        return ("momoe-cuda" if images else "strata-q4", None) if be == "cuda" else (None, "Qwen4's engine is built for NVIDIA cards")
     if family in GGML_FAMILIES:
         return ("momoe-cuda", None) if be == "cuda" else (None, "Momoe's ggml engine is built for NVIDIA cards and Macs")
     fam = FAMILIES.get(family, {})
     if fam.get("nvidia_only") and be != "cuda":
         return None, "Strata's engine runs this family on NVIDIA cards only"
     return "strata", None
+
+
+QWEN4_ENGINE_NOTE = ("text only, Qwen4's own engine (strata-q4): chat 93.5 tok/s on an RTX 4070 Ti; with pictures "
+                     "(--vision, --mmproj) momoe-cuda, the engine with the image encoder: 52.6 there")
 
 
 def family_drafting(family: str, fam: dict, pc: dict) -> dict:
@@ -11010,7 +11016,10 @@ def family_entry(family: str, pc: dict) -> dict:
         for f in files:
             if f["role"] == "model" and f.get("sha256") is None:
                 f["checked_by"] = "its own tensor directory (setup pins no size or SHA-256 for it)"
+    with_images = engine_here(family, pc, images=True)[0]
     return {"id": family, "title": fam.get("title"), "by": fam.get("by"), "about": fam.get("about"),
+            **({"engine_with_images": with_images, "engine_note": QWEN4_ENGINE_NOTE}
+               if with_images and with_images != engine else {}),
             "license": fam.get("license"), "arch": fam.get("arch") or ("qwen35moe" if family in QWEN35_VISION or
                                                                         fam.get("own_mtp") else "qwen4exp"),
             "engine": engine, "runs_here": engine is not None, "why_not": why,
@@ -11165,7 +11174,7 @@ def listed_gguf(a) -> bool:
     return True
 
 
-def inspect_json(spec: str, mmproj: str | None, draft: str | None) -> dict:
+def inspect_json(spec: str, mmproj: str | None, draft: str | None, images: bool | None = None) -> dict:
     """momoe inspect FILE --json: what the file is, whether Momoe runs it here and as what, and its companions checked."""
     pc = machine()
     a = argparse.Namespace(gguf=spec, mmproj="none", draft="off", draft_file=None)
@@ -11202,10 +11211,14 @@ def inspect_json(spec: str, mmproj: str | None, draft: str | None) -> dict:
         if runs and not listed and not strata and arch in ("qwen4exp", "qwen35moe"):
             runs, why = False, (f"your own {arch} GGUF runs on Strata's engine, on a PC with its own NVIDIA or AMD card; "
                                 "on a Mac or a DGX Spark only the listed files for now")
-    engine, ewhy = engine_here(family, pc) if family else (None, why)
+    images = mmproj not in (None, "none") if images is None else images   # (pictures asked for: the engine that has them)
+    engine, ewhy = engine_here(family, pc, images) if family else (None, why)
     if runs and engine is None:
         runs, why = False, ewhy
     out.update(runs=runs, why_not=why, engine=engine if runs else None)
+    other = engine_here(family, pc, not images)[0] if family and runs else None
+    if other and other != engine:                      # (Qwen4 on a PC: another engine with pictures than without)
+        out.update({"engine_with_images" if not images else "engine_text_only": other, "engine_note": QWEN4_ENGINE_NOTE})
     # what setup writes in the data folder for it (a guess before setup: packs and draft layers are made there)
     prep, note = 0.1, "the tokenizer and the engine's map of the file"
     if engine == "strata-q4":
@@ -11236,7 +11249,9 @@ def options_json(a, ap) -> dict:
     pc = machine()
     listed = None
     if getattr(a, "gguf", None):
-        d = inspect_json(a.gguf, None, None)
+        pics = getattr(a, "mmproj", None) not in (None, "none") or getattr(a, "vision", None) in ("yes", "gpu", "cpu")
+        d = inspect_json(a.gguf, getattr(a, "mmproj", None) if getattr(a, "mmproj", None) not in (None, "none") else None,
+                         None, images=pics)
         if not d.get("ok"):
             return d
         if not d["runs"]:
@@ -11249,7 +11264,8 @@ def options_json(a, ap) -> dict:
         if not a.family:
             return {"ok": False, "error": "options needs --gguf FILE, or --family F (and --model M)", "hint": None}
         family, own = a.family, False
-        engine, why = engine_here(family, pc)
+        pics = getattr(a, "mmproj", None) not in (None, "none") or getattr(a, "vision", None) in ("yes", "gpu", "cpu")
+        engine, why = engine_here(family, pc, pics)
         if engine is None:
             return {"ok": False, "error": why, "hint": None}
         size = model_key(family, a.model) if family in FAMILIES and a.model else a.model
@@ -11286,9 +11302,11 @@ def options_json(a, ap) -> dict:
     opt("--rope-scale", "Rope scale", "float", applies=strata, why="Strata's engine only", default=None,
         applies_if={"--rope-scaling": ["linear", "yarn"]})
     images = entry["images"] or bool(fam.get("vision"))
+    q4_note = QWEN4_ENGINE_NOTE if family == "qwen4" and pc["backend"] == "cuda" and not pc["unified_memory"] else None
     opt("--vision", "Pictures", "choice", applies=images, why="this model has no image encoder",
         choices=[{"value": "no", "recommended": True}, *([{"value": "gpu"}, {"value": "cpu"}] if strata else [{"value": "yes"}])],
-        default="no", note="with --mmproj FILE: on unless --vision says otherwise")
+        default="no", note="with --mmproj FILE: on unless --vision says otherwise" + (f"; {q4_note}" if q4_note else ""),
+        **({"changes_engine": True} if q4_note else {}))
     opt("--vision-tokens", "Image tokens", "int", applies=images, why="this model has no image encoder", min=1,
         default=QWEN35_VISION_TOKENS if family in QWEN35_VISION or (own and family == "qwen36") else 1024,
         **({"min_for_text": QWEN35_VISION_TOKENS} if family in QWEN35_VISION else {}),

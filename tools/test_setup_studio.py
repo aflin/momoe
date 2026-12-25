@@ -278,6 +278,13 @@ class Catalog(unittest.TestCase):
         draft = next(x for x in q4["files"] if x["role"] == "draft")
         self.assertFalse(draft["used_here"])                                     # the Spark's file, not the PC's
 
+    def test_qwen4_with_pictures_runs_momoe_cuda_on_a_pc(self):
+        f = self.doc(family="qwen4")["families"][0]
+        self.assertEqual((f["engine"], f["engine_with_images"]), ("strata-q4", "momoe-cuda"))
+        self.assertEqual(setup.engine_here("qwen4", PC, images=True)[0], "momoe-cuda")
+        self.assertEqual(setup.engine_here("qwen4", SPARK, images=True)[0], "momoe-cuda")
+        self.assertNotIn("engine_with_images", self.doc(SPARK, family="qwen4")["families"][0])   # (one engine there)
+
     def test_one_family_and_an_unknown_one(self):
         self.assertEqual([f["id"] for f in self.doc(family="gemma4")["families"]], ["gemma4"])
         self.assertFalse(self.doc(family="nope")["ok"])

@@ -19,6 +19,9 @@ offers on this machine (`--all`: also those it does not, with `runs_here: false`
 
 - `id` (what `--family` takes), `title`, `by`, `about`, `license`, `arch`.
 - `engine`: what runs it here (`strata`, `strata-q4`, `momoe-cuda`, `momoe-metal`, `strata-dsv41`, `strata-inkling`).
+  Qwen4 on a PC also has `engine_with_images` and `engine_note`: with pictures it runs `momoe-cuda` (the engine with
+  the image encoder), text only its own faster engine. `inspect` and `options` give the engine for the choice made
+  (`--mmproj FILE`, `--vision`), and the other one beside it.
 - `images`, and `drafting`: its kind (`mtp`, `dflash2`, `dspark`), whether it is on here by default, and why.
 - `sizes`: `id` (what `--model` takes), `about`, `download_gb`, `ram_gb` (setup's figure), `fits` (`yes`, `tight` or
   `no` for this RAM), `recommended` (setup's choice here), `in_menu` (false: a size setup takes but does not list), and

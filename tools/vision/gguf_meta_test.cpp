@@ -37,7 +37,7 @@ void check(bool ok, const char* what) {
     if (!ok) ++failures;
 }
 
-bool write_fixture(const std::string& path, size_t& n_vocab, bool split) {
+bool write_fixture(const std::string& path, size_t& n_vocab, bool split, const std::string& pre = "default") {
     std::vector<std::string> tokens;
     for (int i = 0; i < 256; ++i) tokens.push_back(std::string("t") + std::to_string(i));
     tokens.push_back("<|endoftext|>");
@@ -52,7 +52,7 @@ bool write_fixture(const std::string& path, size_t& n_vocab, bool split) {
     o.num<uint64_t>(n_kv);
     o.kv_str("general.architecture", "llama");
     o.kv_str("tokenizer.ggml.model", "gpt2");
-    o.kv_str("tokenizer.ggml.pre", "default");
+    o.kv_str("tokenizer.ggml.pre", pre);
     o.kv_strs("tokenizer.ggml.tokens", tokens);
     o.kv_i32s("tokenizer.ggml.token_type", types);
     o.kv_strs("tokenizer.ggml.merges", {"t1 t2"});
@@ -101,6 +101,21 @@ int main(int argc, char** argv) {
             llama_model_free(m);
         }
         check(how.find("header only") == 0, "by reading the header, not the weights");
+        std::remove(path.c_str());
+    }
+    {   // a pre-tokenizer newer than this llama.cpp (Qwen4's "qwen4"): llama.cpp refuses the file, the copy names "qwen35"
+        const std::string path = dir + "/strata-vision-gguf-test-qwen4.gguf";
+        size_t n_vocab = 0;
+        check(write_fixture(path, n_vocab, false, "qwen4"), "wrote a GGUF with Qwen4's pre-tokenizer name");
+        llama_model_params mp = llama_model_default_params();
+        mp.vocab_only = true;
+        llama_model* plain = llama_model_load_from_file(path.c_str(), mp);
+        std::printf("note  llama.cpp itself %s the qwen4 pre-tokenizer\n", plain ? "accepts" : "refuses");
+        if (plain) llama_model_free(plain);
+        std::string how;
+        llama_model* m = strata_open_text_model(path, &how);
+        check(m != nullptr && how.find("header only") == 0, ("strata_open_text_model opens it (" + how + ")").c_str());
+        if (m) llama_model_free(m);
         std::remove(path.c_str());
     }
     check(strata_open_text_model(dir + "/does-not-exist.gguf") == nullptr, "a file that is not there gives no model");
