@@ -446,6 +446,7 @@ class QwenPictures(unittest.TestCase):
             self.assertFalse(setup.qwen35_vision("byo"))
             self.assertTrue(setup.qwen35_vision("ornith"))
             self.assertFalse(setup.qwen35_vision("unsloth"))
+            self.assertTrue(setup.qwen35_vision("qwen4"))                         # (300 tokens misread a word)
 
 
 class Marks(unittest.TestCase):

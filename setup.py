@@ -214,7 +214,9 @@ QWEN35_VISION_TOKENS = 1024
 def qwen35_vision(family: str) -> bool:
     """The Qwen3.6 family's image tokens (QWEN35_VISION): a listed one, or your own GGUF made from it (--gguf; its family
     is "byo", its base "qwen36": at the default 300 tokens it read "MOMOE 42" in a small picture as "MOVE")."""
-    return family in QWEN35_VISION or family == "byo" and (_byo_record or {}).get("base") in QWEN35_VISION
+    # Qwen4-35B-A3B too: at 300 it read "MOMOE 42" as "MOMOIE 42", at 1,024 right (momoe-cuda, its own mmproj-BF16)
+    return family in QWEN35_VISION or family == "qwen4" or \
+        family == "byo" and (_byo_record or {}).get("base") in QWEN35_VISION
 
 MIN_DRIVER = 580                       # CUDA 13.0
 # Older NVIDIA GPUs (experimental): CUDA 13 dropped Pascal (sm_60/61) and Volta (sm_70), so a model whose GPUs include
@@ -11308,8 +11310,8 @@ def options_json(a, ap) -> dict:
         default="no", note="with --mmproj FILE: on unless --vision says otherwise" + (f"; {q4_note}" if q4_note else ""),
         **({"changes_engine": True} if q4_note else {}))
     opt("--vision-tokens", "Image tokens", "int", applies=images, why="this model has no image encoder", min=1,
-        default=QWEN35_VISION_TOKENS if family in QWEN35_VISION or (own and family == "qwen36") else 1024,
-        **({"min_for_text": QWEN35_VISION_TOKENS} if family in QWEN35_VISION else {}),
+        default=QWEN35_VISION_TOKENS if qwen35_vision(family) or (own and family == "qwen36") else 1024,
+        **({"min_for_text": QWEN35_VISION_TOKENS} if qwen35_vision(family) or (own and family == "qwen36") else {}),
         applies_if={"--vision": ["yes", "gpu", "cpu"]})
     can_draft = drafting.get("kind") is not None
     opt("--draft", "Drafting", "choice", applies=can_draft and (not strata or own),
