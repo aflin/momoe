@@ -1,6 +1,6 @@
 """tools/test_setup_drafting.py - Momoe: the drafting setup installs where the GPU shares the memory (the DGX Spark):
-Qwen4-35B-A3B's MTP file with copy drafting, Qwen3.8-Flash-Next (Unsloth's, ISTA's GSQ-RCO and Swift 1.5) with the
-DFlash 2 drafter and copy drafting (not the Coder: not measured);
+Qwen4-35B-A3B's MTP file with copy drafting, Qwen3.8-Flash-Next (Unsloth's, ISTA's GSQ-RCO, its Coder and Swift 1.5)
+with the DFlash 2 drafter and copy drafting;
 --draft off leaves them out; their files pinned (size, SHA-256)."""
 from __future__ import annotations
 
@@ -67,20 +67,15 @@ class Drafting(unittest.TestCase):
             self.assertNotIn(flag, a)
 
 
-    def test_gsq_rco_flash_next_and_swift_on_the_spark(self):
-        for fam in ("qwen", "swift"):
-            a = run_setup(fam, model="IQ3_XXS")
+    def test_gsq_rco_flash_next_swift_and_coder_on_the_spark(self):
+        for fam, size in (("qwen", "IQ3_XXS"), ("swift", "IQ3_XXS"), ("coder", "IQ1_M")):
+            a = run_setup(fam, model=size)
             self.assertTrue(a[a.index("--dflash") + 1].endswith(setup.FN_DFLASH_FILE), fam)
             self.assertEqual(a[a.index("--dflash-draft") + 1], "7")
             self.assertEqual(a[a.index("--lookup") + 1], "64")
-            a = run_setup(fam, model="IQ3_XXS", draft="off")
+            a = run_setup(fam, model=size, draft="off")
             for flag in ("--dflash", "--lookup"):
                 self.assertNotIn(flag, a)
-
-    def test_the_coder_is_left_as_it_was(self):
-        a = run_setup("coder", model="IQ1_M")
-        for flag in ("--dflash", "--lookup"):
-            self.assertNotIn(flag, a)
 
 
 if __name__ == "__main__":

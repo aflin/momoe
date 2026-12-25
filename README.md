@@ -115,7 +115,7 @@ ahead and checks them in one step). "-" = not tried.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Qwen3.8-Flash-Next IQ3_XXS | 78.5* | 82.4* | - | 38.2 | 7.9* |
 | Qwen4-35B-A3B UD-Q4_K_XL | 135.7* | 73.2* | - | 63.5 | 25.5 (UD-IQ3_XXS) |
-| Flash-Next Coder IQ1_M | 31.7* | 33.3 | - | 63.0* | 12.4* |
+| Flash-Next Coder IQ1_M | 31.7* | 74.4* | - | 63.0* | 12.4* |
 | Swift 1.5 IQ3_XXS | 78.5* | 78.3* | - | 37.9 | 11.4* (IQ2_XS) |
 | Flash-Next (Unsloth) UD-IQ4_XS | 34.0* | 66.9* | - | 23.3* | 6.1* |
 | Qwen3.6-35B-A3B (Unsloth) UD-IQ4_XS | 205.7* | 144.7* | - | 149.6* | 56.5* |
@@ -152,10 +152,10 @@ How each number was measured: [design/benchmark-notes.md](design/benchmark-notes
 ### Drafting on the Spark
 
 Setup turns drafting on where the graphics card shares the computer's memory (the DGX Spark). Qwen4 drafts with its
-MTP layer, Flash-Next and Swift 1.5 with a DFlash 2 drafter (a small extra model that guesses several tokens at once),
+MTP layer, the Flash-Next files (also the Coder and Swift 1.5) with a DFlash 2 drafter (a small extra model that guesses several tokens at once),
 and all of them with copy drafting: when the answer repeats text from the conversation, as when rewriting a file, the
 next tokens are copied from it and checked in one step. Writing new code, rewriting a 170-line file, and prose, in
-tokens per second (the IQ3_XXS rows a day later than the others):
+tokens per second (the IQ3_XXS and IQ1_M rows a day later than the others):
 
 | Model on the Spark | New code | Rewrite | Prose |
 | --- | ---: | ---: | ---: |
@@ -169,6 +169,8 @@ tokens per second (the IQ3_XXS rows a day later than the others):
 | Qwen3.8-Flash-Next IQ3_XXS, MoMoE with setup's drafting | 91.9 | 276.7 | 43.5 |
 | Swift 1.5 IQ3_XXS, MoMoE without drafting | 30.0 | 33.3 | 29.2 |
 | Swift 1.5 IQ3_XXS, MoMoE with setup's drafting | 72.8 | 288.2 | 35.5 |
+| Flash-Next Coder IQ1_M, MoMoE without drafting | 33.6 | 32.2 | 33.6 |
+| Flash-Next Coder IQ1_M, MoMoE with setup's drafting | 83.8 | 313.5 | 40.4 |
 
 llama.cpp's best differs by task (its DFlash 2 drafter for new code, MTP with copying for the rewrite). Nibbler runs
 NVIDIA's own 4-bit model with hand-written kernels for this one model. How these were measured:

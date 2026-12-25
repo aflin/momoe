@@ -586,7 +586,12 @@ FAMILIES = {
               "file": "Qwen3.8-Flash-Next-GSQ-RCO-{q}-0000{i}-of-00002.gguf", "tag": "coder-",
               "mmproj_hf": hf("ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-Coder-GGUF"),
               "mmproj": "mmproj-Qwen3.8-Flash-Next-BF16.gguf", "name": "qwen3.8-flash-next-coder",
-              "profile": "expert-profile-coder.bin"},
+              "profile": "expert-profile-coder.bin",
+              # the DGX Spark: the same drafting (IQ1_M, 0.1.3: the README's prompt 33.7 -> 74.4 tok/s, new code 33.6 ->
+              # 83.8, rewriting 32.2 -> 313.5, prose 33.6 -> 40.4; the drafter is Flash-Next's, unchanged by the pruning)
+              "drafter": (FN_DFLASH_FILE, "flash-next-dflash2", "--dflash", 0.4),
+              "draft_args": ["--dflash-draft", "7", "--dflash-pmin", "0.5", "--lookup", "64", "--lookup-min", "12"],
+              "drafter_unified_only": True},
     # Unsloth's UD-IQ4_XS (three shards, #621), UD-Q4_K_XL (four), UD-Q5_K_XL, UD-Q6_K_XL and Q8_0 (six) of the original
     # model (docs/QUANTS.md): regular choices since f-quants; the shard count and "vision" are per model (MODELS)
     "unsloth": {"title": "Qwen3.8-Flash-Next (Unsloth)", "by": "Unsloth's 4- to 8-bit quantizations",

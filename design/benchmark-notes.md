@@ -294,6 +294,7 @@ drafter, `--dflash-draft 7 --dflash-pmin 0.5`, copy drafting `--lookup 64 --look
 about 3 GB more taken by the drafter (67 -> 64 GB left). The table's prompt (the second of two runs): IQ3_XXS 35.2 ->
 82.4, Swift 34.9 -> 78.3; the three tasks (`speed3.py`): IQ3_XXS 34.3 / 33.5 / 34.2 -> 91.9 / 276.7 / 43.5, Swift
 30.0 / 33.3 / 29.2 -> 72.8 / 288.2 / 35.5. Faster on every task, so it is now setup's default on the Spark for both
-families (the drafter is Flash-Next's; Swift is a fine-tune of it). The Coder (half the experts) was not measured and
-keeps no drafter.
+families (the drafter is Flash-Next's; Swift is a fine-tune of it). The Coder IQ1_M (half the experts), measured the
+same way that night: the table's prompt 33.7 -> 74.4, the three tasks 33.6 / 32.2 / 33.6 -> 83.8 / 313.5 / 40.4 (84
+-> 81 GB left); its default too.
 
