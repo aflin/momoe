@@ -12463,8 +12463,9 @@ def main() -> int:
         if ple is None:
             fail("the model has no per_layer_token_embd tensor (is this a Qwen3.8-Flash-Next GGUF?)")
     # (a 4-shard file: the engine finds the PLE table's shard itself from shard 1, the measured setup)
-    # (--spec is the native pack's window as well: the engine needs it, 2 or more, also without a draft layer)
-    mtp_args = ["--spec", "4", "--spec-min-p", "0.5", *([] if rt is None else ["--mtp", str(rt)])]
+    # (--spec is also the native pack's window: the engine needs it, 2 or more, without a draft layer too; --spec-min-p
+    # only tunes drafting)
+    mtp_args = ["--spec", "4"] + ([] if rt is None else ["--spec-min-p", "0.5", "--mtp", str(rt)])
     if own_mtp and rt is not None:                     # the model file's own draft layer, the chosen token subset
         mtp_args += ["--mtp-draft-vocab", str(ROOT / "data" / DRAFT_VOCABS.get(draft_vocab or "cjk", "draft_vocab.bin"))]
     args = ["--pack", str(pack), "--native", str(shards[0]),

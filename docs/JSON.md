@@ -48,7 +48,7 @@ Every option setup takes for that model: `flag`, `label`, `type` (`choice`, `int
 `recommended`, `experimental`, `note`), `default`, `min` and `max`, and `help` (setup's own). An option that does not
 apply here has `applies: false` and `why`; one that depends on another has `applies_if`. Pass the chosen values back
 to `momoe setup`. `--port`, `--host`, `--api-key` and `--gpu` are yours to set.
-With drafting off, Strata's engine still gets `--spec 4`: its native pack needs that window to decode. `estimate` gives the RAM setup's
+With drafting off, Strata's engine still gets `--spec 4` (its native pack needs that window to decode), not `--spec-min-p`. `estimate` gives the RAM setup's
 figure. VRAM and speed are not known before setup runs.
 
 ## Set up: `momoe setup ... --json`
