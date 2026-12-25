@@ -74,7 +74,7 @@ class StatusJson(unittest.TestCase):
         self.assertNotIn("sekrit", out)
         info = json.loads(out)
         self.assertEqual(info["state"], "ready")
-        self.assertEqual((info["model"], info["config_name"], info["port"]), ("x-model", "strata-x.json", 8297))
+        self.assertEqual((info["model"], info["config_name"], info["port"]), ("x-model", "strata-x", 8297))   # (the stem, as setup --json)
         self.assertEqual((info["max_context"], info["images"], info["api_key_required"]), (32768, True, True))
         self.assertGreater(info["uptime_s"], 0)
 

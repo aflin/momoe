@@ -110,7 +110,7 @@ class GgmlDrafter(unittest.TestCase):
         a = types.SimpleNamespace(gguf="x", family=None, model=None, gguf_dir=None, mmproj=None, draft="on",
                                   draft_file=self.dr)
         setup.OWN_FILES[self.dr.name] = self.dr
-        with mock.patch.object(setup, "byo_resolve", return_value=r), \
+        with mock.patch.object(setup, "byo_resolve", return_value=r), mock.patch.object(setup, "check_companions"), \
                 mock.patch.object(setup, "byo_strata_path", return_value=False), \
                 mock.patch.object(setup, "byo_check", return_value={"arch": arch, "name": "M", "expert_bytes": 1e9,
                                                                     "ple": 1, "mtp": 0}):
@@ -312,6 +312,36 @@ class Inspect(unittest.TestCase):
         self.assertFalse(bad["ok"])
         self.assertIn("another model's encoder", bad["why"])
 
+    def test_another_models_draft_layer(self):
+        other = gguf(self.t / "mtp-Q4.gguf", [("general.architecture", 8, "qwen4exp"), ("general.name", 8, "Qwen4-35B-A3B"),
+                                              ("qwen4exp.embedding_length", 4, 2048)], [])
+        kv = {"general.architecture": "qwen35moe", "qwen35moe.embedding_length": 2048, "general.name": "Qwen3.6-35B-A3B"}
+        c = setup.companion_check(str(other), kv, "draft", ["mtp (in the file)"])
+        self.assertFalse(c["ok"])
+        self.assertIn("qwen4exp draft layer", c["why"])
+        self.assertFalse(setup.companion_check(str(other), kv, "draft", [])["ok"])           # no drafter at all
+        own = gguf(self.t / "mtp-Q36.gguf", [("general.architecture", 8, "qwen35moe"), ("general.name", 8, "Qwen3.6-35B-A3B"),
+                                             ("qwen35moe.embedding_length", 4, 2048)], [])
+        self.assertTrue(setup.companion_check(str(own), kv, "draft", ["mtp"])["ok"])
+        unknown = gguf(self.t / "mtp-x.gguf", [("general.architecture", 8, "qwen35moe")], [])
+        self.assertIsNone(setup.companion_check(str(unknown), kv, "draft", ["mtp"])["ok"])  # no width: not checked
+
+    def test_an_encoder_named_for_another_model(self):
+        enc = gguf(self.t / "mm-q4.gguf", [("general.architecture", 8, "clip"), ("general.name", 8, "Qwen4-35B-A3B"),
+                                           ("clip.vision.projection_dim", 4, 2048)], [])
+        kv = {"general.architecture": "qwen35moe", "qwen35moe.embedding_length": 2048, "general.name": "Qwen3.6-35B-A3B"}
+        c = setup.companion_check(str(enc), kv, "mmproj")
+        self.assertEqual((c["ok"], c["same_model"]), (True, False))
+        self.assertIn("Qwen4-35B-A3B", c["note"])
+
+    def test_setup_refuses_another_models_draft(self):
+        other = gguf(self.t / "mtp-Q4.gguf", [("general.architecture", 8, "qwen4exp"), ("qwen4exp.embedding_length", 4, 2048)], [])
+        a = types.SimpleNamespace(mmproj=None, draft_file=other)
+        kv = {"general.architecture": "qwen35moe", "qwen35moe.embedding_length": 2048}
+        with mock.patch.object(setup, "fail", side_effect=SystemExit(2)) as f, self.assertRaises(SystemExit):
+            setup.check_companions(a, kv)
+        self.assertIn("qwen4exp draft layer", f.call_args[0][0])
+
     def test_not_a_model_momoe_runs(self):
         other = gguf(self.t / "Q.gguf", [("general.architecture", 8, "qwen2")], [])
         with mock.patch.object(setup, "machine", return_value=PC), mock.patch.object(setup, "say"):
@@ -375,6 +405,25 @@ class UpdateCheck(unittest.TestCase):
                 self.assertIn("Flash-Next's draft layer", setup.byo_stale(cfg))
                 self.assertIsNone(setup.byo_stale({**cfg, "args": ["--spec", "4"]}))
         self.assertIsNone(setup.byo_stale({"args": []}))                         # a listed model's config
+
+
+class Progress(unittest.TestCase):
+    def test_json_lines(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "p.jsonl"
+            with mock.patch.object(setup, "PROGRESS", str(f)), mock.patch.object(setup, "_progress_at", {}), \
+                    mock.patch.object(setup, "say"):
+                setup.step(4, "the engine")
+                setup.progress("bytes", what="x.gguf", done=1, total=10)
+                setup.progress("bytes", what="x.gguf", done=2, total=10)          # (within a second: left out)
+                setup.progress("bytes", what="x.gguf", done=10, total=10)         # (the end: always)
+            lines = [json.loads(x) for x in f.read_text().splitlines()]
+        self.assertEqual([(x["event"], x.get("step"), x.get("done")) for x in lines],
+                         [("step", 4, None), ("bytes", None, 1), ("bytes", None, 10)])
+
+    def test_nothing_without_the_option(self):
+        with mock.patch.object(setup, "PROGRESS", None):
+            setup.progress("step", step=1, name="x")                            # (no file, no error)
 
 
 class QwenPictures(unittest.TestCase):

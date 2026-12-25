@@ -1285,6 +1285,7 @@ def say(msg=""):
 def step(n, title):
     say()
     say(f"=== Step {n}: {title} ===")
+    progress("step", step=n, name=title)
 
 
 def ok(msg):
@@ -1297,6 +1298,27 @@ JSON_STDOUT = None
 JSON_WARNINGS: list = []
 JSON_SCHEMA = 1
 _written_config = None                                 # (path, config): the last one write_setup_config wrote
+
+
+PROGRESS = None                                        # --progress-file: setup's steps and byte counts, a JSON line each
+_progress_at: dict = {}
+
+
+def progress(event: str, **kw) -> None:
+    """One JSON line in --progress-file: {"event": "step", "step", "name"} or {"event": "bytes", "what", "done",
+    "total"} (at most once a second for each file, and at its end)."""
+    if PROGRESS is None:
+        return
+    if event == "bytes":
+        now, key = time.time(), kw.get("what")
+        if kw.get("done") != kw.get("total") and now - _progress_at.get(key, 0) < 1.0:
+            return
+        _progress_at[key] = now
+    try:
+        with open(PROGRESS, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"event": event, "time": round(time.time(), 1), **kw}) + "\n")
+    except OSError:
+        pass
 
 
 def json_emit(doc: dict) -> None:
@@ -3372,6 +3394,7 @@ def parallel_download(url: str, part: Path, total: int, label: str, conns: int, 
             last_print = now
             have = st.have()
             print(f"\r  {label}: {have / 1e9:6.2f} / {total / 1e9:.2f} GB ({100 * have / total:.0f}%)   ", end="", flush=True)
+            progress("bytes", what=label, done=have, total=total)
             note = stall.check(have, total, now)
             if note:
                 print()
@@ -3534,6 +3557,7 @@ def repair_download(url: str, path: Path, total: int, label: str, conns: int):
                 last = time.time()
                 have = st.have()
                 print(f"\r  {label}: {have / 1e9:6.2f} / {total / 1e9:.2f} GB ({100 * have / total:.0f}%)   ", end="", flush=True)
+                progress("bytes", what=label, done=have, total=total)
     except BaseException:
         st.stop.set()
         raise
@@ -3583,6 +3607,7 @@ def download_single(url: str, part: Path, total: int, label: str):
                             last = time.time()
                             size = f"{have / 1e9:6.2f} / {total / 1e9:.2f} GB ({100 * have / total:.0f}%)" if total                                 else f"{have / 1e6:7.1f} MB"
                             print(f"\r  {label}: {size}   ", end="", flush=True)
+                            progress("bytes", what=label, done=have, total=total)
                     f.flush()
                     os.fsync(f.fileno())
             print()
@@ -3800,6 +3825,7 @@ def _hash_file(s: Path, size: int) -> str:
             if time.time() - last > 2 and size >= (1 << 30):    # a figure for the app and the Terminal: hashing 60 GB takes minutes
                 last = time.time()
                 print(f"\r  checking {s.name}: {seen / 1e9:6.2f} / {size / 1e9:.2f} GB ({100 * seen // size}%)   ", end="", flush=True)
+                progress("bytes", what=f"checking {s.name}", done=seen, total=size)
     if seen >= (1 << 30):
         print()
     return h.hexdigest()
@@ -8405,6 +8431,16 @@ def weights_gib(files: list) -> tuple:
     return exps / 2**30, rest / 2**30
 
 
+# The image encoders the Qwen families take from their repositories without a pin in FAMILIES: (bytes, SHA-256) as
+# Hugging Face publishes them at the pinned revisions (2026-12-25; the same as the copies on firefly)
+MMPROJ_PINS = {
+    "mmproj-Qwen3.8-Flash-Next-BF16.gguf": (907543008, "b1a82259702816a5330d7bd7607cd9676b11780e79ff7348c21103ff3ce49bd0"),
+    "mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf": (907543520, "cd1140f4abba943ce8d9fa92fed8407e389954d26907efde7b72153c75bd8a60"),
+    "mmproj-Qwen_Qwen3.6-35B-A3B-bf16.gguf": (902822240, "1c625f05cd52e90abc76a5f756226c3a5fe279593379c22f6c6846c970a0cd18"),
+    "mmproj-Ornith-1.5-35B-A3B-bf16.gguf": (902822240, "eef27583f74f2990b7a3d97119a0b67c05aeb48c92dde9466f050e30bf1a3595"),
+}
+
+
 def momoe_mmproj(family: str, fam: dict):
     """A family's image encoder for Momoe's ggml engine: (url, file name, bytes, SHA-256), or None (text only).  The
     ggml families pin theirs (GGML_FAMILIES' "mmproj"); the Qwen families use the one setup pins for Strata's engine."""
@@ -8414,7 +8450,7 @@ def momoe_mmproj(family: str, fam: dict):
         name, size, sha = fam["mmproj"]
         return fam["hf"] + name, name, size, sha
     if fam.get("mmproj") and fam.get("mmproj_hf"):
-        pin = (fam.get("sha256") or {}).get(fam["mmproj"]) or (None, None)
+        pin = (fam.get("sha256") or {}).get(fam["mmproj"]) or MMPROJ_PINS.get(fam["mmproj"]) or (None, None)
         return fam["mmproj_hf"] + fam["mmproj"], fam["mmproj"], pin[0], pin[1]
     return None
 
@@ -10631,6 +10667,7 @@ def byo_prepare(a, hip: bool = False) -> None:
     if a.family or a.model:
         fail("--gguf names the model itself: leave out --family and --model")
     r = byo_resolve(a)
+    check_companions(a, r["heads"][0]["kv"])
     names, sizes = [p[1] for p in r["parts"]], [p[2] for p in r["parts"]]
     arch = r["heads"][0]["kv"].get("general.architecture")
     strata = byo_strata_path(arch, hip)
@@ -11022,9 +11059,25 @@ def listed_match(names: list, sizes: list):
     return None
 
 
-def companion_check(path: str | None, n_embd, arch: str, role: str) -> dict | None:
-    """--mmproj / --draft FILE beside a model: does it belong to it (an image encoder's projection width, a draft
-    head's architecture and width, against the model's)."""
+def gguf_names(kv: dict) -> set:
+    """The names a GGUF gives itself and its base model, folded (letters and digits): to tell whose file it is."""
+    raw = [kv.get("general.name"), kv.get("general.basename")] + \
+        [kv.get(f"general.base_model.{i}.name") for i in range(int(kv.get("general.base_model.count", 0) or 0))]
+    return {re.sub(r"[^a-z0-9]", "", str(n).lower()) for n in raw if n and str(n).lower() not in ("huggingface", "model")}
+
+
+def same_model(a: set, b: set):
+    """True when two GGUFs name the same model (one name the start of the other: "qwen36" and "qwen3635ba3b"),
+    False when both name one and none match, None when either names none."""
+    if not a or not b:
+        return None
+    return any(x.startswith(y) or y.startswith(x) for x in a for y in b if min(len(x), len(y)) >= 4)
+
+
+def companion_check(path: str | None, model_kv: dict, role: str, possible: list | None = None) -> dict | None:
+    """--mmproj / --draft FILE beside a model: does it belong to it.  ok: True (it fits), False (it does not, why),
+    None (it cannot be checked).  same_model: whether the file names the same model (an image encoder is trained with
+    its own language model: one of the same width from another model loads; how well it reads pictures is not checked)."""
     if not path:
         return None
     p = Path(path).expanduser()
@@ -11035,17 +11088,51 @@ def companion_check(path: str | None, n_embd, arch: str, role: str) -> dict | No
     except (OSError, ValueError) as e:
         return {"file": str(p), "ok": False, "why": f"not a GGUF file ({e})"}
     a = kv.get("general.architecture")
+    arch = model_kv.get("general.architecture")
+    n_embd = model_kv.get(f"{arch}.embedding_length")
+    same = same_model(gguf_names(kv), gguf_names(model_kv))
+    out = {"file": str(p), "arch": a, "same_model": same,
+           "made_for": kv.get("general.name") or kv.get("general.basename")}
     if role == "mmproj":
         if a != "clip":
-            return {"file": str(p), "ok": False, "why": f"a {a} file, not an image encoder (clip)"}
+            return {**out, "ok": False, "why": f"a {a} file, not an image encoder (clip)"}
         dim = kv.get("clip.vision.projection_dim")
-        ok = n_embd is None or dim is None or int(dim) == int(n_embd)
-        return {"file": str(p), "ok": ok, "projector": kv.get("clip.projector_type") or kv.get("clip.vision.projector_type"),
-                "why": None if ok else f"its projection width is {dim}, the model's embedding is {n_embd}: another model's encoder"}
+        out["projector"] = kv.get("clip.projector_type") or kv.get("clip.vision.projector_type")
+        if dim is None or n_embd is None:
+            return {**out, "ok": None, "why": "its width or the model's is not in the file: not checked"}
+        if int(dim) != int(n_embd):
+            return {**out, "ok": False, "why": f"its projection width is {dim}, the model's embedding is {n_embd}: "
+                                                "another model's encoder"}
+        return {**out, "ok": True, "why": None, **({"note": f"an encoder made for {out['made_for']}, not named for this "
+                                                           "model: the shapes fit (an encoder is trained with its own "
+                                                           "model; not checked further)"} if same is False else {})}
+    if possible is not None and not possible:
+        return {**out, "ok": False, "why": "this model has no drafter here (no MTP layer, and its family has no drafter file)"}
+    if a not in (arch, "dflash"):
+        return {**out, "ok": False, "why": f"a {a} draft layer; this model is {arch}"}
     dim = kv.get(f"{a}.embedding_length")
-    ok = (n_embd is None or dim is None or int(dim) == int(n_embd))
-    return {"file": str(p), "ok": ok, "arch": a,
-            "why": None if ok else f"its width is {dim}, the model's is {n_embd}: another model's draft layer"}
+    if dim is None or n_embd is None:
+        return {**out, "ok": None, "why": "its width or the model's is not in the file: not checked"}
+    if int(dim) != int(n_embd):
+        return {**out, "ok": False, "why": f"its width is {dim}, the model's is {n_embd}: another model's draft layer"}
+    if same is False:
+        return {**out, "ok": False, "why": f"a draft layer made for {out['made_for']}, not this model"}
+    return {**out, "ok": True, "why": None}
+
+
+def check_companions(a, model_kv: dict) -> None:
+    """--mmproj / --draft FILE: refused when it is another model's (a draft layer of another architecture, width or
+    model; an encoder of another width); an encoder of the same width named for another model only warns."""
+    if getattr(a, "mmproj", None) not in (None, "none"):
+        c = companion_check(a.mmproj, model_kv, "mmproj")
+        if c and c["ok"] is False:
+            fail(f"--mmproj {Path(a.mmproj).name}: {c['why']}", "give this model's own image encoder, or --mmproj none")
+        if c and c.get("note"):
+            warn(f"--mmproj {Path(a.mmproj).name}: {c['note']}")
+    if getattr(a, "draft_file", None):
+        c = companion_check(str(a.draft_file), model_kv, "draft")
+        if c and c["ok"] is False:
+            fail(f"--draft {Path(a.draft_file).name}: {c['why']}", "give this model's own draft layer, or --draft off")
 
 
 def listed_gguf(a) -> bool:
@@ -11064,6 +11151,7 @@ def listed_gguf(a) -> bool:
     if not hit or a.family or a.model:
         return False
     family, q = hit
+    check_companions(a, r["heads"][0]["kv"])
     a.family, a.model, a.gguf_dir = family, q, str(r["parts"][0][4].parent)
     fam = GGML_FAMILIES.get(family) or FAMILIES.get(family) or {}
     mm = fam.get("mmproj")
@@ -11127,12 +11215,12 @@ def inspect_json(spec: str, mmproj: str | None, draft: str | None) -> dict:
     out.update(prepared_gb=round(prep, 1) if runs else None, prepared_note=note if runs else None)
     fam = GGML_FAMILIES.get(family) or FAMILIES.get(family) or {}
     out["images"] = {"possible": bool(fam.get("mmproj")) or bool(fam.get("vision")),
-                     "mmproj": companion_check(mmproj, n_embd, arch, "mmproj")}
+                     "mmproj": companion_check(mmproj, kv, "mmproj")}
     possible = (["mtp (in the file)"] if out["mtp_layers"] else []) + \
         ([{"--dflash": "dflash2", "--mtp-gguf": "mtp", "--dspark": "dspark"}.get(fam["drafter"][2], "drafter")]
          if fam.get("drafter") and engine in ("momoe-cuda", "momoe-metal") else []) + \
         (["mtp (Strata's draft layer)"] if arch == "qwen4exp" and engine in ("strata", "momoe-metal") else [])
-    out["drafting"] = {"possible": possible, "draft": companion_check(draft, n_embd, arch, "draft")}
+    out["drafting"] = {"possible": possible, "draft": companion_check(draft, kv, "draft", possible)}
     if listed:
         out["ram_gb"] = (INKLING_FAMILIES["inkling2"]["models"][listed[1]]["ram_gb"] if listed[0] == "inkling2"
                          else momoe_sizes(listed[0])[listed[1]][1])
@@ -11397,6 +11485,8 @@ def main() -> int:
     ap.add_argument("--json", action="store_true",
                     help="for a program: setup's messages go to stderr, and stdout gets one JSON document at the end "
                          "(the config it wrote and what it chose, or the error); asks nothing (as --yes)")
+    ap.add_argument("--progress-file", metavar="FILE",
+                    help="for a program: setup's steps and download / checking bytes, a JSON line each, appended to FILE")
     ap.add_argument("--leave-model-folder", action="store_true",
                     help="write nothing into the folders of your own files (--gguf, --gguf-dir, --mmproj, --draft FILE): "
                          "their finish marks, which keep the SHA-256 checks' results, go to <data folder>/marks/ "
@@ -11468,6 +11558,9 @@ def main() -> int:
         doc = catalog_json(a.catalog_family, a.catalog_all)
         json_emit(doc) if JSON_STDOUT is not None else print(json.dumps({"schema": JSON_SCHEMA, **doc}, indent=1))
         sys.exit(0 if doc.get("ok") else 1)
+    if a.progress_file:
+        global PROGRESS
+        PROGRESS = a.progress_file
     a.draft_file = None
     if a.draft is not None and a.draft not in ("on", "off"):   # --draft FILE: that drafter, drafting on
         a.draft_file = own_input(a.draft, "--draft")

@@ -348,7 +348,7 @@ def status_info(s, h) -> dict:
         info["last_config"] = last if last and Path(last).is_file() else (str(configs()[0]) if configs() else None)
         return info
     url = base_url(s)
-    info.update(model=s.get("model"), config=s.get("config"), config_name=Path(s["config"]).name, pid=s["pid"],
+    info.update(model=s.get("model"), config=s.get("config"), config_name=Path(s["config"]).stem, pid=s["pid"],
                 host=s.get("host") or "127.0.0.1", port=s.get("port"), started=s.get("started"),
                 uptime_s=int(time.time() - float(s.get("started", time.time()))), base_url=url,
                 openai_url=url + "/v1", anthropic_url=url + "/v1/messages", health_url=url + "/api/health",

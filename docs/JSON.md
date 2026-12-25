@@ -33,8 +33,13 @@ file. A listed model's files are recognised by their names and sizes, and set up
 
 What the file is (`arch`, `layers`, `experts`, `experts_per_token`, `embedding`, `mtp_layers`, `routed_expert_bits`),
 whether MoMoE runs it here (`runs`, `why_not`, `engine`), whose settings it would get (`family`), and `listed` when it
-is a listed model's file. `images.mmproj` and `drafting.draft` check the companions you name: an image encoder whose
-projection width is not the model's embedding, or a draft head of another width, is another model's. `ram_gb`, and
+is a listed model's file. `images.mmproj` and `drafting.draft` check the companions you name. `ok` is `true` (it fits),
+`false` (it does not, `why`) or `null` (the file does not say enough to check). A draft layer fits when the model has a
+drafter here, and the draft has the model's architecture (an MTP head carries its model's; a DFlash 2 or DSpark drafter
+says `dflash`), the model's width, and does not name another model. An image encoder fits when its projection width is
+the model's embedding. `same_model` says whether the file names the same model as the model file (its name, base name
+or base model); an encoder of the right width named for another model loads, with a `note`. Setup runs the same checks
+on `--draft FILE` and `--mmproj FILE`: what does not fit is refused, and the `note` is a warning. `ram_gb`, and
 `prepared_gb` with `prepared_note`: about what setup will write in its data folder.
 
 ## A model's options here: `momoe options --json (--gguf FILE | --family F [--model M]) [--gpu N]`
@@ -42,7 +47,8 @@ projection width is not the model's embedding, or a draft head of another width,
 Every option setup takes for that model: `flag`, `label`, `type` (`choice`, `int`, `float`, `bool`), `choices` (with
 `recommended`, `experimental`, `note`), `default`, `min` and `max`, and `help` (setup's own). An option that does not
 apply here has `applies: false` and `why`; one that depends on another has `applies_if`. Pass the chosen values back
-to `momoe setup`. `--port`, `--host`, `--api-key` and `--gpu` are yours to set. `estimate` gives the RAM setup's
+to `momoe setup`. `--port`, `--host`, `--api-key` and `--gpu` are yours to set.
+With drafting off, Strata's engine still gets `--spec 4`: its native pack needs that window to decode. `estimate` gives the RAM setup's
 figure. VRAM and speed are not known before setup runs.
 
 ## Set up: `momoe setup ... --json`
@@ -52,14 +58,18 @@ momoe setup --gguf FILE [--mmproj FILE|none] [--draft FILE|off] --leave-model-fo
             --config-name NAME --no-start --gpu N --port P [options] --json < /dev/null
 ```
 
-The result: `config`, `config_name`, `model`, `port`, `gpu`, `context`, `images`, `drafting`, `engine`,
+`--progress-file FILE` appends setup's progress to FILE as JSON lines: `{"event": "step", "step", "name"}` for each step,
+and `{"event": "bytes", "what", "done", "total"}` for a download or a file's checksum, at most once a second for each
+file, and at its end.
+
+The result: `config`, `config_name` (the name `momoe start` and `momoe remove` take), `model`, `port`, `gpu`, `context`, `images`, `drafting`, `engine`,
 `prepared_bytes` (what it made in the data folder), `byo` (where an unlisted file came from) and `warnings`. A
 running model is stopped first: setup measures the free VRAM.
 
 ## Watch: `momoe status --json`
 
 `running`, `ready`, `state` (`stopped`, `starting`, `ready`), `activity` (the server log's last line while it starts),
-`version`, `release`, `model`, `config`, `config_name`, `gpus`, `pid`, `pids` (`server`, `engine`, `image_encoder`:
+`version`, `release`, `model`, `config`, `config_name` (as `setup --json` gives it), `gpus`, `pid`, `pids` (`server`, `engine`, `image_encoder`:
 nvidia-smi lists the GPU's memory under the engine, not the server), `vram_mib` and `vram_by_process`, `ram_mib`,
 the URLs (`base_url`, `openai_url`, `anthropic_url`, `health_url`), `max_context`, `images`, `api_key_required` and
 `log`. Exit 0 while it runs, 3 when it does not. The API key itself is never in it.
