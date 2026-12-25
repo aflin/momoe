@@ -124,7 +124,8 @@ main() {
     if [ -x "$DIR/momoe" ] && "$DIR/momoe" status 2>/dev/null | grep -q "^State: *ready"; then
       rm -rf "$new"; die "a model is running from $DIR: stop it first ($DIR/momoe stop) and run this again."
     fi
-    for d in models packs mtp config logs .venv; do   # (.venv: its Python packages, NVIDIA's CUDA libraries)
+    for d in models packs mtp marks config logs .venv; do   # (.venv: its Python packages, NVIDIA's CUDA libraries; marks:
+                                                            #  --leave-model-folder's finish marks, the SHA-256 results)
       [ -e "$DIR/$d" ] || continue
       rm -rf "${new:?}/${d:?}"
       mv "$DIR/$d" "$new/$d"
