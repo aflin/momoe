@@ -277,7 +277,8 @@ glm5-next, lfm2moe, flint, gemma4, bailingmoe3, mimo2 and minimax-m3.
   (which keep their SHA-256 results, so a file is checked once) go to `<data folder>/marks/` instead of beside them.
   Packs, tokenizers and draft layers setup makes are in the data folder either way, and so is Qwen4's trunk view
   (12-24 GB) with this option. A Qwen3.6-family file made without its MTP layer runs without drafting (setup says
-  so); `--draft off` does the same for any GGUF of your own. `momoe status --json` says what
+  so); `--draft off` does the same for any GGUF of your own.
+  For a program driving MoMoE, every step also answers in JSON: [docs/JSON.md](JSON.md). `momoe status --json` says what
   runs, for a program to read.
 - **Not yet:** Flash-Next and qwen35moe GGUFs of your own on a Mac or a DGX Spark (their ggml path takes the listed
   files only), DeepSeek-V4.1-Flash (its own multi-file setup), old-style `.gguf.part1of2` files, and `HF_ENDPOINT`

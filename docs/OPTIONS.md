@@ -19,6 +19,7 @@ Jetson. Where an option is for one of them only, the tables say so.
 | `momoe stop` | stop it |
 | `momoe status [--json]` | whether it runs, which model, on which port; `--json`: as one JSON object (`running`, `ready`, `model`, `config`, `pid`, `base_url`, `openai_url`, `max_context`, `images`, `version`, ...; exit 0 when it runs, 3 when not) |
 | `momoe list` | the configs in `config/` |
+| `momoe models`, `momoe inspect FILE`, `momoe options --json` | what setup offers here, what a GGUF is, a model's options: for a program with `--json` ([docs/JSON.md](JSON.md)) |
 | `momoe log [server\|engine\|unsloth\|lmstudio\|all] [-n N] [--no-follow]` | the last N lines (20 by default; also `--lines N`) of the logs, followed as they grow. Without a name: the server's log and the engine log of the running config (or the last one started) |
 | `momoe run claude\|codex\|opencode [--config CONFIG] [their arguments]` | that agent, connected to this server (started first if needed) |
 | `momoe run unsloth\|lmstudio [--config CONFIG]` | that app, pointed at this server |

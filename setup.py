@@ -7216,6 +7216,29 @@ def upgrade_config(cfg_path: Path, cfg: dict) -> dict:
     return cfg
 
 
+def byo_stale(cfg: dict) -> str | None:
+    """--update: a config made by --gguf, checked against this setup's rules (it cannot be rewritten here: the options
+    it was set up with are not in it).  The reason it should be set up again, or None."""
+    rec = cfg.get("byo") if isinstance(cfg, dict) else None
+    src = (rec or {}).get("source")
+    if not src or not Path(src).is_file():
+        return None
+    try:
+        d = inspect_json(src, None, None)
+    except Exception:  # noqa: BLE001 - a check, never a reason for --update to stop
+        return None
+    if not d.get("ok"):
+        return None
+    if not d.get("runs"):
+        return f"this setup no longer runs it ({d.get('why_not')})"
+    if d.get("listed"):
+        return f"it is the listed {d['listed']['family']} {d['listed']['size']}: set up again it gets that model's settings"
+    args = [str(x) for x in cfg.get("args", [])]
+    if d.get("arch") == "qwen35moe" and not d.get("mtp_layers") and "--mtp" in args:
+        return "it drafts with Flash-Next's draft layer, another model's (an older setup's mistake; it has no MTP layer)"
+    return None
+
+
 def update_install(have: list, a) -> int:
     """#475: `setup.py --update` (UPDATE.bat / update.sh, after their git pull): what a plain START-HERE.bat does to
     an install before it starts the model, without starting it - the Python packages, the engine compiled again when its
@@ -7241,7 +7264,12 @@ def update_install(have: list, a) -> int:
             write_config(cfg_path, cfg)
         if cfg.get("backend") == "hip" and WIN:
             hip_runtime_beside_exe(Path(cfg["exe"]).parent)   # #468 #461
-        ok(f"{cfg.get('model_name', cfg_path.stem)}: up to date")
+        stale = byo_stale(cfg)
+        if stale:
+            warn(f"{cfg.get('model_name', cfg_path.stem)} ({cfg_path.name}): {stale} - set it up again: momoe setup "
+                 f"--gguf {cfg['byo'].get('source')} --config-name {cfg_path.stem} (with the options it was set up with)")
+        else:
+            ok(f"{cfg.get('model_name', cfg_path.stem)}: up to date")
     # the version of the engine in engine/ (Strata's line), from the first config that runs it: momoe-metal and
     # momoe-cuda carry none (their BUILD.json is a source stamp), so a folder with only those says no number
     strata_cfgs = [c for c in (json.loads(p.read_text(encoding="utf-8-sig")) for p in have) if not ggml_engine(c)]
@@ -10874,9 +10902,12 @@ def family_drafting(family: str, fam: dict, pc: dict) -> dict:
     if own:
         return {"kind": "mtp", "file": None, "in_model_file": True, "default_here": "on", "why": "the file's own MTP layer"}
     if fam.get("draft_args") or "--mtp" in list(fam.get("engine_args", [])):
-        on = not fam.get("draft_opt_in")
+        card = fam.get("card_no_draft") and not mac and not uni
+        on = not fam.get("draft_opt_in") and not card
         return {"kind": "mtp", "file": None, "in_model_file": True, "default_here": "on" if on else "off",
-                "why": "the file's own MTP block" + ("" if on else ": opt-in (--draft on)")}
+                "why": "the file's own MTP block" + (": measured not to pay on a separate card" if card else
+                                                     "" if on else ": opt-in (--draft on)")
+                       + ("; left out where the pool holds too few experts" if mac and on else "")}
     return {"kind": None, "default_here": "off", "why": "no drafter for this family"}
 
 
@@ -11110,6 +11141,125 @@ def inspect_json(spec: str, mmproj: str | None, draft: str | None) -> dict:
     return out
 
 
+def options_json(a, ap) -> dict:
+    """momoe options --json (--gguf FILE | --family F --model M): every option setup takes for this model, with its
+    values, default and setup's recommendation, and whether it applies here (and why not) - for a start dialog that
+    shows Momoe's own options and passes them back to setup."""
+    pc = machine()
+    listed = None
+    if getattr(a, "gguf", None):
+        d = inspect_json(a.gguf, None, None)
+        if not d.get("ok"):
+            return d
+        if not d["runs"]:
+            return {"ok": False, "error": d["why_not"], "hint": None}
+        family, engine, own = d["family"], d["engine"], not d["listed"]
+        mtp_in_file = d["mtp_layers"] > 0
+        listed = d["listed"]
+        size = listed["key"] if listed else None
+    else:
+        if not a.family:
+            return {"ok": False, "error": "options needs --gguf FILE, or --family F (and --model M)", "hint": None}
+        family, own = a.family, False
+        engine, why = engine_here(family, pc)
+        if engine is None:
+            return {"ok": False, "error": why, "hint": None}
+        size = model_key(family, a.model) if family in FAMILIES and a.model else a.model
+        mtp_in_file = family in ("qwen36", "ornith", "qwen36-bartowski", "kat-coder")
+    fam = GGML_FAMILIES.get(family) or FAMILIES.get(family) or INKLING_FAMILIES.get(family) or {}
+    entry = family_entry(family, pc)
+    drafting = entry["drafting"] if not own else (
+        {"kind": "mtp", "in_model_file": True, "default_here": "on"} if mtp_in_file else
+        {"kind": "mtp", "from_checkpoint": True, "default_here": "on"} if family in FAMILIES and engine == "strata" and
+        family not in ("qwen36", "ornith", "qwen36-bartowski", "kat-coder") else {"kind": None, "default_here": "off"})
+    strata, ggml = engine == "strata", engine in ("momoe-cuda", "momoe-metal")
+    flash_next = family in FAMILIES and family not in ("qwen36", "ornith", "qwen36-bartowski", "kat-coder")
+    cards = [g for g in pc["gpus"] if g.get("vendor") != "amd"]
+    two = len(cards) >= 2
+    helps = {x.dest: x.help for x in ap._actions if x.help and x.help != argparse.SUPPRESS}
+    out = []
+
+    def opt(flag, label, kind, applies=True, why=None, **kw):
+        dest = flag.lstrip("-").replace("-", "_")
+        out.append({"flag": flag, "label": label, "type": kind, "applies": bool(applies),
+                    **({"why": why} if not applies and why else {}), **kw, "help": helps.get(dest)})
+
+    default_ctx = fam.get("context") or 32768
+    opt("--context", "Context length", "choice",
+        choices=[{"value": c, "label": f"{c // 1024}K", **({"recommended": True} if c == default_ctx else {}),
+                  **({"experimental": True, "note": "past the trained 256K: adds rope scaling"} if c > 262144 else {})}
+                 for c in CONTEXTS if c <= 262144 or strata], default=default_ctx, affects=["vram", "ram"])
+    opt("--kv", "KV cache", "choice", applies=strata, why="Strata's engine only (the ggml engines keep 16-bit keys and values)",
+        choices=[{"value": "int8", "recommended": True}, {"value": "q4_0"}, {"value": "k8v4"}], default="int8",
+        affects=["vram"])
+    opt("--rope-scaling", "Rope scaling", "choice", applies=strata, why="Strata's engine only",
+        choices=[{"value": v} for v in ("none", "linear", "yarn")], default=None,
+        note="set by setup itself for a context past the trained one")
+    opt("--rope-scale", "Rope scale", "float", applies=strata, why="Strata's engine only", default=None,
+        applies_if={"--rope-scaling": ["linear", "yarn"]})
+    images = entry["images"] or bool(fam.get("vision"))
+    opt("--vision", "Pictures", "choice", applies=images, why="this model has no image encoder",
+        choices=[{"value": "no", "recommended": True}, *([{"value": "gpu"}, {"value": "cpu"}] if strata else [{"value": "yes"}])],
+        default="no", note="with --mmproj FILE: on unless --vision says otherwise")
+    opt("--vision-tokens", "Image tokens", "int", applies=images, why="this model has no image encoder", min=1,
+        default=QWEN35_VISION_TOKENS if family in QWEN35_VISION or (own and family == "qwen36") else 1024,
+        **({"min_for_text": QWEN35_VISION_TOKENS} if family in QWEN35_VISION else {}),
+        applies_if={"--vision": ["yes", "gpu", "cpu"]})
+    can_draft = drafting.get("kind") is not None
+    opt("--draft", "Drafting", "choice", applies=can_draft and (not strata or own),
+        why="no drafter for this model" if not can_draft else "Strata's engine always drafts a listed model",
+        choices=[{"value": "on", **({"recommended": True} if drafting.get("default_here") == "on" else {})},
+                 {"value": "off", **({"recommended": True} if drafting.get("default_here") != "on" else {})}],
+        default=drafting.get("default_here"), draft_kind=drafting.get("kind"), why_default=drafting.get("why"))
+    vocab = can_draft and drafting.get("kind") == "mtp" and (strata or (ggml and mtp_in_file))
+    opt("--draft-vocab", "Draft vocabulary", "choice", applies=vocab, why="only for an MTP draft layer with a token subset",
+        choices=[{"value": k, "note": f"up to ~{DRAFT_VOCAB_MIB.get(k, 0)} MiB of VRAM"} for k in DRAFT_VOCABS],
+        default="cjk" if strata else "en", applies_if={"--draft": ["on"]})
+    opt("--parallel", "Requests at once", "int", applies=strata or family in INKLING_FAMILIES,
+        why="Strata's and Inkling's engines only", min=1, max=4, default=1,
+        note="each slot takes ~0.6 GB of VRAM from the expert cache (docs/BATCHING.md)")
+    opt("--replicas", "Model copies (one per card)", "int", applies=strata and two,
+        why="Strata's engine with two or more cards", min=1, max=len(cards) or 1, default=1)
+    opt("--tail-skip", "Route tail skip", "choice", applies=strata and flash_next, why="Flash-Next on Strata's engine",
+        choices=[{"value": "on", **({"recommended": True} if family != "unsloth" else {})},
+                 {"value": "off", **({"recommended": True} if family == "unsloth" else {})}],
+        default="off" if family == "unsloth" else "on")
+    opt("--kv-streaming", "KV streaming", "choice", applies=strata, why="Strata's engine only",
+        choices=[{"value": v, **({"recommended": True} if v == "auto" else {})} for v in ("auto", "on", "off")], default="auto")
+    opt("--low-ram", "Low-RAM mode", "choice", applies=strata and flash_next, why="Flash-Next on Strata's engine",
+        choices=[{"value": v, **({"recommended": True} if v == "auto" else {})} for v in ("auto", "on", "off", "resident", "mmap")],
+        default="auto")
+    opt("--resident-budget-gib", "Pinned RAM budget (GiB)", "float", applies=strata and flash_next,
+        why="Flash-Next on Strata's engine", default=None, min=1)
+    opt("--vram-reserve-mib", "VRAM kept free (MiB)", "int", applies=strata, why="Strata's engine only", min=0,
+        default=None, note="setup decides it (700 MiB more with pictures on the GPU)")
+    opt("--helper-tier", "Second card as an expert tier", "bool", applies=two and (strata and flash_next or ggml),
+        why="two cards, and Flash-Next on Strata's engine or the ggml engine", default=False,
+        applies_if={"--gpus": "two cards"})
+    opt("--layer-split", "Layers across cards", "choice", applies=two and ggml and family in ("glm53", "minimax31"),
+        why="only for GLM-5.3-Flash and MiniMax M3.1 Flash, on two cards", default="auto")
+    opt("--experimental-speed-projection", "Speed projection (experimental)", "bool", applies=strata and flash_next,
+        why="Flash-Next on Strata's engine", default=False, experimental=True)
+    opt("--no-remote-expert-opt", "No remote-expert optimisation", "bool", applies=strata and two,
+        why="Strata's engine with two cards", default=False)
+    opt("--restore-thinking", "Keep earlier thinking in the conversation", "choice",
+        choices=[{"value": "on"}, {"value": "off"}], default=None, note="the server's default for the model when not set")
+    opt("--cuda", "CUDA build", "choice", applies=not release_info() and pc["backend"] == "cuda" and strata,
+        why="a release has its own CUDA build" if release_info() else "Strata's engine on an NVIDIA card",
+        choices=[{"value": v} for v in ("auto", "13", "12")], default="auto")
+    need = None
+    if size:
+        try:
+            need = (INKLING_FAMILIES[family]["models"][size]["ram_gb"] if family in INKLING_FAMILIES
+                    else momoe_sizes(family)[size][1])
+        except KeyError:
+            need = None
+    return {"ok": True, "family": family, "size": size_of(size) if size and family in FAMILIES else size,
+            "listed": listed, "engine": engine, "gpu": a.gpu, "options": out,
+            "estimate": {"ram_gb": need, "vram_gb": None, "tok_s": None,
+                         "note": "setup sizes the expert cache and the pool when it runs; no estimate before it"}}
+
+
 def catalog_json(family: str | None, all_: bool) -> dict:
     pc = machine()
     rel = release_info()
@@ -11241,6 +11391,7 @@ def main() -> int:
                          "beside the model; none: no image encoder (text only)")
     ap.add_argument("--catalog-json", action="store_true", help=argparse.SUPPRESS)   # (momoe models --json)
     ap.add_argument("--inspect-json", metavar="FILE", help=argparse.SUPPRESS)        # (momoe inspect FILE --json)
+    ap.add_argument("--options-json", action="store_true", help=argparse.SUPPRESS)  # (momoe options --json)
     ap.add_argument("--catalog-family", help=argparse.SUPPRESS)
     ap.add_argument("--catalog-all", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--json", action="store_true",
@@ -11305,6 +11456,10 @@ def main() -> int:
         os.dup2(2, 1)
         sys.stdout = sys.stderr
         a.yes = True
+    if a.options_json:                                 # momoe options --json: nothing installed
+        doc = options_json(a, ap)
+        json_emit(doc) if JSON_STDOUT is not None else print(json.dumps({"schema": JSON_SCHEMA, **doc}, indent=1))
+        sys.exit(0 if doc.get("ok") else 1)
     if a.inspect_json:                                 # momoe inspect FILE --json: nothing installed
         doc = inspect_json(a.inspect_json, a.mmproj, a.draft if a.draft not in (None, "on", "off") else None)
         json_emit(doc) if JSON_STDOUT is not None else print(json.dumps({"schema": JSON_SCHEMA, **doc}, indent=1))

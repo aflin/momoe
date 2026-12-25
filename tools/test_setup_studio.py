@@ -325,6 +325,58 @@ class Inspect(unittest.TestCase):
         self.assertIsNone(setup.listed_match([name], [size - 1]))                # another size: not that file
 
 
+class Options(unittest.TestCase):
+    """momoe options --json: every option setup takes for the model, applying or not (and why) by its engine here."""
+
+    def doc(self, pc=PC, **a):
+        ns = types.SimpleNamespace(**{"gguf": None, "family": None, "model": None, "gpu": None, **a})
+        ap = __import__("argparse").ArgumentParser()
+        with mock.patch.object(setup, "machine", return_value=pc), mock.patch.object(setup, "release_info", return_value={}):
+            return setup.options_json(ns, ap)
+
+    def flags(self, d):
+        return {o["flag"]: o for o in d["options"]}
+
+    def test_flash_next_on_strata(self):
+        o = self.flags(self.doc(family="qwen", model="IQ3_XXS"))
+        self.assertTrue(o["--kv"]["applies"] and o["--tail-skip"]["applies"] and o["--low-ram"]["applies"])
+        self.assertFalse(o["--layer-split"]["applies"])
+        self.assertFalse(o["--draft"]["applies"])                                # Strata's engine always drafts it
+        self.assertTrue(o["--draft-vocab"]["applies"])
+
+    def test_a_ggml_family(self):
+        o = self.flags(self.doc(family="glm53", model="UD-IQ2_XXS"))
+        self.assertFalse(o["--kv"]["applies"])
+        self.assertIn("why", o["--kv"])
+        self.assertEqual(o["--draft"]["default"], "off")                         # card_no_draft on a separate card
+        sp = self.flags(self.doc(SPARK, family="glm53", model="UD-IQ2_XXS"))
+        self.assertEqual(sp["--draft"]["default"], "on")
+
+    def test_every_option_listed_once(self):
+        d = self.doc(family="ornith", model="IQ4_XS")
+        names = [o["flag"] for o in d["options"]]
+        self.assertEqual(len(names), len(set(names)))
+        for f in ("--context", "--vision", "--vision-tokens", "--draft", "--parallel", "--restore-thinking"):
+            self.assertIn(f, names)
+        self.assertEqual(d["estimate"]["ram_gb"], setup.momoe_sizes("ornith")["Ornith-1.5-IQ4_XS"][1])
+
+    def test_without_a_model(self):
+        self.assertFalse(self.doc()["ok"])
+
+
+class UpdateCheck(unittest.TestCase):
+    """--update: a --gguf config made by an older setup's rules is named (it is not rewritten: its options are not in it)."""
+
+    def test_flash_next_draft_layer_on_a_qwen36_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            m = model(Path(d) / "M.gguf", "qwen35moe")
+            cfg = {"byo": {"source": str(m)}, "args": ["--spec", "4", "--mtp", "/x/mtp/rt"]}
+            with mock.patch.object(setup, "machine", return_value=PC), mock.patch.object(setup, "say"):
+                self.assertIn("Flash-Next's draft layer", setup.byo_stale(cfg))
+                self.assertIsNone(setup.byo_stale({**cfg, "args": ["--spec", "4"]}))
+        self.assertIsNone(setup.byo_stale({"args": []}))                         # a listed model's config
+
+
 class QwenPictures(unittest.TestCase):
     """Your own Qwen3.6-family GGUF reads a picture with the family's 1,024 image tokens, as a listed one does (it
     misread a small picture's text at the default 300)."""

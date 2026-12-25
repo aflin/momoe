@@ -11,6 +11,8 @@
                                          the models setup offers on this machine (--json: with their files)
     momoe inspect FILE [--json] [--mmproj FILE] [--draft FILE]
                                          what a GGUF is, whether Momoe runs it here, and whether its companions fit
+    momoe options --json (--gguf FILE | --family F [--model M]) [--gpu N]
+                                         setup's options for that model here: values, defaults, what applies
     momoe remove CONFIG|FOLDER [--dry-run] [-y|--yes] [--wipe]
                                          delete a model: its GGUF files (its folder in models/), its tokenizer pack
                                          in packs/, the config and its logs (also: momoe delete); lists them and
@@ -453,6 +455,14 @@ def cmd_inspect(args) -> int:
     return 0 if d["runs"] else 1
 
 
+def cmd_options(args) -> int:
+    """momoe options --json (--gguf FILE | --family F [--model M]) [--gpu N | --gpus a,b]: setup's options for it here."""
+    keep = [x for x in args if x != "--json"]
+    if "--json" not in args:
+        die("momoe options --json (--gguf FILE | --family F [--model M]) [--gpu N]: for a program (setup --help for people)")
+    return setup_json(["--options-json", *keep])
+
+
 def cmd_status(args) -> int:
     if any(a not in ("--json",) for a in args):
         die("momoe status [--json]")
@@ -727,6 +737,8 @@ def delete(paths) -> int:
                 shutil.rmtree(p)
             elif p.exists() or p.is_symlink():
                 p.unlink()
+            if p.parent.parent.name == "marks" and p.parent.is_dir() and not any(p.parent.iterdir()):
+                p.parent.rmdir()                         # (a finish mark's folder in marks/, emptied)
         except OSError as e:
             failed += 1
             say(f"  could not delete {p}: {e}")
@@ -1371,7 +1383,7 @@ def main(argv) -> int:
         say(__doc__.strip())
         return 0
     cmds = {"setup": cmd_setup, "start": cmd_start, "stop": cmd_stop, "status": cmd_status, "list": cmd_list,
-            "models": cmd_models, "inspect": cmd_inspect,
+            "models": cmd_models, "inspect": cmd_inspect, "options": cmd_options,
             "log": cmd_log, "run": cmd_run, "remove": cmd_remove, "delete": cmd_remove}
     if argv[0] not in cmds:
         die(f"unknown command {argv[0]!r}: momoe " + "|".join(cmds) + " (momoe help)")
