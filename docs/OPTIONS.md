@@ -89,7 +89,7 @@ its question. "Engine" says which engine's setup uses it: **Strata** (Strata's e
 | `--low-ram auto\|on\|off\|resident\|mmap` | Strata | for a PC with a big graphics card and little RAM: read the experts from the model file instead of copying them all into RAM (`auto`, the default: only when they would not fit) |
 | `--resident-budget-gib N` | Strata | Unsloth's Flash-Next (UD-IQ4_XS, UD-Q4_K_XL) when the RAM cannot hold all its experts: how many GiB of them stay in RAM (the most used); the rest are read from the file as needed. Default: the RAM less 24 GB (40 on a 64 GB PC); a larger number is used, with a warning |
 | `--kv-streaming auto\|on\|off` | Strata | from a 64K context: keep the conversation's memory in RAM and only the part being read on the graphics card, which leaves room for more experts there (default `auto`) |
-| `--parallel N` | Strata; Momoe on a Mac or the Spark | how many requests are answered at the same time (default 1; each takes graphics memory from the expert cache). On a Mac or the DGX Spark: the Qwen3.6, Ornith, KAT-Coder and Flash-Next families, when every expert fits in memory |
+| `--parallel N` | Strata; Momoe on a Mac or the Spark | how many requests are answered at the same time (default 1; each takes graphics memory from the expert cache). On a Mac or the DGX Spark: the Qwen3.6, Ornith and KAT-Coder families, when every expert fits in memory |
 | `--replicas N` | Strata | with several cards: N copies of the model, each on its own group of cards, sharing the requests |
 
 ### The server and the files
@@ -202,7 +202,7 @@ Each is at the default given here unless set.
 | `cuda` | `12` | the CUDA 12 engine (setup writes it) |
 | `remote_expert_opt` | `false` | as setup's `--no-remote-expert-opt` (read by setup and `momoe start`) |
 | `gpu_order` | `"as_given"` | keep the config's GPU order (default: an automatic layer split puts the faster card last) |
-| `parallel` | 2 to 8 | up to N requests decode together (Strata's engine; on Momoe's, the Qwen3.6 and Flash-Next kinds with every expert in memory) |
+| `parallel` | 2 to 8 | up to N requests decode together (Strata's engine; on Momoe's, the Qwen3.6 kinds with every expert in memory) |
 | `replicas` | a number, or `[{"gpus": [0, 1]}, {"gpus": [2, 3]}]` (each may have its own `env` and `args`) | Strata's engine: several engines, requests spread over them; `replica_cpus: false` gives them no CPU cores of their own (Linux), `replica_load_tokens` (3000) weighs a running request when choosing one |
 | `slot_save_path` | a folder | Strata's engine: `POST /slots/0?action=save\|restore` (llama-server's API) to and from this folder |
 | `vram_elastic` | `true` | Strata's engine: the expert cache in segments, so `POST /v1/vram` can give VRAM to other programs between requests and take it back ([DETAILS.md](DETAILS.md#sharing-the-gpu-with-other-programs-optional)) |

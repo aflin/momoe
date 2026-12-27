@@ -13,7 +13,7 @@ It is opt-in and changes nothing when the options are absent (#465; the engine p
 engine protocol and the same server): its numbers, what a slot costs and where setup recommends it are in [QWEN36.md](QWEN36.md).
 
 **On a Mac and the DGX Spark** (Momoe's ggml engine, momoe-metal and momoe-cuda) the same `"parallel": N` runs up to N
-requests together for the Qwen3.6, Ornith, KAT-Coder and Flash-Next families, when every expert is in memory: see
+requests together for the Qwen3.6, Ornith and KAT-Coder families, when every expert is in memory: see
 [below](#on-a-mac-and-the-dgx-spark).
 
 ## Turning it on
@@ -572,7 +572,7 @@ and the aggregate rate.
 Momoe's ggml engine (momoe-metal on a Mac, momoe-cuda on the DGX Spark) has batch slots too, opt-in: `"parallel": N` in
 the model's config (setup: `--parallel N`; the server passes it to the engine as `--parallel N`, because the engine's
 `--slots` is the size of its expert pool and its `--batch` the prompt's chunk size). It runs for the Qwen3.6 architecture
-(Qwen3.6, Ornith-1.5, KAT-Coder) and the Flash-Next families, when every expert is in memory; otherwise the engine says
+(Qwen3.6, Ornith-1.5, KAT-Coder), when every expert is in memory; otherwise the engine says
 so in its log and answers one request at a time. It speaks the same engine protocol as Strata's, so the server behaves as
 described above:
 
@@ -610,5 +610,6 @@ On CUDA a step of several conversations uses other matrix kernels than one token
 another word at a near tie than it does alone (the probabilities differ by a KL of about 0.01, as much as the engine's
 own draft checks differ from its one-token steps); on the Mac they gave the same tokens.
 
-Not done yet: other model families, models whose experts do not all fit in memory, and drafts inside the slots.
+Not done yet: other model families (the Flash-Next families' files are Qwen4's architecture, which the slots do not run
+yet), models whose experts do not all fit in memory, and drafts inside the slots.
 

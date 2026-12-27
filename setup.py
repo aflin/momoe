@@ -8649,11 +8649,12 @@ def draft_choice(a, fam: dict, family: str, mac: bool, unified: bool, gpu, ram: 
 
 
 # Several requests at once on Momoe's ggml engine (opt-in, --parallel N: the engine's batch slots): the model kinds its
-# slots run (the Qwen3.6 architecture and Flash-Next's), with every expert in memory.  Each slot holds a whole
+# slots run (the Qwen3.6 architecture, qwen35moe; Flash-Next's files are Qwen4's, which they do not run yet), with every
+# expert in memory.  Each slot holds a whole
 # conversation's cache at the config's context, and its recurrent state (~0.06-0.08 GB).  Measured with Ornith-1.5
 # IQ4_XS, 300-token answers, 4 requests at once: 164 tok/s in all on the DGX Spark against 95 one after another, 160
 # against 93 on the M1 Ultra
-GGML_SLOT_FAMILIES = ("qwen", "swift", "coder", "unsloth", "qwen36", "ornith", "qwen36-bartowski", "kat-coder", "ornith122")
+GGML_SLOT_FAMILIES = ("qwen36", "ornith", "qwen36-bartowski", "kat-coder", "ornith122")
 GGML_SLOT_STATE_GIB = 0.08
 
 
@@ -8666,7 +8667,7 @@ def ggml_parallel(n: int, family: str | None, title: str, ctx: int, kvt: int, al
     slot = ctx * kvt / 2**30 + GGML_SLOT_STATE_GIB
     if family not in GGML_SLOT_FAMILIES:
         return 1, (f"--parallel {n}: {title} answers one request at a time on this engine (several at once: the Qwen3.6, "
-                   "Ornith, KAT-Coder and Flash-Next families so far); left at one at a time"), True
+                   "Ornith and KAT-Coder families so far); left at one at a time"), True
     if all_fit is not None and not all_fit(n * slot):
         return 1, (f"--parallel {n}: {n} conversations' caches (~{slot:.1f} GB each at {ctx // 1024}K) would leave too little "
                    "memory to hold every expert, which the slots need; left at one at a time (a smaller --context leaves "
@@ -11361,7 +11362,7 @@ def options_json(a, ap) -> dict:
         default="cjk" if strata else "en", applies_if={"--draft": ["on"]})
     opt("--parallel", "Requests at once", "int",
         applies=strata or family in INKLING_FAMILIES or (ggml and family in GGML_SLOT_FAMILIES),
-        why="Strata's and Inkling's engines, and the Qwen3.6, Ornith, KAT-Coder and Flash-Next families on Momoe's",
+        why="Strata's and Inkling's engines, and the Qwen3.6, Ornith and KAT-Coder families on Momoe's",
         min=1, max=4, default=1,
         note=("each conversation keeps its own cache (on Momoe's engine: ~0.7 GB at 32K; every expert must stay in "
               "memory)" if ggml else "each slot takes ~0.6 GB of VRAM from the expert cache") + " (docs/BATCHING.md)")
@@ -11573,7 +11574,7 @@ def main() -> int:
     ap.add_argument("--parallel", type=int, metavar="N",
                     help="how many requests are answered at the same time (default 1: the others wait their turn). Each "
                          "one takes graphics memory from the expert cache; setup says what it recommends. On a Mac or "
-                         "the DGX Spark: the Qwen3.6, Ornith, KAT-Coder and Flash-Next families, when every expert fits")
+                         "the DGX Spark: the Qwen3.6, Ornith and KAT-Coder families, when every expert fits")
     ap.add_argument("--replicas", type=int, metavar="N",
                     help="with several cards: run N copies of the model, each on its own equal group of cards (2 on 4 "
                          "cards = two 2-card copies), requests shared between them: more requests at once for a model "

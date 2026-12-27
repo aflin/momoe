@@ -61,10 +61,10 @@ class GgmlParallel(unittest.TestCase):
         n, msg, w = S.ggml_parallel(4, "ornith", "Ornith", 32768, self.KVT, None)
         self.assertEqual((n, w), (4, False))
         self.assertIn("0.7 GB", msg)                     # 32768 x 20 KB + its recurrent state
-        self.assertEqual(S.ggml_parallel(4, "qwen", "Flash-Next", 32768, self.KVT, lambda gib: True)[0], 4)
+        self.assertEqual(S.ggml_parallel(4, "kat-coder", "KAT-Coder", 32768, self.KVT, lambda gib: True)[0], 4)
 
     def test_other_families_stay_one_at_a_time(self):
-        for fam in ("glm53", "bolt", "gemma4", "qwen4", "deepseek41"):
+        for fam in ("glm53", "bolt", "gemma4", "qwen4", "deepseek41", "qwen", "swift", "unsloth"):   # (Flash-Next: Qwen4's)
             n, msg, w = S.ggml_parallel(4, fam, "X", 32768, self.KVT, None)
             self.assertEqual((n, w), (1, True), fam)
             self.assertIn("one request at a time", msg)
