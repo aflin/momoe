@@ -9887,7 +9887,7 @@ static ggml_tensor * batch_ple(Engine & e, ggml_context * c, ggml_cgraph * gf, B
     ggml_tensor * nrm = ggml_reshape_2d(c, gnorm(ggml_reshape_2d(c, gated, hc_dim, n), L.ple_norm_conv), hc_dim, n);
     const int64_t kern = m.ple_kernel, dil = m.ple_ngram, hist = (kern - 1) * dil;
     ggml_tensor * st = ggml_reshape_3d(c, ggml_view_1d(c, B.ple[il], hist * hc_dim * n, 0), hist, hc_dim, n);
-    ggml_tensor * padded = ggml_concat(c, st, ggml_reshape_3d(c, ggml_cont(c, ggml_transpose(c, nrm)), 1, hc_dim, n), 0);
+    ggml_tensor * padded = ggml_concat(c, st, ggml_reshape_3d(c, ggml_cont(c, nrm), 1, hc_dim, n), 0);   // [hist+1, ch, n]
     ggml_tensor * tail = ggml_view_3d(c, padded, hist, hc_dim, n, padded->nb[1], padded->nb[2], ggml_row_size(padded->type, 1));
     ggml_build_forward_expand(gf, ggml_cpy(c, tail, st));
     ggml_tensor * co = nullptr;
