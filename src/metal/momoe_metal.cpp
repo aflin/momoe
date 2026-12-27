@@ -10382,7 +10382,8 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
     std::vector<std::vector<float>> solo_lg(S);              // MOMOE_BATCH_KL: [N, n_vocab] each
     std::vector<int32_t> first(S);
     std::vector<int> len(S);
-    double t_solo = 0;
+    double t_solo = 0, w_sum = 0, w_max = 0;
+    long w_n = 0, w_flip = 0;
     for (int s = 0; s < S; ++s) {                            // alone, as the server would answer each in turn
         reset_state(e);
         const auto & P = prompts[s];
@@ -10418,7 +10419,43 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
             }
         }
         t_solo += now_s() - a;
+        if (g_batch_kl) {                                    // the yardstick: the same text as one window (the engine's
+            reset_state(e);                                  // own multi-token path, as a verify window) against decode
+            int q = 0;
+            for (size_t i = 0; i < P.size(); i += e.max_batch) {
+                const int T = (int) std::min(P.size() - i, (size_t) e.max_batch);
+                forward(e, P.data() + i, T, q);
+                q += T;
+            }
+            const int64_t V = (int64_t) solo_lg[s].size() / N;
+            std::vector<double> ls, lw;
+            for (int i0 = 0; i0 < N; i0 += 8) {              // windows of 8, as the batch's 8 rows
+                const int T = std::min(8, N - i0);
+                Out o;
+                o.all = o.logits = true;
+                forward(e, solo[s].data() + i0, T, q, &o);
+                q += T;
+                for (int j = 0; j < T; ++j) {
+                    log_softmax(solo_lg[s].data() + (size_t) (i0 + j) * V, V, ls);
+                    log_softmax(o.all_logits.data() + (size_t) j * V, V, lw);
+                    double kl = 0;
+                    size_t a1 = 0, b1 = 0;
+                    for (int64_t v = 0; v < V; ++v) {
+                        kl += exp(ls[v]) * (ls[v] - lw[v]);
+                        if (ls[v] > ls[a1]) a1 = v;
+                        if (lw[v] > lw[b1]) b1 = v;
+                    }
+                    w_sum += kl;
+                    w_max = std::max(w_max, kl);
+                    ++w_n;
+                    w_flip += a1 != b1;
+                }
+            }
+        }
     }
+    if (g_batch_kl)
+        fprintf(stderr, "momoe-metal: --bench-batch yardstick, windows of 8 of one conversation against decode: KL mean %.6f, "
+                "max %.6f over %ld tokens; the top token differs at %ld\n", w_sum / std::max(1L, w_n), w_max, w_n, w_flip);
     BatchGraph G;
     batch_build(e, B, G);
     ggml_backend_sched_reset(e.sched);
