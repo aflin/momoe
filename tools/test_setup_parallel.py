@@ -55,26 +55,28 @@ class GgmlParallel(unittest.TestCase):
     KVT = 20480                                          # Ornith-1.5 / Qwen3.6: ~20 KB a token
 
     def test_one_is_one_at_a_time(self):
-        self.assertEqual(S.ggml_parallel(1, "ornith", "Ornith", 32768, self.KVT, None)[0], 1)
+        self.assertEqual(S.ggml_parallel(1, "ornith", "Ornith", 32768, self.KVT)[0], 1)
 
-    def test_a_slot_family_gets_its_slots(self):
-        n, msg, w = S.ggml_parallel(4, "ornith", "Ornith", 32768, self.KVT, None)
+    def test_the_slot_families_get_their_slots(self):
+        n, msg, w = S.ggml_parallel(4, "ornith", "Ornith", 32768, self.KVT)
         self.assertEqual((n, w), (4, False))
         self.assertIn("0.7 GB", msg)                     # 32768 x 20 KB + its recurrent state
-        self.assertEqual(S.ggml_parallel(4, "kat-coder", "KAT-Coder", 32768, self.KVT, lambda gib: True)[0], 4)
+        for fam in ("kat-coder", "qwen", "swift", "unsloth", "coder", "qwen4"):   # (Flash-Next, Qwen4: qwen4exp + QSA)
+            self.assertEqual(S.ggml_parallel(4, fam, "X", 32768, self.KVT)[0], 4, fam)
 
     def test_other_families_stay_one_at_a_time(self):
-        for fam in ("glm53", "bolt", "gemma4", "qwen4", "deepseek41", "qwen", "swift", "unsloth"):   # (Flash-Next: Qwen4's)
-            n, msg, w = S.ggml_parallel(4, fam, "X", 32768, self.KVT, None)
+        for fam in ("glm53", "bolt", "gemma4", "deepseek41", "ling3", "flint"):
+            n, msg, w = S.ggml_parallel(4, fam, "X", 32768, self.KVT)
             self.assertEqual((n, w), (1, True), fam)
             self.assertIn("one request at a time", msg)
 
-    def test_a_mac_without_room_for_every_expert_stays_one_at_a_time(self):
-        asked = []
-        n, msg, w = S.ggml_parallel(4, "ornith", "Ornith", 65536, self.KVT, lambda gib: asked.append(gib) or False)
-        self.assertEqual((n, w), (1, True))
-        self.assertAlmostEqual(asked[0], 4 * (65536 * self.KVT / 2**30 + S.GGML_SLOT_STATE_GIB))
-        self.assertIn("smaller --context", msg)
+    def test_a_macs_pool_makes_room_for_the_slots(self):
+        self.assertEqual(S.mac_pool_with_slots(None, None), (None, None))        # every expert still fits
+        self.assertEqual(S.mac_pool_with_slots(20, 25), (20, None))              # the pool already smaller
+        p, note = S.mac_pool_with_slots(None, 33)                                # every expert fitted: now a pool
+        self.assertEqual(p, 33)
+        self.assertIn("33 GiB", note)
+        self.assertEqual(S.mac_pool_with_slots(30, 27)[0], 27)
 
 if __name__ == "__main__":
     unittest.main()
