@@ -10363,10 +10363,374 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
     ggml_backend_tensor_set(G.in.mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
 }
 
+// ---- --bench-batch with drafts: each conversation's window (its token and its drafts) checked in one step for all.
+// A conversation's state after any token of its window is kept (the delta net's per-token states, the convolution's
+// inputs) and the next step's graph reads each conversation's at its last accepted token: no window run again.
+struct BatchWin {
+    ggml_context * c = nullptr;
+    ggml_backend_buffer_t buf = nullptr;
+    int Tmax = 0, L = 0;                                     // L: a conversation's rows of convolution inputs
+    std::vector<ggml_tensor *> cin, snap;                    // per delta-net layer: [conv_ch, L*S], [D, Tmax*S]
+};
+
+static void batchw_alloc(Engine & e, BatchBufs & B, BatchWin & W, int Tmax) {
+    Model & m = e.m;
+    const int S = B.S;
+    const int hk = m.ssm_state, nk = m.ssm_groups, nv = m.ssm_dt_rank, hv = m.ssm_inner / nv;
+    const int64_t conv_ch = m.ssm_inner + 2 * nk * hk, D = (int64_t) hv * hv * nv;
+    W.Tmax = Tmax;
+    W.L = m.ssm_conv - 1 + Tmax;
+    ggml_init_params ip = {ggml_tensor_overhead() * (2 * (size_t) m.n_layer + 8), nullptr, true};
+    W.c = ggml_init(ip);
+    W.cin.assign(m.n_layer, nullptr);
+    W.snap.assign(m.n_layer, nullptr);
+    for (int il = 0; il < m.n_layer; ++il) {
+        if (!m.layers[il].recurrent) continue;
+        W.cin[il] = ggml_new_tensor_2d(W.c, GGML_TYPE_F32, conv_ch, (int64_t) W.L * S);
+        W.snap[il] = ggml_new_tensor_2d(W.c, GGML_TYPE_F32, D, (int64_t) Tmax * S);
+    }
+    W.buf = ggml_backend_alloc_ctx_tensors(W.c, e.metal);
+    if (!W.buf) die("--bench-batch: no memory for the windows' states");
+    ggml_backend_buffer_clear(W.buf, 0);
+}
+
+// conversation s's states as the single path left them: its convolution inputs as rows 0..conv-2 of its block, its
+// delta-net state as snapshot row s (the state "after 0 tokens of the window")
+static void batchw_take(Engine & e, BatchBufs & B, BatchWin & W, int s) {
+    Model & m = e.m;
+    const int S = B.S;
+    for (int il = 0; il < m.n_layer; ++il) {
+        Layer & L = m.layers[il];
+        if (!L.recurrent) continue;
+        const int64_t K1 = m.ssm_conv - 1, ch = W.cin[il]->ne[0];
+        std::vector<float> cs(ggml_nelements(L.conv_state)), rows((size_t) K1 * ch);
+        ggml_backend_tensor_get(L.conv_state, cs.data(), 0, cs.size() * sizeof(float));   // [conv-1, conv_ch]
+        for (int64_t j = 0; j < K1; ++j)
+            for (int64_t ci = 0; ci < ch; ++ci) rows[(size_t) j * ch + ci] = cs[(size_t) ci * K1 + j];
+        ggml_backend_tensor_set(W.cin[il], rows.data(), (size_t) s * W.L * ch * sizeof(float), rows.size() * sizeof(float));
+        copy_bytes(L.ssm_state, 0, W.snap[il], (size_t) s * ggml_nbytes(L.ssm_state), ggml_nbytes(L.ssm_state));
+        (void) S;
+    }
+}
+
+struct BatchWinGraph { BatchGraph G; ggml_tensor * conv_idx = nullptr, * snap_idx = nullptr; int Tw = 0; };
+
+static ggml_tensor * batchw_delta(Engine & e, ggml_context * c, ggml_cgraph * gf, BatchBufs & B, BatchWin & W,
+                                  BatchWinGraph & WG, int il, ggml_tensor * x, int Tw) {
+    Model & m = e.m;
+    Layer & L = m.layers[il];
+    const int S = B.S;
+    const int hk = m.ssm_state, nk = m.ssm_groups, nv = m.ssm_dt_rank, hv = m.ssm_inner / nv;
+    const int64_t conv_ch = m.ssm_inner + 2 * nk * hk, D = (int64_t) hv * hv * nv, K1 = m.ssm_conv - 1;
+    ggml_tensor * qkv0 = ggml_mul_mat(c, L.wqkv, x);                  // [conv_ch, Tw*S]
+    ggml_tensor * z = ggml_mul_mat(c, L.wgate, x);
+    ggml_tensor * qkv = ggml_reshape_3d(c, qkv0, conv_ch, Tw, S);
+    ggml_tensor * beta = ggml_sigmoid(c, ggml_reshape_4d(c, ggml_mul_mat(c, L.ssm_beta, x), 1, nv, Tw, S));
+    ggml_tensor * alpha = ggml_reshape_3d(c, ggml_mul_mat(c, L.ssm_alpha, x), nv, Tw, S);
+    ggml_tensor * g = ggml_mul(c, ggml_softplus(c, ggml_add(c, alpha, L.ssm_dt)), L.ssm_a);
+    g = ggml_reshape_4d(c, g, 1, nv, Tw, S);
+    // each conversation's last conv-1 inputs, from where its last window was accepted
+    ggml_tensor * cr = ggml_get_rows(c, W.cin[il], WG.conv_idx);       // [conv_ch, K1*S]
+    ggml_tensor * cst = ggml_cont(c, ggml_permute(c, ggml_reshape_3d(c, cr, conv_ch, K1, S), 1, 0, 2, 3));   // [K1, ch, S]
+    ggml_tensor * cin = ggml_concat(c, cst, ggml_transpose(c, qkv), 0);  // [K1+Tw, conv_ch, S]
+    ggml_tensor * cin_t = ggml_cont(c, ggml_permute(c, cin, 1, 0, 2, 3)); // [conv_ch, K1+Tw, S]: rows for the next step
+    const size_t crow = ggml_row_size(GGML_TYPE_F32, conv_ch);
+    ggml_build_forward_expand(gf, ggml_cpy(c, cin_t, ggml_view_3d(c, W.cin[il], conv_ch, K1 + Tw, S, crow, crow * W.L, 0)));
+    ggml_tensor * co = ggml_silu(c, ggml_ssm_conv(c, cin, L.conv1d));     // [conv_ch, Tw, S]
+    const size_t es = ggml_element_size(co);
+    ggml_tensor * q = ggml_view_4d(c, co, hk, nk, Tw, S, es * hk, co->nb[1], co->nb[2], 0);
+    ggml_tensor * k = ggml_view_4d(c, co, hk, nk, Tw, S, es * hk, co->nb[1], co->nb[2], es * hk * nk);
+    ggml_tensor * v = ggml_view_4d(c, co, hv, nv, Tw, S, es * hv, co->nb[1], co->nb[2], es * 2 * hk * nk);
+    q = l2_norm(c, q, m.rms_eps);
+    k = l2_norm(c, k, m.rms_eps);
+    ggml_tensor * st = ggml_reshape_4d(c, ggml_get_rows(c, W.snap[il], WG.snap_idx), hv, hv, nv, S);
+    ggml_tensor * r = ggml_gated_delta_net(c, q, k, v, g, beta, st, Tw);   // every token's state: [k][s][D]
+    ggml_tensor * out = ggml_view_4d(c, r, hv, nv, Tw, S, ggml_row_size(r->type, hv), ggml_row_size(r->type, (int64_t) hv * nv),
+                                     ggml_row_size(r->type, (int64_t) hv * nv * Tw), 0);
+    ggml_tensor * all = ggml_view_2d(c, r, D, (int64_t) Tw * S, ggml_row_size(r->type, D),
+                                     ggml_row_size(r->type, (int64_t) hv * nv * Tw * S));
+    ggml_build_forward_expand(gf, ggml_cpy(c, all, ggml_view_2d(c, W.snap[il], D, (int64_t) Tw * S, W.snap[il]->nb[1], 0)));
+    ggml_tensor * o = ggml_mul(c, norm(c, out, L.ssm_norm, m.rms_eps), ggml_silu(c, ggml_reshape_4d(c, z, hv, nv, Tw, S)));
+    o = ggml_reshape_2d(c, o, (int64_t) hv * nv, (int64_t) Tw * S);
+    return ggml_mul_mat(c, L.ssm_out, o);
+}
+
+static ggml_tensor * batchw_attn(Engine & e, ggml_context * c, ggml_cgraph * gf, BatchBufs & B, int il, ggml_tensor * x,
+                                 const Inputs & in, int Tw) {
+    Model & m = e.m;
+    Layer & L = m.layers[il];
+    const int hd = m.head_dim, S = B.S, R = B.R;
+    const int64_t NT = (int64_t) Tw * S;
+    ggml_tensor * qf = ggml_mul_mat(c, L.wq, x);
+    ggml_tensor * kc = ggml_mul_mat(c, L.wk, x);
+    ggml_tensor * vc = ggml_mul_mat(c, L.wv, x);
+    const size_t es = ggml_element_size(qf);
+    ggml_tensor * q = ggml_view_3d(c, qf, hd, m.n_head, NT, es * hd * 2, es * hd * 2 * m.n_head, 0);
+    q = norm(c, q, L.q_norm, m.rms_eps);
+    ggml_tensor * k = norm(c, ggml_reshape_3d(c, kc, hd, m.n_head_kv, NT), L.k_norm, m.rms_eps);
+    ggml_tensor * gate = ggml_cont_2d(c, ggml_view_3d(c, qf, hd, m.n_head, NT, es * hd * 2, es * hd * 2 * m.n_head, es * hd),
+                                      (int64_t) hd * m.n_head, NT);
+    ggml_tensor * v = ggml_reshape_3d(c, vc, hd, m.n_head_kv, NT);
+    int sections[4] = {m.sections[0], m.sections[1], m.sections[2], m.sections[3]};
+    q = ggml_rope_multi(c, q, in.pos, nullptr, m.n_rot, sections, GGML_ROPE_TYPE_IMROPE, 262144, m.rope_base, 1.0f,
+                        0.0f, 1.0f, 32.0f, 1.0f);
+    k = ggml_rope_multi(c, k, in.pos, nullptr, m.n_rot, sections, GGML_ROPE_TYPE_IMROPE, 262144, m.rope_base, 1.0f,
+                        0.0f, 1.0f, 32.0f, 1.0f);
+    const int64_t Wd = (int64_t) hd * m.n_head_kv;
+    cache_rows(c, gf, B.k[il], k, Wd, (int) NT, in);
+    cache_rows(c, gf, B.v[il], v, Wd, (int) NT, in);
+    const size_t row = ggml_row_size(GGML_TYPE_F16, Wd);
+    ggml_tensor * kv_k = ggml_view_4d(c, B.k[il], hd, m.n_head_kv, R, S, ggml_row_size(GGML_TYPE_F16, hd), row, row * R, 0);
+    ggml_tensor * kv_v = ggml_view_4d(c, B.v[il], hd, m.n_head_kv, R, S, ggml_row_size(GGML_TYPE_F16, hd), row, row * R, 0);
+    ggml_tensor * qp = ggml_permute(c, ggml_reshape_4d(c, q, hd, m.n_head, Tw, S), 0, 2, 1, 3);   // [hd, Tw, n_head, S]
+    ggml_tensor * o = ggml_flash_attn_ext(c, qp, ggml_permute(c, kv_k, 0, 2, 1, 3), ggml_permute(c, kv_v, 0, 2, 1, 3), in.mask,
+                                          1.0f / sqrtf((float) hd), 0.0f, 0.0f);
+    ggml_prec_set_acc(o, GGML_PREC_F32);
+    o = ggml_reshape_2d(c, o, (int64_t) hd * m.n_head, NT);
+    o = ggml_mul(c, o, ggml_sigmoid(c, gate));
+    return ggml_mul_mat(c, L.wo, o);
+}
+
+static void batchw_build(Engine & e, BatchBufs & B, BatchWin & W, BatchWinGraph & WG, int Tw) {
+    Model & m = e.m;
+    const int S = B.S, R = B.R;
+    const int64_t NT = (int64_t) Tw * S;
+    WG.Tw = Tw;
+    ggml_init_params ip = {ggml_tensor_overhead() * 40000 + ggml_graph_overhead_custom(32768, false), nullptr, true};
+    ggml_context * c = ggml_init(ip);
+    ggml_cgraph * gf = ggml_new_graph_custom(c, 32768, false);
+    Inputs & in = WG.G.in;
+    in = Inputs{};
+    in.tokens = ggml_new_tensor_1d(c, GGML_TYPE_I32, NT);
+    ggml_set_input(in.tokens);
+    in.pos = ggml_new_tensor_1d(c, GGML_TYPE_I32, NT * 4);
+    ggml_set_input(in.pos);
+    in.mask = ggml_new_tensor_4d(c, GGML_TYPE_F16, R, Tw, 1, S);
+    ggml_set_input(in.mask);
+    in.kv_idx = ggml_new_tensor_1d(c, GGML_TYPE_I64, NT);
+    ggml_set_input(in.kv_idx);
+    WG.conv_idx = ggml_new_tensor_1d(c, GGML_TYPE_I32, (int64_t) (m.ssm_conv - 1) * S);
+    ggml_set_input(WG.conv_idx);
+    WG.snap_idx = ggml_new_tensor_1d(c, GGML_TYPE_I32, S);
+    ggml_set_input(WG.snap_idx);
+    ggml_tensor * x = ggml_get_rows(c, m.tok_embd, in.tokens);
+    if (!kHostMem && m.tok_embd->buffer && ggml_backend_buffer_is_host(m.tok_embd->buffer)) {
+        WG.G.on_cpu = x;
+        x = WG.G.on_gpu = ggml_scale(c, x, 1.0f);
+    }
+    for (int il = 0; il < m.n_layer; ++il) {
+        Layer & L = m.layers[il];
+        ggml_tensor * h = norm(c, x, L.attn_norm, m.rms_eps);
+        h = L.recurrent ? batchw_delta(e, c, gf, B, W, WG, il, h, Tw) : batchw_attn(e, c, gf, B, il, h, in, Tw);
+        x = ggml_add(c, h, x);
+        ggml_tensor * pn = norm(c, x, L.post_norm, m.rms_eps);
+        x = ggml_add(c, moe_layer(e, c, gf, il, pn, (int) NT, nullptr, nullptr), x);
+    }
+    x = norm(c, x, m.out_norm, m.rms_eps);
+    WG.G.best = ggml_argmax(c, ggml_mul_mat(c, m.output, x));        // [Tw*S]: every window token's next (greedy)
+    ggml_set_output(WG.G.best);
+    ggml_build_forward_expand(gf, WG.G.best);
+    WG.G.c = c;
+    WG.G.gf = gf;
+}
+
+// the drafted comparison: each conversation alone with its MTP drafts (the engine's own loop: drafts recorded at each
+// window's start), then all together, each step checking every conversation's window with the drafts it had alone
+static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_t>> & prompts, int N, int mtp_k,
+                                float spec_min_p, BatchBufs & B) {
+    Model & m = e.m;
+    const int S = B.S, ne = m.h_dim();
+    std::vector<std::map<int, std::vector<int32_t>>> rec(S);
+    std::vector<std::vector<int32_t>> sout(S);
+    std::vector<int> len(S);
+    std::vector<int32_t> first(S);
+    double t_solo = 0, t_mtp_solo = 0;
+    long solo_tok = 0, solo_win = 0;
+    BatchWin W;
+    batchw_alloc(e, B, W, mtp_k + 1);
+    for (int s = 0; s < S; ++s) {
+        for (int rep = 0; rep < 2; ++rep) {                  // (the first: a warm-up)
+            reset_state(e);
+            const auto & P = prompts[s];
+            std::vector<float> H, hc, hc2;
+            int p = 0, next = 0;
+            for (size_t i = 0; i < P.size(); i += e.max_batch) {
+                const int T = (int) std::min(P.size() - i, (size_t) e.max_batch);
+                Out o;
+                next = forward(e, P.data() + i, T, p, &o);
+                H.insert(H.end(), o.hidden.begin(), o.hidden.end());
+                p += T;
+            }
+            if (rep == 1) {
+                len[s] = p;
+                first[s] = next;
+                batch_take(e, B, s, p);
+                batchw_take(e, B, W, s);
+                rec[s].clear();
+                sout[s].clear();
+            }
+            float pb = 0;
+            auto chain = [&](int d, int q) {
+                std::vector<int32_t> dr;
+                if (pb < spec_min_p) return dr;
+                dr.push_back(d);
+                for (int j = 1; j < mtp_k; ++j) {
+                    const int32_t tok = dr.back();
+                    const int32_t nx = mtp_forward(e, hc.data(), &tok, 1, q + j, hc2, &pb);
+                    hc.swap(hc2);
+                    if (pb < spec_min_p) break;
+                    dr.push_back(nx);
+                }
+                return dr;
+            };
+            std::vector<int32_t> mt(P.begin() + 1, P.end());
+            mt.push_back(next);
+            int d = 0;
+            for (size_t i = 0; i < mt.size(); i += e.max_batch) {
+                const int T = (int) std::min(mt.size() - i, (size_t) e.max_batch);
+                d = mtp_forward(e, H.data() + i * ne, mt.data() + i, T, 1 + (int) i, hc, &pb);
+            }
+            const double a = now_s(), m0 = e.t_mtp;
+            std::vector<int32_t> drafts = chain(d, p), out = {next};
+            int t = next;
+            long win = 0;
+            while ((int) out.size() < N) {
+                if (rep == 1) rec[s][p] = drafts;
+                std::vector<int32_t> Wt = {t};
+                Wt.insert(Wt.end(), drafts.begin(), drafts.end());
+                const int T = (int) Wt.size();
+                Out ov;
+                ov.all = true;
+                if (T > 1) save_window(e);
+                forward(e, Wt.data(), T, p, &ov);
+                int n = 0;
+                while (n < T - 1 && ov.next[n] == Wt[n + 1]) ++n;
+                for (int j = 0; j <= n; ++j) out.push_back(ov.next[j]);
+                if (n + 1 < T) {
+                    restore_window(e);
+                    forward(e, Wt.data(), n + 1, p);
+                }
+                const int dn = mtp_forward(e, ov.hidden.data(), ov.next.data(), n + 1, p + 1, hc, &pb);
+                drafts = chain(dn, p + n + 1);
+                p += n + 1;
+                t = ov.next[n];
+                ++win;
+            }
+            if (rep == 1) {
+                t_solo += now_s() - a;
+                t_mtp_solo += e.t_mtp - m0;
+                solo_tok += (long) out.size() - 1;           // (the first token: the prompt's)
+                solo_win += win;
+                sout[s] = out;
+            }
+        }
+    }
+    // together
+    std::vector<BatchWinGraph> graphs(mtp_k + 2);
+    int built_T = 0;
+    std::vector<int> p = len, consumed(S, 0);
+    std::vector<int32_t> t = first;
+    std::vector<std::vector<int32_t>> got(S);
+    for (int s = 0; s < S; ++s) got[s].push_back(first[s]);
+    std::vector<int32_t> conv_idx((size_t) (m.ssm_conv - 1) * S), snap_idx(S);
+    for (int s = 0; s < S; ++s) {
+        for (int j = 0; j < m.ssm_conv - 1; ++j) conv_idx[(size_t) s * (m.ssm_conv - 1) + j] = s * W.L + j;
+        snap_idx[s] = s;
+    }
+    double t_batch = 0;
+    long steps = 0, produced = 0, drafted = 0, acc = 0, no_rec = 0;
+    const ggml_fp16_t zero = ggml_fp32_to_fp16(0.0f), ninf = ggml_fp32_to_fp16(-INFINITY);
+    auto done = [&] { for (int s = 0; s < S; ++s) if ((int) got[s].size() < N) return false; return true; };
+    while (!done()) {
+        std::vector<std::vector<int32_t>> win(S);
+        int Tw = 1;
+        for (int s = 0; s < S; ++s) {
+            win[s] = {t[s]};
+            auto it = rec[s].find(p[s]);
+            const size_t k = got[s].size() - 1;             // drafts only where the text is still the solo text
+            const bool same = k < sout[s].size() && sout[s][k] == t[s];
+            if (it != rec[s].end() && same) win[s].insert(win[s].end(), it->second.begin(), it->second.end());
+            else ++no_rec;
+            Tw = std::max(Tw, (int) win[s].size());
+        }
+        BatchWinGraph & WG = graphs[Tw];
+        if (!WG.G.gf) batchw_build(e, B, W, WG, Tw);
+        const int R = B.R;
+        std::vector<int32_t> tok((size_t) Tw * S), pos((size_t) Tw * S * 4, 0), one;
+        std::vector<int64_t> rows((size_t) Tw * S);
+        std::vector<ggml_fp16_t> mask((size_t) R * Tw * S);
+        for (int s = 0; s < S; ++s)
+            for (int j = 0; j < Tw; ++j) {
+                const size_t i = (size_t) s * Tw + j;
+                tok[i] = win[s][std::min(j, (int) win[s].size() - 1)];   // (padding: repeats, never accepted)
+                rope_positions(e, p[s] + j, 1, one);
+                for (int q = 0; q < 4; ++q) pos[(size_t) q * Tw * S + i] = one[q];
+                rows[i] = (int64_t) s * R + p[s] + j;
+                for (int r = 0; r < R; ++r) mask[i * R + r] = r <= p[s] + j ? zero : ninf;
+            }
+        const double a = now_s();
+        if (built_T != Tw) {                                 // (another window length: the graph allocated again)
+            ggml_backend_sched_reset(e.sched);
+            if (WG.G.on_cpu) {
+                ggml_backend_sched_set_tensor_backend(e.sched, WG.G.on_cpu, e.cpu);
+                ggml_backend_sched_set_tensor_backend(e.sched, WG.G.on_gpu, e.metal);
+            }
+            if (!ggml_backend_sched_alloc_graph(e.sched, WG.G.gf)) die("--bench-batch: cannot allocate the graph");
+            built_T = Tw;
+        }
+        ggml_backend_tensor_set(WG.G.in.tokens, tok.data(), 0, tok.size() * sizeof(int32_t));
+        ggml_backend_tensor_set(WG.G.in.pos, pos.data(), 0, pos.size() * sizeof(int32_t));
+        ggml_backend_tensor_set(WG.G.in.kv_idx, rows.data(), 0, rows.size() * sizeof(int64_t));
+        ggml_backend_tensor_set(WG.G.in.mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
+        ggml_backend_tensor_set(WG.conv_idx, conv_idx.data(), 0, conv_idx.size() * sizeof(int32_t));
+        ggml_backend_tensor_set(WG.snap_idx, snap_idx.data(), 0, snap_idx.size() * sizeof(int32_t));
+        if (ggml_backend_sched_graph_compute(e.sched, WG.G.gf) != GGML_STATUS_SUCCESS) die("--bench-batch: the graph failed");
+        std::vector<int32_t> best((size_t) Tw * S);
+        ggml_backend_tensor_get(WG.G.best, best.data(), 0, best.size() * sizeof(int32_t));
+        t_batch += now_s() - a;
+        ++steps;
+        for (int s = 0; s < S; ++s) {
+            const int Ts = (int) win[s].size();
+            int n = 0;
+            while (n < Ts - 1 && best[(size_t) s * Tw + n] == win[s][n + 1]) ++n;
+            drafted += Ts - 1;
+            acc += n;
+            const int used = n + 1;                          // tokens of the window now part of the conversation
+            for (int j = 0; j <= n; ++j) got[s].push_back(best[(size_t) s * Tw + j]);
+            produced += used;
+            for (int j = 0; j < m.ssm_conv - 1; ++j) conv_idx[(size_t) s * (m.ssm_conv - 1) + j] = s * W.L + used + j;
+            snap_idx[s] = (Tw - used) * S + s;               // (snapshot k: the state k tokens before the window's end)
+            p[s] += used;
+            t[s] = best[(size_t) s * Tw + n];
+        }
+    }
+    int same_all = 0;
+    for (int s = 0; s < S; ++s) {
+        int same = 0;
+        const int n = std::min({(int) got[s].size(), (int) sout[s].size(), N});
+        while (same < n && got[s][same] == sout[s][same]) ++same;
+        same_all += same == n;
+        fprintf(stderr, "momoe-metal: --bench-batch drafted conversation %d: %d of %d tokens as alone%s\n", s, same, n,
+                same == n ? "" : " (they part there)");
+    }
+    const double solo_rate = solo_tok / t_solo, mtp_ms = 1000 * t_mtp_solo / std::max(1L, solo_win);
+    const double step_ms = 1000 * t_batch / steps;
+    fprintf(stderr, "momoe-metal: --bench-batch drafted, alone: %.1f tok/s each (%.2f tokens a window; MTP %.2f ms a window)\n",
+            solo_rate, (double) solo_tok / solo_win, mtp_ms);
+    fprintf(stderr, "momoe-metal: --bench-batch drafted, %d together: %.2f ms a step, %.2f tokens a step each (%ld of %ld "
+            "drafts accepted, %ld windows without drafts); %.1f tok/s in all without the MTP layer, %.1f with one MTP chain "
+            "a step (%.2fx alone drafted), %.1f with one per conversation (%.2fx)\n", S, step_ms, (double) produced / steps / S,
+            acc, drafted, no_rec, produced / t_batch, produced / (t_batch + steps * mtp_ms / 1000),
+            produced / (t_batch + steps * mtp_ms / 1000) / solo_rate, produced / (t_batch + steps * S * mtp_ms / 1000),
+            produced / (t_batch + steps * S * mtp_ms / 1000) / solo_rate);
+    fprintf(stderr, "momoe-metal: --bench-batch drafted %s\n", same_all == S ? "PASS: every conversation as alone" : "PARTS");
+}
+
 // --bench-batch N --batch-prompts A,B[,...]: each prompt (a file of comma-separated ids) read and decoded N tokens alone
 // (the engine's usual path), then all of them decoded together from where their prompts ended; each conversation's
 // tokens compared with its own run, and the times
-[[noreturn]] static void bench_batch(Engine & e, const std::vector<std::vector<int32_t>> & prompts, int N) {
+[[noreturn]] static void bench_batch(Engine & e, const std::vector<std::vector<int32_t>> & prompts, int N, int mtp_k,
+                                      float spec_min_p) {
     Model & m = e.m;
     const int S = (int) prompts.size();
     if (S < 1) die("--bench-batch: --batch-prompts A,B,... (files of comma-separated token ids)");
@@ -10376,8 +10740,14 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
     int R = 0;
     for (auto & p : prompts) R = std::max(R, (int) p.size() + N + 1);
     R = (R + 255) / 256 * 256;
+    if (mtp_k > 0) R = (R + mtp_k + 255) / 256 * 256;        // (a window's drafts past the last token)
     BatchBufs B;
     batch_alloc(e, B, S, R);
+    if (mtp_k > 0) {                                         // --mtp K: the drafted comparison
+        if (!m.has_mtp) die("--bench-batch --mtp: this model file has no MTP layer");
+        bench_batch_drafted(e, prompts, N, mtp_k, spec_min_p, B);
+        quit(0);
+    }
     std::vector<std::vector<int32_t>> solo(S);
     std::vector<std::vector<float>> solo_lg(S);              // MOMOE_BATCH_KL: [N, n_vocab] each
     std::vector<int32_t> first(S);
@@ -10822,7 +11192,7 @@ int main(int argc, char ** argv) {
         fflush(stderr);
         _exit(r);                                             // the stdin reader may still be blocked in a read
     }
-    if (bench_batch_n > 0) bench_batch(e, batch_prompts, bench_batch_n);
+    if (bench_batch_n > 0) bench_batch(e, batch_prompts, bench_batch_n, mtp_k, spec_min_p);
     Awake awake;                                             // (macOS: see Awake)
     double t0 = now_s();
     int p = 0, next = 0;
