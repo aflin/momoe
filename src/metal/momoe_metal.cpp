@@ -9578,7 +9578,273 @@ static size_t position_bytes(Engine & e, int a, int b) {
     return n;
 }
 
-static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
+// ------------------------------------------------------------------------------------------------ batch slots
+// Several conversations decoded together (--slots N in the server; --bench-batch, a test): one token of each a step,
+// the dense weights and the experts read once for all of them, each conversation's attention and recurrent state its
+// own.  For the Qwen3.6 architecture (qwen35moe: delta-net and full-attention layers) with every expert in memory.
+// Conversation (block) b's keys and values are rows b * R + position of one cache, its delta-net state sequence b of
+// ggml's own n_seqs dimension (ssm_conv, gated_delta_net); a step's graph covers blocks 0..n-1 and the first n_kv
+// rows of each, its attention masked to each block's own positions.
+struct BatchBufs {
+    ggml_context * c = nullptr;
+    ggml_backend_buffer_t buf = nullptr;
+    int S = 0, R = 0;
+    std::vector<ggml_tensor *> k, v, conv, ssm;              // per layer (nullptr where the layer has none)
+};
+
+static bool batch_model_ok(const Model & m) {
+    return !(m.qwen4 || m.nemo || m.glm5 || m.lfm || m.gemma4 || m.ling || m.ds41 || m.giga || m.hy4 || m.nc || m.mm3 ||
+             m.flint);
+}
+
+static void batch_alloc(Engine & e, BatchBufs & B, int S, int R) {
+    Model & m = e.m;
+    B.S = S;
+    B.R = R;
+    ggml_init_params ip = {ggml_tensor_overhead() * (4 * (size_t) m.n_layer + 8), nullptr, true};
+    B.c = ggml_init(ip);
+    B.k.assign(m.n_layer, nullptr);
+    B.v.assign(m.n_layer, nullptr);
+    B.conv.assign(m.n_layer, nullptr);
+    B.ssm.assign(m.n_layer, nullptr);
+    const int64_t W = (int64_t) m.head_dim * m.n_head_kv;
+    for (int il = 0; il < m.n_layer; ++il) {
+        Layer & L = m.layers[il];
+        if (L.recurrent) {
+            B.conv[il] = ggml_new_tensor_1d(B.c, GGML_TYPE_F32, ggml_nelements(L.conv_state) * S);
+            B.ssm[il] = ggml_new_tensor_1d(B.c, GGML_TYPE_F32, ggml_nelements(L.ssm_state) * S);
+        } else {
+            B.k[il] = ggml_new_tensor_2d(B.c, L.k_cache->type, W, (int64_t) S * R);   // (the main caches' types)
+            B.v[il] = ggml_new_tensor_2d(B.c, L.v_cache->type, W, (int64_t) S * R);
+        }
+    }
+    B.buf = ggml_backend_alloc_ctx_tensors(B.c, e.metal);
+    if (!B.buf) die("batch slots: no memory for the conversations' caches");
+    ggml_backend_buffer_clear(B.buf, 0);
+}
+
+static void copy_bytes(ggml_tensor * from, size_t from_off, ggml_tensor * to, size_t to_off, size_t n) {
+    if (!n) return;
+    std::vector<char> tmp(n);
+    ggml_backend_tensor_get(from, tmp.data(), from_off, n);
+    ggml_backend_tensor_set(to, tmp.data(), to_off, n);
+}
+
+// the main path's state after `len` positions into block b (to = true), or block b's back into the main path
+static void batch_move(Engine & e, BatchBufs & B, int b, int len, bool to = true) {
+    Model & m = e.m;
+    for (int il = 0; il < m.n_layer; ++il) {
+        Layer & L = m.layers[il];
+        if (L.recurrent) {
+            const size_t nc = ggml_nbytes(L.conv_state), ns = ggml_nbytes(L.ssm_state);
+            if (to) {
+                copy_bytes(L.conv_state, 0, B.conv[il], (size_t) b * nc, nc);
+                copy_bytes(L.ssm_state, 0, B.ssm[il], (size_t) b * ns, ns);
+            } else {
+                copy_bytes(B.conv[il], (size_t) b * nc, L.conv_state, 0, nc);
+                copy_bytes(B.ssm[il], (size_t) b * ns, L.ssm_state, 0, ns);
+            }
+        } else {
+            const size_t rk = B.k[il]->nb[1], rv = B.v[il]->nb[1];
+            if (to) {
+                copy_bytes(L.k_cache, 0, B.k[il], (size_t) b * B.R * rk, (size_t) len * rk);
+                copy_bytes(L.v_cache, 0, B.v[il], (size_t) b * B.R * rv, (size_t) len * rv);
+            } else {
+                copy_bytes(B.k[il], (size_t) b * B.R * rk, L.k_cache, 0, (size_t) len * rk);
+                copy_bytes(B.v[il], (size_t) b * B.R * rv, L.v_cache, 0, (size_t) len * rv);
+            }
+        }
+    }
+}
+
+static void batch_take(Engine & e, BatchBufs & B, int s, int len) { batch_move(e, B, s, len, true); }
+
+// block `from`'s first len positions and its states into block `to` (keeping the busy blocks 0..n-1)
+static void batch_block_copy(Engine & e, BatchBufs & B, int from, int to, int len) {
+    Model & m = e.m;
+    for (int il = 0; il < m.n_layer; ++il) {
+        Layer & L = m.layers[il];
+        if (L.recurrent) {
+            const size_t nc = ggml_nbytes(L.conv_state), ns = ggml_nbytes(L.ssm_state);
+            copy_bytes(B.conv[il], (size_t) from * nc, B.conv[il], (size_t) to * nc, nc);
+            copy_bytes(B.ssm[il], (size_t) from * ns, B.ssm[il], (size_t) to * ns, ns);
+        } else {
+            const size_t rk = B.k[il]->nb[1], rv = B.v[il]->nb[1];
+            copy_bytes(B.k[il], (size_t) from * B.R * rk, B.k[il], (size_t) to * B.R * rk, (size_t) len * rk);
+            copy_bytes(B.v[il], (size_t) from * B.R * rv, B.v[il], (size_t) to * B.R * rv, (size_t) len * rv);
+        }
+    }
+}
+
+static ggml_tensor * batch_attn(Engine & e, ggml_context * c, ggml_cgraph * gf, BatchBufs & B, int il, ggml_tensor * x,
+                                const Inputs & in, int n, int n_kv) {
+    Model & m = e.m;
+    Layer & L = m.layers[il];
+    const int hd = m.head_dim, R = B.R;
+    ggml_tensor * qf = ggml_mul_mat(c, L.wq, x);                       // [hd*2*n_head, n]: query and gate
+    ggml_tensor * kc = ggml_mul_mat(c, L.wk, x);
+    ggml_tensor * vc = ggml_mul_mat(c, L.wv, x);
+    const size_t es = ggml_element_size(qf);
+    ggml_tensor * q = ggml_view_3d(c, qf, hd, m.n_head, n, es * hd * 2, es * hd * 2 * m.n_head, 0);
+    q = norm(c, q, L.q_norm, m.rms_eps);
+    ggml_tensor * k = norm(c, ggml_reshape_3d(c, kc, hd, m.n_head_kv, n), L.k_norm, m.rms_eps);
+    ggml_tensor * gate = ggml_view_3d(c, qf, hd, m.n_head, n, es * hd * 2, es * hd * 2 * m.n_head, es * hd);
+    gate = ggml_cont_2d(c, gate, (int64_t) hd * m.n_head, n);
+    ggml_tensor * v = ggml_reshape_3d(c, vc, hd, m.n_head_kv, n);
+    int sections[4] = {m.sections[0], m.sections[1], m.sections[2], m.sections[3]};
+    q = ggml_rope_multi(c, q, in.pos, nullptr, m.n_rot, sections, GGML_ROPE_TYPE_IMROPE, 262144, m.rope_base, 1.0f,
+                        0.0f, 1.0f, 32.0f, 1.0f);
+    k = ggml_rope_multi(c, k, in.pos, nullptr, m.n_rot, sections, GGML_ROPE_TYPE_IMROPE, 262144, m.rope_base, 1.0f,
+                        0.0f, 1.0f, 32.0f, 1.0f);
+    const int64_t W = (int64_t) hd * m.n_head_kv;
+    cache_rows(c, gf, B.k[il], k, W, n, in);                            // row b * R + its position
+    cache_rows(c, gf, B.v[il], v, W, n, in);
+    const size_t rk = B.k[il]->nb[1], rv = B.v[il]->nb[1];
+    ggml_tensor * kv_k = ggml_view_4d(c, B.k[il], hd, m.n_head_kv, n_kv, n, ggml_row_size(B.k[il]->type, hd), rk, rk * R, 0);
+    ggml_tensor * kv_v = ggml_view_4d(c, B.v[il], hd, m.n_head_kv, n_kv, n, ggml_row_size(B.v[il]->type, hd), rv, rv * R, 0);
+    ggml_tensor * qp = ggml_permute(c, ggml_reshape_4d(c, q, hd, m.n_head, 1, n), 0, 2, 1, 3);   // [hd, 1, n_head, n]
+    ggml_tensor * o = ggml_flash_attn_ext(c, qp, ggml_permute(c, kv_k, 0, 2, 1, 3), ggml_permute(c, kv_v, 0, 2, 1, 3), in.mask,
+                                          1.0f / sqrtf((float) hd), 0.0f, 0.0f);
+    ggml_prec_set_acc(o, GGML_PREC_F32);
+    o = ggml_reshape_2d(c, o, (int64_t) hd * m.n_head, n);
+    o = ggml_mul(c, o, ggml_sigmoid(c, gate));
+    return ggml_mul_mat(c, L.wo, o);
+}
+
+static ggml_tensor * batch_delta(Engine & e, ggml_context * c, ggml_cgraph * gf, BatchBufs & B, int il, ggml_tensor * x,
+                                 int n) {
+    Model & m = e.m;
+    Layer & L = m.layers[il];
+    const int hk = m.ssm_state, nk = m.ssm_groups, nv = m.ssm_dt_rank, hv = m.ssm_inner / nv;
+    const int conv_ch = m.ssm_inner + 2 * nk * hk;
+    ggml_tensor * qkv0 = ggml_mul_mat(c, L.wqkv, x);                  // [conv_ch, n]
+    ggml_tensor * z = ggml_mul_mat(c, L.wgate, x);
+    ggml_tensor * qkv = ggml_reshape_3d(c, qkv0, conv_ch, 1, n);       // one token of each of n sequences
+    ggml_tensor * beta = ggml_sigmoid(c, ggml_reshape_4d(c, ggml_mul_mat(c, L.ssm_beta, x), 1, nv, 1, n));
+    ggml_tensor * alpha = ggml_reshape_3d(c, ggml_mul_mat(c, L.ssm_alpha, x), nv, 1, n);
+    ggml_tensor * g = ggml_mul(c, ggml_softplus(c, ggml_add(c, alpha, L.ssm_dt)), L.ssm_a);
+    g = ggml_reshape_4d(c, g, 1, nv, 1, n);
+    ggml_tensor * cst = ggml_reshape_3d(c, ggml_view_1d(c, B.conv[il], (int64_t) (m.ssm_conv - 1) * conv_ch * n, 0),
+                                        m.ssm_conv - 1, conv_ch, n);
+    ggml_tensor * cin = ggml_concat(c, cst, ggml_transpose(c, qkv), 0);     // [conv, conv_ch, n]
+    ggml_tensor * last = ggml_view_3d(c, cin, m.ssm_conv - 1, conv_ch, n, cin->nb[1], cin->nb[2], ggml_row_size(cin->type, 1));
+    ggml_build_forward_expand(gf, ggml_cpy(c, last, cst));
+    ggml_tensor * co = ggml_silu(c, ggml_ssm_conv(c, cin, L.conv1d));      // [conv_ch, 1, n]
+    const size_t nb1 = ggml_row_size(co->type, conv_ch);
+    ggml_tensor * q = ggml_view_4d(c, co, hk, nk, 1, n, ggml_row_size(co->type, hk), nb1, nb1, 0);
+    ggml_tensor * k = ggml_view_4d(c, co, hk, nk, 1, n, ggml_row_size(co->type, hk), nb1, nb1,
+                                   ggml_row_size(co->type, (int64_t) hk * nk));
+    ggml_tensor * v = ggml_view_4d(c, co, hv, nv, 1, n, ggml_row_size(co->type, hv), nb1, nb1,
+                                   ggml_row_size(co->type, (int64_t) 2 * hk * nk));
+    q = l2_norm(c, q, m.rms_eps);
+    k = l2_norm(c, k, m.rms_eps);
+    const int64_t D = (int64_t) hv * hv * nv;
+    ggml_tensor * sv = ggml_view_1d(c, B.ssm[il], D * n, 0);
+    ggml_tensor * r = ggml_gated_delta_net(c, q, k, v, g, beta, ggml_reshape_4d(c, sv, hv, hv, nv, n), 1);
+    ggml_tensor * out = ggml_view_4d(c, r, hv, nv, 1, n, ggml_row_size(r->type, hv), ggml_row_size(r->type, (int64_t) hv * nv),
+                                     ggml_row_size(r->type, (int64_t) hv * nv), 0);
+    ggml_tensor * ns = ggml_view_1d(c, r, D * n, ggml_row_size(r->type, (int64_t) hv * nv * n));
+    ggml_build_forward_expand(gf, ggml_cpy(c, ns, sv));              // every sequence's new state, in its place
+    ggml_tensor * o = ggml_mul(c, norm(c, out, L.ssm_norm, m.rms_eps), ggml_silu(c, ggml_reshape_4d(c, z, hv, nv, 1, n)));
+    o = ggml_reshape_2d(c, o, (int64_t) hv * nv, n);
+    return ggml_mul_mat(c, L.ssm_out, o);
+}
+
+struct BatchGraph { ggml_context * c = nullptr; ggml_cgraph * gf = nullptr; Inputs in; ggml_tensor * best = nullptr,
+                    * logits = nullptr, * on_cpu = nullptr, * on_gpu = nullptr; int n = 0, n_kv = 0;
+                    ggml_backend_sched_t sched = nullptr; };   // (its own scheduler: one rewrites the graph it allocates)
+
+static const bool g_batch_kl = getenv("MOMOE_BATCH_KL") != nullptr;   // --bench-batch: each conversation fed its solo
+                                                                        // tokens, the two runs' distributions compared
+static void log_softmax(const float * x, size_t n, std::vector<double> & out) {
+    double mx = -INFINITY;
+    for (size_t i = 0; i < n; ++i) mx = std::max(mx, (double) x[i]);
+    double z = 0;
+    for (size_t i = 0; i < n; ++i) z += exp((double) x[i] - mx);
+    const double lz = mx + log(z);
+    out.resize(n);
+    for (size_t i = 0; i < n; ++i) out[i] = (double) x[i] - lz;
+}
+
+static void batch_free(BatchGraph & G) {
+    if (G.sched) ggml_backend_sched_free(G.sched);
+    if (G.c) ggml_free(G.c);
+    G = BatchGraph{};
+}
+
+// a step's graph for blocks 0..n-1, n_kv rows of each; logits: every block's (sampling), else its greedy token only.
+// own_sched: allocated on a scheduler of its own (the server's slots), else on e.sched by the caller
+static void batch_build(Engine & e, BatchBufs & B, BatchGraph & G, int n, int n_kv, bool logits = false,
+                        bool own_sched = false) {
+    Model & m = e.m;
+    ggml_init_params ip = {ggml_tensor_overhead() * 40000 + ggml_graph_overhead_custom(32768, false), nullptr, true};
+    ggml_context * c = ggml_init(ip);
+    ggml_cgraph * gf = ggml_new_graph_custom(c, 32768, false);
+    G.n = n;
+    G.n_kv = n_kv;
+    Inputs & in = G.in;
+    in = Inputs{};
+    in.tokens = ggml_new_tensor_1d(c, GGML_TYPE_I32, n);
+    ggml_set_input(in.tokens);
+    in.pos = ggml_new_tensor_1d(c, GGML_TYPE_I32, (int64_t) n * 4);
+    ggml_set_input(in.pos);
+    in.mask = ggml_new_tensor_4d(c, GGML_TYPE_F16, n_kv, 1, 1, n);     // block b: its own rows, up to its token
+    ggml_set_input(in.mask);
+    in.kv_idx = ggml_new_tensor_1d(c, GGML_TYPE_I64, n);
+    ggml_set_input(in.kv_idx);
+    ggml_tensor * x = ggml_get_rows(c, m.tok_embd, in.tokens);
+    if (!kHostMem && m.tok_embd->buffer && ggml_backend_buffer_is_host(m.tok_embd->buffer)) {   // (as build_forward)
+        G.on_cpu = x;
+        x = G.on_gpu = ggml_scale(c, x, 1.0f);
+    }
+    for (int il = 0; il < m.n_layer; ++il) {
+        Layer & L = m.layers[il];
+        ggml_tensor * h = norm(c, x, L.attn_norm, m.rms_eps);
+        h = L.recurrent ? batch_delta(e, c, gf, B, il, h, n) : batch_attn(e, c, gf, B, il, h, in, n, n_kv);
+        x = ggml_add(c, h, x);
+        ggml_tensor * pn = norm(c, x, L.post_norm, m.rms_eps);
+        x = ggml_add(c, moe_layer(e, c, gf, il, pn, n, nullptr, nullptr), x);
+    }
+    x = norm(c, x, m.out_norm, m.rms_eps);
+    G.logits = ggml_mul_mat(c, m.output, x);
+    if (logits || g_batch_kl) ggml_set_output(G.logits);
+    G.best = ggml_argmax(c, G.logits);                               // [n]: each conversation's next token (greedy)
+    ggml_set_output(G.best);
+    ggml_build_forward_expand(gf, G.best);
+    G.c = c;
+    G.gf = gf;
+    if (own_sched) {
+        G.sched = ggml_backend_sched_new(e.sched_backends.data(), nullptr, (int) e.sched_backends.size(), 32768, false, true);
+        if (G.on_cpu) {
+            ggml_backend_sched_set_tensor_backend(G.sched, G.on_cpu, e.cpu);
+            ggml_backend_sched_set_tensor_backend(G.sched, G.on_gpu, e.metal);
+        }
+        if (!ggml_backend_sched_alloc_graph(G.sched, gf)) die("batch slots: cannot allocate a step's graph");
+    }
+}
+
+// a step's inputs: block b feeds tok[b] at cell p[b] (its RoPE position cell + rope_delta[b]: pictures before it)
+static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::vector<int32_t> & tok,
+                         const std::vector<int> & p, const std::vector<int> * rope_delta = nullptr) {
+    const int n = G.n, n_kv = G.n_kv, R = B.R;
+    ggml_backend_tensor_set(G.in.tokens, tok.data(), 0, (size_t) n * sizeof(int32_t));
+    std::vector<int32_t> pos((size_t) n * 4, 0);
+    for (int b = 0; b < n; ++b) {
+        const int t = p[b] + (rope_delta ? (*rope_delta)[b] : 0);
+        for (int k = 0; k < 3; ++k) pos[(size_t) k * n + b] = t;  // (text: every section the same position)
+    }
+    ggml_backend_tensor_set(G.in.pos, pos.data(), 0, pos.size() * sizeof(int32_t));
+    std::vector<int64_t> rows(n);
+    for (int b = 0; b < n; ++b) rows[b] = (int64_t) b * R + p[b];
+    ggml_backend_tensor_set(G.in.kv_idx, rows.data(), 0, rows.size() * sizeof(int64_t));
+    const ggml_fp16_t zero = ggml_fp32_to_fp16(0.0f), ninf = ggml_fp32_to_fp16(-INFINITY);
+    std::vector<ggml_fp16_t> mask((size_t) n_kv * n);
+    for (int b = 0; b < n; ++b)
+        for (int j = 0; j < n_kv; ++j) mask[(size_t) b * n_kv + j] = j <= p[b] ? zero : ninf;
+    ggml_backend_tensor_set(G.in.mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
+}
+
+static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) {
     Model & m = e.m;
     const int ne = m.h_dim();                               // the MTP layer's hidden input per position
     const std::vector<int32_t> eos = m.eos_ids;             // Qwen: 248044, 248046; Nemotron: 11 (and </s> if eos)
@@ -9605,8 +9871,41 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
         sv.eof = true;
         sv.cv.notify_all();
     });
-    out_line("INFO engine=momoe-metal-0.1 expert_slots=%d", e.pool.n_slots);
+    // --slots N (opt-in): N conversations decode together in batch slots (BGEN / BT / BDONE / BSTOP, the protocol of
+    // Strata's engine, docs/BATCHING.md); a request alone keeps this path (GEN, with its drafts)
+    BatchBufs B;
+    if (n_slots > 1) {
+        const char * why = !batch_model_ok(m) ? "this model's architecture (Qwen3.6 kinds only, so far)"
+                         : !e.preloaded ? "the experts do not all fit in memory (batch slots need every expert loaded)"
+                         : nullptr;
+        if (why) {
+            fprintf(stderr, "momoe serve: --slots %d: off, %s: one request at a time\n", n_slots, why);
+            n_slots = 0;
+        } else {
+            batch_alloc(e, B, n_slots, (e.n_ctx + 255) / 256 * 256);
+            fprintf(stderr, "momoe serve: %d batch slots of %d positions each: %.2f GiB for their caches\n", n_slots, B.R,
+                    ggml_backend_buffer_get_size(B.buf) / 1073741824.0);
+        }
+    } else {
+        n_slots = 0;
+    }
+    out_line("INFO engine=momoe-metal-0.1 expert_slots=%d batch_slots=%d", e.pool.n_slots, n_slots);
     out_line("READY %d stop", e.n_ctx);
+    struct Slot {
+        bool active = false, stop = false;
+        int block = -1, len = 0, produced = 0, max_new = 0, rope_delta = 0;
+        int32_t next = 0;                                    // the token to feed next (emitted, not yet in the state)
+        std::vector<int32_t> toks;                           // the tokens whose positions the block holds
+        Sampling sp;
+        std::mt19937 rng;
+        double t0 = 0;
+    };
+    std::vector<Slot> slots(n_slots);
+    std::vector<int> block_slot(n_slots, -1);                // the busy blocks 0..n_active-1: whose
+    int n_active = 0;
+    BatchGraph SG;                                           // the step graph for (n_active, n_kv), rebuilt when they change
+    double slot_t = 0;
+    long slot_steps = 0, slot_rows = 0;
 
     std::vector<int32_t> live;                              // the tokens the state holds (positions 0..)
     std::vector<float> last_h;                              // the normalized hidden state of the last one
@@ -9634,16 +9933,125 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
     };
     std::mt19937 rng(1234);
     std::vector<float> hc, hc2;
+    // a slot ends: BDONE; a stopped one (BSTOP: the server takes the request back to this path, or its client left)
+    // leaves its state here, so the request goes on without reading its conversation again; the last busy block
+    // moves into its place
+    auto slot_finish = [&](int sid, const char * why) {
+        Slot & S = slots[sid];
+        out_line("BDONE %d %d %s %.1f", sid, S.produced, why, 1000 * (now_s() - S.t0));
+        if (!strcmp(why, "cancel")) {
+            batch_move(e, B, S.block, S.len, false);
+            live = S.toks;
+            kv = live;
+            last_h.clear();
+            parked = Parked{};
+        }
+        const int last = n_active - 1;
+        if (S.block != last) {
+            batch_block_copy(e, B, last, S.block, slots[block_slot[last]].len);
+            block_slot[S.block] = block_slot[last];
+            slots[block_slot[S.block]].block = S.block;
+        }
+        block_slot[last] = -1;
+        --n_active;
+        S.active = false;
+        S.block = -1;
+    };
+    auto slot_step = [&]() {                                 // one token of every busy slot
+        for (int sid = 0; sid < n_slots; ++sid)
+            if (slots[sid].active && slots[sid].stop) slot_finish(sid, "cancel");
+        if (!n_active) return;
+        int top = 0;
+        bool sampled = false;
+        for (int b = 0; b < n_active; ++b) {
+            top = std::max(top, slots[block_slot[b]].len + 1);
+            sampled |= slots[block_slot[b]].sp.temp > 0;
+        }
+        const int n_kv = std::min(B.R, (top + 255) / 256 * 256);
+        if (SG.n != n_active || SG.n_kv != n_kv) {
+            batch_free(SG);
+            batch_build(e, B, SG, n_active, n_kv, true, true);
+        }
+        std::vector<int32_t> tok(n_active);
+        std::vector<int> pos(n_active), delta(n_active);
+        for (int b = 0; b < n_active; ++b) {
+            const Slot & S = slots[block_slot[b]];
+            tok[b] = S.next;
+            pos[b] = S.len;
+            delta[b] = S.rope_delta;
+        }
+        const double a = now_s();
+        batch_inputs(e, B, SG, tok, pos, &delta);
+        if (ggml_backend_sched_graph_compute(SG.sched, SG.gf) != GGML_STATUS_SUCCESS) die("batch slots: a step failed");
+        std::vector<int32_t> best(n_active);
+        ggml_backend_tensor_get(SG.best, best.data(), 0, best.size() * sizeof(int32_t));
+        std::vector<float> lg;
+        const int64_t V = SG.logits->ne[0];
+        if (sampled) {
+            lg.resize((size_t) V * n_active);
+            ggml_backend_tensor_get(SG.logits, lg.data(), 0, lg.size() * sizeof(float));
+        }
+        slot_t += now_s() - a;
+        ++slot_steps;
+        slot_rows += n_active;
+        std::vector<std::pair<int, const char *>> ended;
+        std::vector<float> row;
+        for (int b = 0; b < n_active; ++b) {
+            const int sid = block_slot[b];
+            Slot & S = slots[sid];
+            S.toks.push_back(S.next);
+            ++S.len;
+            int32_t y = best[b];
+            if (S.sp.temp > 0) {
+                row.assign(lg.begin() + (size_t) b * V, lg.begin() + (size_t) (b + 1) * V);
+                y = sample(row, S.sp, S.rng);
+            }
+            out_line("BT %d %d", sid, y);
+            ++S.produced;
+            S.next = y;
+            if (std::find(eos.begin(), eos.end(), y) != eos.end()) ended.push_back({sid, "stop"});
+            else if (S.produced >= S.max_new || S.len + 1 >= B.R) ended.push_back({sid, "length"});
+        }
+        for (auto & [sid, why] : ended) slot_finish(sid, why);
+        if (slot_steps % 2000 == 0)
+            fprintf(stderr, "momoe serve: batch slots: %ld steps, %.1f rows a step, %.1f ms a step\n", slot_steps,
+                    (double) slot_rows / slot_steps, 1000 * slot_t / slot_steps);
+    };
     for (;;) {
         std::string line;
         {
             std::unique_lock<std::mutex> lk(sv.mu);
-            sv.cv.wait(lk, [&] { return sv.eof || !sv.lines.empty(); });
-            if (sv.lines.empty()) break;
+            if (n_active == 0) sv.cv.wait(lk, [&] { return sv.eof || !sv.lines.empty(); });
+            if (sv.lines.empty()) {
+                if (sv.eof || n_active == 0) break;
+                lk.unlock();
+                slot_step();                                 // the slots go on while no command waits
+                continue;
+            }
             line = sv.lines.front();
             sv.lines.pop();
         }
         if (line == "QUIT") break;
+        if (line.rfind("BSTOP ", 0) == 0) {                  // BSTOP <slot>: it ends at the next step (BDONE cancel)
+            const int sid = atoi(line.c_str() + 6);
+            if (sid >= 0 && sid < n_slots && slots[sid].active) slots[sid].stop = true;
+            continue;
+        }
+        if (line.rfind("BYIELD", 0) == 0) continue;          // (a prompt read here does not give way yet)
+        int admit_slot = -1, admit_max_new = 0;
+        if (line.rfind("BGEN ", 0) == 0 || line.rfind("BGENI ", 0) == 0) {   // BGEN <slot> <max_new> ...: GEN 1 ..., then
+            const bool bimg = line.rfind("BGENI ", 0) == 0;                  // its state into the slot (BADM)
+            char * e1 = nullptr, * e2 = nullptr;
+            const long sid = strtol(line.c_str() + (bimg ? 6 : 5), &e1, 10);
+            const long mn = strtol(e1, &e2, 10);
+            if (sid < 0 || sid >= n_slots || slots[sid].active || mn < 1 || e2 == e1) {
+                out_line("ERR BGEN: no such free slot (--slots %d) or a bad max_new", n_slots);
+                continue;
+            }
+            admit_slot = (int) sid;
+            admit_max_new = (int) mn;
+            line = std::string(bimg ? "GENI 1" : "GEN 1") + e2;
+        }
         if (line.rfind("VRAM", 0) == 0) { out_line("ERR VRAM is not supported by momoe-metal"); continue; }
         const bool geni = line.rfind("GENI ", 0) == 0;
         if (!geni && line.rfind("GEN ", 0) != 0) { out_line("ERR unknown command"); continue; }
@@ -10149,220 +10557,40 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p) {
         cks.erase(std::remove_if(cks.begin(), cks.end(), [&](const Ckpt & c) { return !in_caches(c.toks); }),
                   cks.end());
         sv.busy = false;
+        if (admit_slot >= 0) {                               // BGEN: the prompt's state into the slot, its first token fed
+            const bool cont = !cancelled && !strcmp(finish, "length") && admit_max_new > 1 &&   // there next
+                              (int) prompt.size() + 2 < B.R;
+            if (cont) {
+                Slot & S = slots[admit_slot];
+                S = Slot{};
+                S.active = true;
+                S.block = n_active++;
+                block_slot[S.block] = admit_slot;
+                const double c0 = now_s();
+                batch_take(e, B, S.block, (int) prompt.size());
+                S.toks = prompt;
+                S.len = (int) prompt.size();
+                S.next = next;
+                S.produced = 1;
+                S.max_new = admit_max_new;
+                S.sp = sp;
+                S.rng.seed(sp.seed ? sp.seed : (uint32_t) rng());
+                std::vector<int32_t> rp;
+                rope_positions(e, S.len, 1, rp);             // (pictures before it shift its positions)
+                S.rope_delta = rp[0] - S.len;
+                S.t0 = now_s();
+                fprintf(stderr, "momoe serve: slot %d takes %d tokens (copied in %.1f ms), %d slots busy\n", admit_slot,
+                        S.len, 1000 * (now_s() - c0), n_active);
+            }
+            out_line("BADM %d %d", admit_slot, cont ? 1 : 0);
+        }
     }
+    batch_free(SG);
     reader.detach();                                         // (closing stdin here would wait on the reader's lock)
     return 0;
 }
 
 // ------------------------------------------------------------------------------------------------ main
-// ------------------------------------------------------------------------------------------------ --bench-batch (a prototype)
-// Several conversations decoded together: one token of each a step, the dense weights and the experts read once for
-// all of them, each conversation's attention and recurrent state its own.  A prototype for the Qwen3.6 architecture
-// (qwen35moe: delta-net and full-attention layers), every expert in memory, no drafting; not used by the server.
-// Each conversation's keys and values are a block of R rows of one cache (row s * R + position), its delta-net
-// state one sequence of ggml's own n_seqs dimension (ssm_conv, gated_delta_net), its attention masked to its block.
-struct BatchBufs {
-    ggml_context * c = nullptr;
-    ggml_backend_buffer_t buf = nullptr;
-    int S = 0, R = 0;
-    std::vector<ggml_tensor *> k, v, conv, ssm;              // per layer (nullptr where the layer has none)
-};
-
-static void batch_alloc(Engine & e, BatchBufs & B, int S, int R) {
-    Model & m = e.m;
-    B.S = S;
-    B.R = R;
-    ggml_init_params ip = {ggml_tensor_overhead() * (4 * (size_t) m.n_layer + 8), nullptr, true};
-    B.c = ggml_init(ip);
-    B.k.assign(m.n_layer, nullptr);
-    B.v.assign(m.n_layer, nullptr);
-    B.conv.assign(m.n_layer, nullptr);
-    B.ssm.assign(m.n_layer, nullptr);
-    const int64_t W = (int64_t) m.head_dim * m.n_head_kv;
-    for (int il = 0; il < m.n_layer; ++il) {
-        Layer & L = m.layers[il];
-        if (L.recurrent) {
-            B.conv[il] = ggml_new_tensor_1d(B.c, GGML_TYPE_F32, ggml_nelements(L.conv_state) * S);
-            B.ssm[il] = ggml_new_tensor_1d(B.c, GGML_TYPE_F32, ggml_nelements(L.ssm_state) * S);
-        } else {
-            B.k[il] = ggml_new_tensor_2d(B.c, GGML_TYPE_F16, W, (int64_t) S * R);
-            B.v[il] = ggml_new_tensor_2d(B.c, GGML_TYPE_F16, W, (int64_t) S * R);
-        }
-    }
-    B.buf = ggml_backend_alloc_ctx_tensors(B.c, e.metal);
-    if (!B.buf) die("--bench-batch: no memory for the conversations' caches");
-    ggml_backend_buffer_clear(B.buf, 0);
-}
-
-static void copy_bytes(ggml_tensor * from, size_t from_off, ggml_tensor * to, size_t to_off, size_t n) {
-    std::vector<char> tmp(n);
-    ggml_backend_tensor_get(from, tmp.data(), from_off, n);
-    ggml_backend_tensor_set(to, tmp.data(), to_off, n);
-}
-
-// conversation s's state, as the single-conversation path left it after its `len` tokens, into its place in B
-static void batch_take(Engine & e, BatchBufs & B, int s, int len) {
-    Model & m = e.m;
-    const size_t row = ggml_row_size(GGML_TYPE_F16, (int64_t) m.head_dim * m.n_head_kv);
-    for (int il = 0; il < m.n_layer; ++il) {
-        Layer & L = m.layers[il];
-        if (L.recurrent) {
-            copy_bytes(L.conv_state, 0, B.conv[il], (size_t) s * ggml_nbytes(L.conv_state), ggml_nbytes(L.conv_state));
-            copy_bytes(L.ssm_state, 0, B.ssm[il], (size_t) s * ggml_nbytes(L.ssm_state), ggml_nbytes(L.ssm_state));
-        } else {
-            copy_bytes(L.k_cache, 0, B.k[il], (size_t) s * B.R * row, (size_t) len * row);
-            copy_bytes(L.v_cache, 0, B.v[il], (size_t) s * B.R * row, (size_t) len * row);
-        }
-    }
-}
-
-static ggml_tensor * batch_attn(Engine & e, ggml_context * c, ggml_cgraph * gf, BatchBufs & B, int il, ggml_tensor * x,
-                                const Inputs & in) {
-    Model & m = e.m;
-    Layer & L = m.layers[il];
-    const int hd = m.head_dim, S = B.S, R = B.R;
-    ggml_tensor * qf = ggml_mul_mat(c, L.wq, x);                       // [hd*2*n_head, S]: query and gate
-    ggml_tensor * kc = ggml_mul_mat(c, L.wk, x);
-    ggml_tensor * vc = ggml_mul_mat(c, L.wv, x);
-    const size_t es = ggml_element_size(qf);
-    ggml_tensor * q = ggml_view_3d(c, qf, hd, m.n_head, S, es * hd * 2, es * hd * 2 * m.n_head, 0);
-    q = norm(c, q, L.q_norm, m.rms_eps);
-    ggml_tensor * k = norm(c, ggml_reshape_3d(c, kc, hd, m.n_head_kv, S), L.k_norm, m.rms_eps);
-    ggml_tensor * gate = ggml_view_3d(c, qf, hd, m.n_head, S, es * hd * 2, es * hd * 2 * m.n_head, es * hd);
-    gate = ggml_cont_2d(c, gate, (int64_t) hd * m.n_head, S);
-    ggml_tensor * v = ggml_reshape_3d(c, vc, hd, m.n_head_kv, S);
-    int sections[4] = {m.sections[0], m.sections[1], m.sections[2], m.sections[3]};
-    q = ggml_rope_multi(c, q, in.pos, nullptr, m.n_rot, sections, GGML_ROPE_TYPE_IMROPE, 262144, m.rope_base, 1.0f,
-                        0.0f, 1.0f, 32.0f, 1.0f);
-    k = ggml_rope_multi(c, k, in.pos, nullptr, m.n_rot, sections, GGML_ROPE_TYPE_IMROPE, 262144, m.rope_base, 1.0f,
-                        0.0f, 1.0f, 32.0f, 1.0f);
-    const int64_t W = (int64_t) hd * m.n_head_kv;
-    cache_rows(c, gf, B.k[il], k, W, S, in);                            // row s * R + its position
-    cache_rows(c, gf, B.v[il], v, W, S, in);
-    const size_t row = ggml_row_size(GGML_TYPE_F16, W);
-    ggml_tensor * kv_k = ggml_view_4d(c, B.k[il], hd, m.n_head_kv, R, S, ggml_row_size(GGML_TYPE_F16, hd), row, row * R, 0);
-    ggml_tensor * kv_v = ggml_view_4d(c, B.v[il], hd, m.n_head_kv, R, S, ggml_row_size(GGML_TYPE_F16, hd), row, row * R, 0);
-    ggml_tensor * qp = ggml_permute(c, ggml_reshape_4d(c, q, hd, m.n_head, 1, S), 0, 2, 1, 3);   // [hd, 1, n_head, S]
-    ggml_tensor * kp = ggml_permute(c, kv_k, 0, 2, 1, 3);                                     // [hd, R, n_head_kv, S]
-    ggml_tensor * vp = ggml_permute(c, kv_v, 0, 2, 1, 3);
-    ggml_tensor * o = ggml_flash_attn_ext(c, qp, kp, vp, in.mask, 1.0f / sqrtf((float) hd), 0.0f, 0.0f);
-    ggml_prec_set_acc(o, GGML_PREC_F32);
-    o = ggml_reshape_2d(c, o, (int64_t) hd * m.n_head, S);
-    o = ggml_mul(c, o, ggml_sigmoid(c, gate));
-    return ggml_mul_mat(c, L.wo, o);
-}
-
-static ggml_tensor * batch_delta(Engine & e, ggml_context * c, ggml_cgraph * gf, BatchBufs & B, int il, ggml_tensor * x) {
-    Model & m = e.m;
-    Layer & L = m.layers[il];
-    const int S = B.S;
-    const int hk = m.ssm_state, nk = m.ssm_groups, nv = m.ssm_dt_rank, hv = m.ssm_inner / nv;
-    const int conv_ch = m.ssm_inner + 2 * nk * hk;
-    ggml_tensor * qkv0 = ggml_mul_mat(c, L.wqkv, x);                  // [conv_ch, S]
-    ggml_tensor * z = ggml_mul_mat(c, L.wgate, x);
-    ggml_tensor * qkv = ggml_reshape_3d(c, qkv0, conv_ch, 1, S);       // one token of each of S sequences
-    ggml_tensor * beta = ggml_sigmoid(c, ggml_reshape_4d(c, ggml_mul_mat(c, L.ssm_beta, x), 1, nv, 1, S));
-    ggml_tensor * alpha = ggml_reshape_3d(c, ggml_mul_mat(c, L.ssm_alpha, x), nv, 1, S);
-    ggml_tensor * g = ggml_mul(c, ggml_softplus(c, ggml_add(c, alpha, L.ssm_dt)), L.ssm_a);
-    g = ggml_reshape_4d(c, g, 1, nv, 1, S);
-    ggml_tensor * cst = ggml_reshape_3d(c, B.conv[il], m.ssm_conv - 1, conv_ch, S);
-    ggml_tensor * cin = ggml_concat(c, cst, ggml_transpose(c, qkv), 0);     // [conv, conv_ch, S]
-    ggml_tensor * last = ggml_view_3d(c, cin, m.ssm_conv - 1, conv_ch, S, cin->nb[1], cin->nb[2], ggml_row_size(cin->type, 1));
-    ggml_build_forward_expand(gf, ggml_cpy(c, last, cst));
-    ggml_tensor * co = ggml_silu(c, ggml_ssm_conv(c, cin, L.conv1d));      // [conv_ch, 1, S]
-    const size_t nb1 = ggml_row_size(co->type, conv_ch);
-    ggml_tensor * q = ggml_view_4d(c, co, hk, nk, 1, S, ggml_row_size(co->type, hk), nb1, nb1, 0);
-    ggml_tensor * k = ggml_view_4d(c, co, hk, nk, 1, S, ggml_row_size(co->type, hk), nb1, nb1,
-                                   ggml_row_size(co->type, (int64_t) hk * nk));
-    ggml_tensor * v = ggml_view_4d(c, co, hv, nv, 1, S, ggml_row_size(co->type, hv), nb1, nb1,
-                                   ggml_row_size(co->type, (int64_t) 2 * hk * nk));
-    q = l2_norm(c, q, m.rms_eps);
-    k = l2_norm(c, k, m.rms_eps);
-    ggml_tensor * st = ggml_reshape_4d(c, B.ssm[il], hv, hv, nv, S);
-    ggml_tensor * r = ggml_gated_delta_net(c, q, k, v, g, beta, st, 1);
-    ggml_tensor * out = ggml_view_4d(c, r, hv, nv, 1, S, ggml_row_size(r->type, hv), ggml_row_size(r->type, (int64_t) hv * nv),
-                                     ggml_row_size(r->type, (int64_t) hv * nv), 0);
-    ggml_tensor * ns = ggml_view_1d(c, r, (int64_t) hv * hv * nv * S, ggml_row_size(r->type, (int64_t) hv * nv * S));
-    ggml_build_forward_expand(gf, ggml_cpy(c, ns, B.ssm[il]));        // every sequence's new state, in its place
-    ggml_tensor * o = ggml_mul(c, norm(c, out, L.ssm_norm, m.rms_eps), ggml_silu(c, ggml_reshape_4d(c, z, hv, nv, 1, S)));
-    o = ggml_reshape_2d(c, o, (int64_t) hv * nv, S);
-    return ggml_mul_mat(c, L.ssm_out, o);
-}
-
-struct BatchGraph { ggml_context * c = nullptr; ggml_cgraph * gf = nullptr; Inputs in; ggml_tensor * best = nullptr,
-                    * logits = nullptr, * on_cpu = nullptr, * on_gpu = nullptr; };
-
-static const bool g_batch_kl = getenv("MOMOE_BATCH_KL") != nullptr;   // --bench-batch: each conversation fed its solo
-                                                                        // tokens, the two runs' distributions compared
-static void log_softmax(const float * x, size_t n, std::vector<double> & out) {
-    double mx = -INFINITY;
-    for (size_t i = 0; i < n; ++i) mx = std::max(mx, (double) x[i]);
-    double z = 0;
-    for (size_t i = 0; i < n; ++i) z += exp((double) x[i] - mx);
-    const double lz = mx + log(z);
-    out.resize(n);
-    for (size_t i = 0; i < n; ++i) out[i] = (double) x[i] - lz;
-}
-
-static void batch_build(Engine & e, BatchBufs & B, BatchGraph & G) {
-    Model & m = e.m;
-    const int S = B.S, R = B.R;
-    ggml_init_params ip = {ggml_tensor_overhead() * 40000 + ggml_graph_overhead_custom(32768, false), nullptr, true};
-    ggml_context * c = ggml_init(ip);
-    ggml_cgraph * gf = ggml_new_graph_custom(c, 32768, false);
-    Inputs & in = G.in;
-    in = Inputs{};
-    in.tokens = ggml_new_tensor_1d(c, GGML_TYPE_I32, S);
-    ggml_set_input(in.tokens);
-    in.pos = ggml_new_tensor_1d(c, GGML_TYPE_I32, (int64_t) S * 4);
-    ggml_set_input(in.pos);
-    in.mask = ggml_new_tensor_4d(c, GGML_TYPE_F16, R, 1, 1, S);         // conversation s: its own block, up to its token
-    ggml_set_input(in.mask);
-    in.kv_idx = ggml_new_tensor_1d(c, GGML_TYPE_I64, S);
-    ggml_set_input(in.kv_idx);
-    ggml_tensor * x = ggml_get_rows(c, m.tok_embd, in.tokens);
-    if (!kHostMem && m.tok_embd->buffer && ggml_backend_buffer_is_host(m.tok_embd->buffer)) {   // (as build_forward)
-        G.on_cpu = x;
-        x = G.on_gpu = ggml_scale(c, x, 1.0f);
-    }
-    for (int il = 0; il < m.n_layer; ++il) {
-        Layer & L = m.layers[il];
-        ggml_tensor * h = norm(c, x, L.attn_norm, m.rms_eps);
-        h = L.recurrent ? batch_delta(e, c, gf, B, il, h) : batch_attn(e, c, gf, B, il, h, in);
-        x = ggml_add(c, h, x);
-        ggml_tensor * pn = norm(c, x, L.post_norm, m.rms_eps);
-        x = ggml_add(c, moe_layer(e, c, gf, il, pn, S, nullptr, nullptr), x);
-    }
-    x = norm(c, x, m.out_norm, m.rms_eps);
-    G.logits = ggml_mul_mat(c, m.output, x);
-    if (g_batch_kl) ggml_set_output(G.logits);
-    G.best = ggml_argmax(c, G.logits);                               // [S]: each conversation's next token (greedy)
-    ggml_set_output(G.best);
-    ggml_build_forward_expand(gf, G.best);
-    G.c = c;
-    G.gf = gf;
-}
-
-static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::vector<int32_t> & tok,
-                         const std::vector<int> & p) {
-    const int S = B.S, R = B.R;
-    ggml_backend_tensor_set(G.in.tokens, tok.data(), 0, (size_t) S * sizeof(int32_t));
-    std::vector<int32_t> pos((size_t) S * 4, 0), one;
-    for (int s = 0; s < S; ++s) {
-        rope_positions(e, p[s], 1, one);
-        for (int k = 0; k < 4; ++k) pos[(size_t) k * S + s] = one[k];
-    }
-    ggml_backend_tensor_set(G.in.pos, pos.data(), 0, pos.size() * sizeof(int32_t));
-    std::vector<int64_t> rows(S);
-    for (int s = 0; s < S; ++s) rows[s] = (int64_t) s * R + p[s];
-    ggml_backend_tensor_set(G.in.kv_idx, rows.data(), 0, rows.size() * sizeof(int64_t));
-    const ggml_fp16_t zero = ggml_fp32_to_fp16(0.0f), ninf = ggml_fp32_to_fp16(-INFINITY);
-    std::vector<ggml_fp16_t> mask((size_t) R * S);
-    for (int s = 0; s < S; ++s)
-        for (int j = 0; j < R; ++j) mask[(size_t) s * R + j] = j <= p[s] ? zero : ninf;
-    ggml_backend_tensor_set(G.in.mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
-}
-
 // ---- --bench-batch with drafts: each conversation's window (its token and its drafts) checked in one step for all.
 // A conversation's state after any token of its window is kept (the delta net's per-token states, the convolution's
 // inputs) and the next step's graph reads each conversation's at its last accepted token: no window run again.
@@ -10824,7 +11052,7 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
         fprintf(stderr, "momoe-metal: --bench-batch yardstick, windows of 8 of one conversation against decode: KL mean %.6f, "
                 "max %.6f over %ld tokens; the top token differs at %ld\n", w_sum / std::max(1L, w_n), w_max, w_n, w_flip);
     BatchGraph G;
-    batch_build(e, B, G);
+    batch_build(e, B, G, B.S, B.R);
     ggml_backend_sched_reset(e.sched);
     if (G.on_cpu) {
         ggml_backend_sched_set_tensor_backend(e.sched, G.on_cpu, e.cpu);
@@ -10907,6 +11135,7 @@ int main(int argc, char ** argv) {
     std::vector<int32_t> prompt;
     int n_gen = 32, slots = 0, mtp_k = 0;
     int bench_batch_n = 0;                                   // --bench-batch N (a prototype)
+    int n_slots_arg = 0;                                     // --slots N
     std::vector<std::vector<int32_t>> batch_prompts;
     float spec_min_p = 0.5f;                                 // a draft only while the MTP layer is this sure
     bool pre = false, nocache = false, bench_window = false, serve = false;
@@ -10928,6 +11157,7 @@ int main(int argc, char ** argv) {
         else if (a == "--preload") pre = true;
         else if (a == "--nocache") nocache = true;
         else if (a == "--bench-window") bench_window = true;
+        else if (a == "--slots") n_slots_arg = atoi(next());   // batch slots in the server (opt-in)
         else if (a == "--bench-batch") bench_batch_n = atoi(next());   // (a prototype: several conversations together)
         else if (a == "--batch-prompts") {                   // files of comma-separated ids, one per conversation
             std::string list = next();
@@ -11175,7 +11405,7 @@ int main(int argc, char ** argv) {
     }
 
     if (serve) {
-        const int r = serve_loop(e, mtp_k, spec_min_p);
+        const int r = serve_loop(e, mtp_k, spec_min_p, n_slots_arg);
 #if defined(MOMOE_CUDA)
         mb_stop(e);                                          // (the mailbox worker: a joinable thread at exit aborts)
 #endif
