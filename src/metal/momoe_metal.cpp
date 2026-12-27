@@ -10122,7 +10122,7 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
             const int j = p[b] / kp;
             for (int i = 0; i < kp; ++i) src[(size_t) b * kp + i] = b * R + j * kp + i;
             dst[b] = (int64_t) b * B.P + j;
-            for (int s4 = 0; s4 < 4; ++s4) qp[(size_t) s4 * n + b] = j * kp + (rope_delta ? (*rope_delta)[b] : 0);   // (as kpool_set: all four)
+            for (int s4 = 0; s4 < 4; ++s4) qp[(size_t) s4 * n + b] = j * kp;   // (as kpool_set: the cell, all four)
         }
         ggml_backend_tensor_set(G.q_src, src.data(), 0, src.size() * sizeof(int32_t));
         ggml_backend_tensor_set(G.q_dst, dst.data(), 0, dst.size() * sizeof(int64_t));
