@@ -11232,8 +11232,8 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
     Model & m = e.m;
     const int S = (int) prompts.size();
     if (S < 1) die("--bench-batch: --batch-prompts A,B,... (files of comma-separated token ids)");
-    if (m.qwen4 || m.nemo || m.glm5 || m.lfm || m.gemma4 || m.ling || m.ds41 || m.giga || m.hy4 || m.nc || m.mm3 || m.flint)
-        die("--bench-batch: a prototype for the Qwen3.6 architecture (qwen35moe) only");
+    if (!batch_model_ok(m)) die("--bench-batch: the slots' model kinds only (Qwen3.6, qwen4exp)");
+    if (mtp_k > 0 && m.qwen4) die("--bench-batch --mtp: the Qwen3.6 kinds only");
     if (!e.preloaded) die("--bench-batch: every expert in memory (--preload, or a pool that holds them all)");
     int R = 0;
     for (auto & p : prompts) R = std::max(R, (int) p.size() + N + 1);
@@ -11341,11 +11341,14 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
     std::vector<std::vector<int32_t>> got(S);
     std::vector<int32_t> tok = first, best(S);
     std::vector<int> p = len;
+    std::vector<std::vector<int32_t>> seq(prompts.begin(), prompts.end());   // (each conversation's tokens: PLE rows)
+    std::vector<const std::vector<int32_t> *> hist(S);
+    for (int s = 0; s < S; ++s) hist[s] = &seq[s];
     double t_batch = 0, kl_sum = 0, kl_max = 0, flip_margin = 0;
     long kl_n = 0, kl_flip = 0;
     for (int i = 0; i < N; ++i) {
         for (int s = 0; s < S; ++s) got[s].push_back(tok[s]);
-        batch_inputs(e, B, G, tok, p);
+        batch_inputs(e, B, G, tok, p, nullptr, &hist);
         const double a = now_s();
         if (ggml_backend_sched_graph_compute(own ? G.sched : e.sched, G.gf) != GGML_STATUS_SUCCESS) die("--bench-batch: the graph failed");
         ggml_backend_tensor_get(G.best, best.data(), 0, (size_t) S * sizeof(int32_t));
@@ -11376,6 +11379,7 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
             }
             for (int s = 0; s < S; ++s) best[s] = i + 1 < N ? solo[s][i + 1] : best[s];   // fed the solo text
         }
+        for (int s = 0; s < S; ++s) seq[s].push_back(tok[s]);
         tok = best;
         for (int s = 0; s < S; ++s) ++p[s];
     }
