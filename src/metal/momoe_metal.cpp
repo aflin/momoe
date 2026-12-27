@@ -9676,6 +9676,30 @@ static void batch_block_copy(Engine & e, BatchBufs & B, int from, int to, int le
     }
 }
 
+// blocks a and b trade places (their first la / lb positions and their states)
+static void batch_block_swap(Engine & e, BatchBufs & B, int a, int la, int b, int lb) {
+    Model & m = e.m;
+    auto swap_range = [](ggml_tensor * t, size_t oa, size_t na, size_t ob, size_t nb) {
+        std::vector<char> A(na), Bv(nb);
+        if (na) ggml_backend_tensor_get(t, A.data(), oa, na);
+        if (nb) ggml_backend_tensor_get(t, Bv.data(), ob, nb);
+        if (nb) ggml_backend_tensor_set(t, Bv.data(), oa, nb);
+        if (na) ggml_backend_tensor_set(t, A.data(), ob, na);
+    };
+    for (int il = 0; il < m.n_layer; ++il) {
+        Layer & L = m.layers[il];
+        if (L.recurrent) {
+            const size_t nc = ggml_nbytes(L.conv_state), ns = ggml_nbytes(L.ssm_state);
+            swap_range(B.conv[il], (size_t) a * nc, nc, (size_t) b * nc, nc);
+            swap_range(B.ssm[il], (size_t) a * ns, ns, (size_t) b * ns, ns);
+        } else {
+            const size_t rk = B.k[il]->nb[1], rv = B.v[il]->nb[1];
+            swap_range(B.k[il], (size_t) a * B.R * rk, (size_t) la * rk, (size_t) b * B.R * rk, (size_t) lb * rk);
+            swap_range(B.v[il], (size_t) a * B.R * rv, (size_t) la * rv, (size_t) b * B.R * rv, (size_t) lb * rv);
+        }
+    }
+}
+
 static ggml_tensor * batch_attn(Engine & e, ggml_context * c, ggml_cgraph * gf, BatchBufs & B, int il, ggml_tensor * x,
                                 const Inputs & in, int n, int n_kv) {
     Model & m = e.m;
@@ -9906,6 +9930,12 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
     std::vector<Slot> slots(n_slots);
     std::vector<int> block_slot(n_slots, -1);                // the busy blocks 0..n_active-1: whose
     int n_active = 0;
+    // a block past the busy ones keeps the conversation that ended in it (its tokens; empty: none), so that
+    // conversation's next turn continues from it instead of reading it all again
+    std::vector<std::vector<int32_t>> block_toks(n_slots);
+    std::vector<double> block_used(n_slots, 0);
+    bool reading = false;                                    // a prompt is being read on this path (the slots decode
+                                                             // between its chunks): a stopped slot keeps its state
     BatchGraph SG;                                           // the step graph for (n_active, n_kv), rebuilt when they change
     std::unique_ptr<Awake> slot_awake;                       // (macOS: see Awake) while a slot decodes
     double slot_t = 0, slot_t_in = 0, slot_t_out = 0;      // (a step: its inputs set, then the rest; between steps)
@@ -9948,23 +9978,39 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
                 "%.1f ms a step (%.2f of it the inputs; %.2f between steps)\n", sid, why, S.produced, 1000 * (now_s() - S.t0),
                 slot_steps, (double) slot_rows / std::max(1L, slot_steps), 1000 * slot_t / std::max(1L, slot_steps),
                 1000 * slot_t_in / std::max(1L, slot_steps), 1000 * slot_t_out / std::max(1L, slot_steps));
-        if (!strcmp(why, "cancel")) {
+        if (!strcmp(why, "cancel") && !reading) {
             batch_move(e, B, S.block, S.len, false);
             live = S.toks;
             kv = live;
             last_h.clear();
-            parked = Parked{};
         }
         const int last = n_active - 1;
-        if (S.block != last) {
-            batch_block_copy(e, B, last, S.block, slots[block_slot[last]].len);
+        if (S.block != last) {                               // the last busy block takes its place; it keeps its own
+            batch_block_swap(e, B, last, slots[block_slot[last]].len, S.block, S.len);
             block_slot[S.block] = block_slot[last];
             slots[block_slot[S.block]].block = S.block;
         }
+        block_toks[last] = S.toks;
+        block_used[last] = now_s();
         block_slot[last] = -1;
         --n_active;
         S.active = false;
         S.block = -1;
+    };
+    auto take_bstops = [&]() {                               // (while a prompt is read: the queue's BSTOP lines)
+        std::lock_guard<std::mutex> lk(sv.mu);
+        std::queue<std::string> rest;
+        while (!sv.lines.empty()) {
+            std::string l = std::move(sv.lines.front());
+            sv.lines.pop();
+            if (l.rfind("BSTOP ", 0) == 0) {
+                const int sid = atoi(l.c_str() + 6);
+                if (sid >= 0 && sid < n_slots && slots[sid].active) slots[sid].stop = true;
+            } else {
+                rest.push(std::move(l));
+            }
+        }
+        sv.lines.swap(rest);
     };
     auto slot_step = [&]() {                                 // one token of every busy slot
         for (int sid = 0; sid < n_slots; ++sid)
@@ -10188,6 +10234,24 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
             fprintf(stderr, "momoe serve: conversation cache: set aside a conversation of %zu tokens (positions %zu.., "
                     "%.0f MiB in %.0f ms)\n", c.toks.size(), from, bytes / 1048576.0, 1000 * (now_s() - tp));
         };
+        if (n_slots) {                                       // --parallel: a conversation kept in a slot's block that
+            size_t here = starts_with(live) ? live.size() : 0;   // this prompt continues, longer than what this path
+            for (auto & c : cks)                                  // offers: back here first
+                if (starts_with(c.toks) && in_caches(c.toks)) here = std::max(here, c.toks.size());
+            int kb = -1;
+            for (int b = n_active; b < n_slots; ++b)
+                if (!block_toks[b].empty() && starts_with(block_toks[b]) && block_toks[b].size() > here &&
+                    (kb < 0 || block_toks[b].size() > block_toks[kb].size())) kb = b;
+            if (kb >= 0) {
+                const double tk = now_s();
+                batch_move(e, B, kb, (int) block_toks[kb].size(), false);
+                live = kv = block_toks[kb];
+                last_h.clear();
+                block_used[kb] = now_s();
+                fprintf(stderr, "momoe serve: a slot's conversation of %zu tokens continues (copied back in %.1f ms)\n",
+                        live.size(), 1000 * (now_s() - tk));
+            }
+        }
         std::vector<float> h_before;                        // the hidden state of the position before the new tokens
         Ckpt * best = nullptr;
         for (auto & c : cks)
@@ -10313,6 +10377,19 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
             const double ms = 1000 * (now_s() - t0);
             out_line("PP %d %zu %.0f %.1f", p - reused, prompt.size() - reused, ms, (p - reused) / (ms / 1000));
             hit_tick();
+            if (n_active > 0 && i < prompt.size()) {         // --parallel: the slots decode between the chunks, for
+                static const double share = [] {             // this share of the chunk's time (Strata's default)
+                    const char * v = getenv("STRATA_BATCH_DECODE_SHARE");
+                    return v ? std::max(0.0, atof(v)) : 0.5;
+                }();
+                const double until = now_s() + share * (now_s() - tc);
+                reading = true;
+                while (n_active > 0 && now_s() < until && !sv.stop) {
+                    take_bstops();
+                    slot_step();
+                }
+                reading = false;
+            }
         }
         const double prompt_ms = 1000 * (now_s() - t0);
         prompt_end = pool_tally(e.pool);
@@ -10578,6 +10655,18 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
                 Slot & S = slots[admit_slot];
                 S = Slot{};
                 S.active = true;
+                int victim = n_active;                       // the block given up: empty, else the oldest kept one
+                for (int b = n_active; b < n_slots; ++b) {
+                    if (block_toks[b].empty()) { victim = b; break; }
+                    if (block_used[b] < block_used[victim]) victim = b;
+                }
+                if (victim != n_active) {                    // (it trades places with the first free block)
+                    batch_block_swap(e, B, victim, (int) block_toks[victim].size(), n_active,
+                                     (int) block_toks[n_active].size());
+                    std::swap(block_toks[victim], block_toks[n_active]);
+                    std::swap(block_used[victim], block_used[n_active]);
+                }
+                block_toks[n_active].clear();
                 S.block = n_active++;
                 block_slot[S.block] = admit_slot;
                 const double c0 = now_s();
