@@ -11407,8 +11407,8 @@ def main() -> int:
                     help="how the conversation's memory (the KV cache) is stored past an 8K context: int8 (default), "
                          "q4_0 (half the memory, slightly less exact), or k8v4 (in between)")
     ap.add_argument("--vision", choices=["yes", "no", "none", "gpu", "cpu"],
-                    help="let the model read pictures: yes (or gpu) = the image encoder on the graphics card, cpu = on the "
-                         "processor, no = text only")
+                    help="let the model read pictures: yes = setup picks where the image encoder runs; gpu or cpu = on the "
+                         "graphics card or the processor (Strata's engine); no = text only (default)")
     ap.add_argument("--vision-tokens", type=int, metavar="N",
                     help="the most image tokens a picture becomes (default 1024 with the encoder on the GPU, 300 on "
                          "the CPU): more reads small text and charts better, and takes longer to encode; remembered "
