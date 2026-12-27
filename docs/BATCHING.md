@@ -611,7 +611,7 @@ half the time (Ornith on the M1 Ultra with every expert: 7.3 s instead of 12.5 s
 
 Next to llama.cpp's server (the same Ornith file, its default four slots sharing one cache, 32K, all on the GPU; llama.cpp
 of 2026-12-23): 177.4 tok/s for 4 requests on the Spark and 177.8 on the M1 Ultra, 8-10 % ahead of these slots where
-every expert fits; where they do not fit llama.cpp has no expert pool to fall back on.
+every expert fits (not compared where they do not).
 
 Drafts inside the slots (each slot checking its MTP draft in the same step), measured on the M1 Ultra with one draft a
 conversation: 124 tok/s in all for 2 conversations against 111 without drafts, but 152 against 163 for 4 and 148
