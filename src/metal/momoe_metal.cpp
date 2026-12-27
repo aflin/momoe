@@ -9907,8 +9907,9 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
     std::vector<int> block_slot(n_slots, -1);                // the busy blocks 0..n_active-1: whose
     int n_active = 0;
     BatchGraph SG;                                           // the step graph for (n_active, n_kv), rebuilt when they change
-    double slot_t = 0;
+    double slot_t = 0, slot_t_in = 0, slot_t_out = 0;      // (a step: its inputs set, then the rest; between steps)
     long slot_steps = 0, slot_rows = 0;
+    double slot_end = 0;
 
     std::vector<int32_t> live;                              // the tokens the state holds (positions 0..)
     std::vector<float> last_h;                              // the normalized hidden state of the last one
@@ -9943,8 +9944,9 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
         Slot & S = slots[sid];
         out_line("BDONE %d %d %s %.1f", sid, S.produced, why, 1000 * (now_s() - S.t0));
         fprintf(stderr, "momoe serve: slot %d done (%s): %d tokens in %.0f ms; the slots so far: %ld steps, %.2f rows and "
-                "%.1f ms a step\n", sid, why, S.produced, 1000 * (now_s() - S.t0), slot_steps,
-                (double) slot_rows / std::max(1L, slot_steps), 1000 * slot_t / std::max(1L, slot_steps));
+                "%.1f ms a step (%.2f of it the inputs; %.2f between steps)\n", sid, why, S.produced, 1000 * (now_s() - S.t0),
+                slot_steps, (double) slot_rows / std::max(1L, slot_steps), 1000 * slot_t / std::max(1L, slot_steps),
+                1000 * slot_t_in / std::max(1L, slot_steps), 1000 * slot_t_out / std::max(1L, slot_steps));
         if (!strcmp(why, "cancel")) {
             batch_move(e, B, S.block, S.len, false);
             live = S.toks;
@@ -9988,6 +9990,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
         }
         const double a = now_s();
         batch_inputs(e, B, SG, tok, pos, &delta);
+        slot_t_in += now_s() - a;
         if (ggml_backend_sched_graph_compute(SG.sched, SG.gf) != GGML_STATUS_SUCCESS) die("batch slots: a step failed");
         std::vector<int32_t> best(n_active);
         ggml_backend_tensor_get(SG.best, best.data(), 0, best.size() * sizeof(int32_t));
@@ -9998,6 +10001,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
             ggml_backend_tensor_get(SG.logits, lg.data(), 0, lg.size() * sizeof(float));
         }
         slot_t += now_s() - a;
+        if (slot_end > 0) slot_t_out += a - slot_end;
         ++slot_steps;
         slot_rows += n_active;
         std::vector<std::pair<int, const char *>> ended;
@@ -10019,6 +10023,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
             else if (S.produced >= S.max_new || S.len + 1 >= B.R) ended.push_back({sid, "length"});
         }
         for (auto & [sid, why] : ended) slot_finish(sid, why);
+        slot_end = n_active ? now_s() : 0;
         if (slot_steps % 2000 == 0)
             fprintf(stderr, "momoe serve: batch slots: %ld steps, %.1f rows a step, %.1f ms a step\n", slot_steps,
                     (double) slot_rows / slot_steps, 1000 * slot_t / slot_steps);
