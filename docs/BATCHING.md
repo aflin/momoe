@@ -600,6 +600,7 @@ same day (the total tok/s of all answers, from the first request sent to the las
 | Ornith-1.5-35B IQ4_XS, DGX Spark | all | 95.0 | 111.9 | 163.6 |
 | Ornith-1.5-35B IQ4_XS, DGX Spark | half (`--pool-gib 8`) | 38.5 | 39.2 | 51.8 |
 | Flash-Next (Unsloth) UD-IQ4_XS, DGX Spark | all | 27.2 | 40.1 | 52.8 |
+| Flash-Next (Unsloth) UD-IQ4_XS, DGX Spark | half (`--pool-gib 28`) | 19.0 | 21.4 | 28.6 |
 | Ornith-1.5-35B IQ4_XS, M1 Ultra | all | 93.3 | 112.9 | 159.5 |
 | Ornith-1.5-35B IQ4_XS, M1 Ultra | half (`--pool-gib 8`) | 25.2 | 30.1 | 38.8 |
 | Qwen4-35B UD-Q4_K_XL, M1 Ultra | all | 50.2 | 74.3 | 103.1 |
