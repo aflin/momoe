@@ -9924,9 +9924,11 @@ static ggml_tensor * batch_qsa(Engine & e, ggml_context * c, ggml_cgraph * gf, B
     const int64_t D = m.idx_dim, kp = m.kpool;
     int sections[4] = {m.sections[0], m.sections[1], m.sections[2], m.sections[3]};
     ggml_tensor * k_raw = ggml_mul_mat(c, L.idx_k, x);                                 // [D, n]
-    cache_rows(c, gf, B.idx_raw[il], k_raw, D, n, in);                                 // row b * R + position
-    // each block's open key block: its kp rows, their mean, normed, rotated to the block's first position
-    ggml_tensor * rows = ggml_reshape_3d(c, ggml_get_rows(c, B.idx_raw[il], G.q_src), D, kp, n);
+    ggml_tensor * raw = ggml_set_rows(c, B.idx_raw[il], ggml_reshape_2d(c, ggml_cont(c, k_raw), D, n), in.kv_idx);   // row
+    ggml_build_forward_expand(gf, raw);                                                // b * R + position
+    // each block's open key block: its kp rows (read after this token's), their mean, normed, rotated to the block's
+    // first position
+    ggml_tensor * rows = ggml_reshape_3d(c, ggml_get_rows(c, raw, G.q_src), D, kp, n);
     ggml_tensor * pooled = nullptr;
     for (int64_t i = 0; i < kp; ++i) {
         ggml_tensor * sl = ggml_view_2d(c, rows, D, n, rows->nb[2], i * rows->nb[1]);
@@ -10120,7 +10122,7 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
             const int j = p[b] / kp;
             for (int i = 0; i < kp; ++i) src[(size_t) b * kp + i] = b * R + j * kp + i;
             dst[b] = (int64_t) b * B.P + j;
-            for (int s4 = 0; s4 < 3; ++s4) qp[(size_t) s4 * n + b] = j * kp + (rope_delta ? (*rope_delta)[b] : 0);
+            for (int s4 = 0; s4 < 4; ++s4) qp[(size_t) s4 * n + b] = j * kp + (rope_delta ? (*rope_delta)[b] : 0);   // (as kpool_set: all four)
         }
         ggml_backend_tensor_set(G.q_src, src.data(), 0, src.size() * sizeof(int32_t));
         ggml_backend_tensor_set(G.q_dst, dst.data(), 0, dst.size() * sizeof(int64_t));
