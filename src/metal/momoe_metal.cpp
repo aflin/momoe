@@ -9889,7 +9889,10 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
     } else {
         n_slots = 0;
     }
-    out_line("INFO engine=momoe-metal-0.1 expert_slots=%d batch_slots=%d", e.pool.n_slots, n_slots);
+    // (slot_cache=1: a stopped slot's state goes back to this path, so the server may take a request left alone in a
+    // slot back to it, with its drafts)
+    if (n_slots) out_line("INFO engine=momoe-metal-0.1 expert_slots=%d batch_slots=%d slot_cache=1", e.pool.n_slots, n_slots);
+    else out_line("INFO engine=momoe-metal-0.1 expert_slots=%d", e.pool.n_slots);   // (as before: no --parallel)
     out_line("READY %d stop", e.n_ctx);
     struct Slot {
         bool active = false, stop = false;
