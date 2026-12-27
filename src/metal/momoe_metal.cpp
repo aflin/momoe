@@ -10675,7 +10675,17 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
                 ggml_backend_sched_set_tensor_backend(e.sched, WG.G.on_cpu, e.cpu);
                 ggml_backend_sched_set_tensor_backend(e.sched, WG.G.on_gpu, e.metal);
             }
+            auto check = [&](ggml_cgraph * g, const char * when) {
+                for (int i = 0; i < ggml_graph_n_nodes(g); ++i) {
+                    ggml_tensor * nd = ggml_graph_node(g, i);
+                    if (nd->op == GGML_OP_SET_ROWS && nd->src[1]->type != GGML_TYPE_I64 && nd->src[1]->type != GGML_TYPE_I32)
+                        fprintf(stderr, "CHECK %s Tw %d: node %d set_rows index %s type %d\n", when, Tw, i, nd->src[1]->name,
+                                (int) nd->src[1]->type);
+                }
+            };
+            check(WG.G.gf, "built");
             if (!ggml_backend_sched_alloc_graph(e.sched, WG.G.gf)) die("--bench-batch: cannot allocate the graph");
+            check(WG.G.gf, "allocated");
             built_T = Tw;
         }
         ggml_backend_tensor_set(WG.G.in.tokens, tok.data(), 0, tok.size() * sizeof(int32_t));
