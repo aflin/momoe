@@ -9589,8 +9589,9 @@ static size_t position_bytes(Engine & e, int a, int b) {
 struct BatchBufs {
     ggml_context * c = nullptr;
     ggml_backend_buffer_t buf = nullptr;
-    int S = 0, R = 0;
+    int S = 0, R = 0, P = 0;                                 // P: a block's rows of pooled QSA keys
     std::vector<ggml_tensor *> k, v, conv, ssm, ple;         // per layer (nullptr where the layer has none)
+    std::vector<ggml_tensor *> idx_raw, idx_pool;            // QSA (qwen4exp): its indexer's keys, their block means
 };
 
 static std::string g_batch_why;                              // (why batch_model_ok said no)
@@ -9602,7 +9603,8 @@ static bool batch_model_ok(const Model & m) {
     }
     for (size_t il = 0; il < m.layers.size(); ++il) {        // (the layer kinds the slots' graph is written for; qwen4exp:
         const Layer & L = m.layers[il];                      // its fused delta-net products, its PLE layer)
-        const char * w = L.idx_k ? "sparse attention" : L.swa ? "a sliding window"
+        const char * w = L.idx_k && (!m.kpool || !m.qwen4 || !L.idx_raw || !L.idx_pool) ? "sparse attention"
+            : L.swa ? "a sliding window"
             : L.recurrent && !(L.wqkv_gate || (L.wqkv && L.wgate)) ? "its delta net's qkv"
             : L.recurrent && !(L.ssm_beta_alpha || (L.ssm_beta && L.ssm_alpha)) ? "its delta net's beta/alpha"
             : !L.recurrent && !L.wq ? "its attention's query" : !L.recurrent && !(L.q_norm && L.k_norm) ? "its q/k norms"
@@ -9619,17 +9621,24 @@ static bool batch_alloc(Engine & e, BatchBufs & B, int S, int R, bool or_die = t
     Model & m = e.m;
     B.S = S;
     B.R = R;
-    ggml_init_params ip = {ggml_tensor_overhead() * (5 * (size_t) m.n_layer + 8), nullptr, true};
+    ggml_init_params ip = {ggml_tensor_overhead() * (7 * (size_t) m.n_layer + 8), nullptr, true};
     B.c = ggml_init(ip);
     B.k.assign(m.n_layer, nullptr);
     B.v.assign(m.n_layer, nullptr);
     B.conv.assign(m.n_layer, nullptr);
     B.ssm.assign(m.n_layer, nullptr);
     B.ple.assign(m.n_layer, nullptr);
+    B.idx_raw.assign(m.n_layer, nullptr);
+    B.idx_pool.assign(m.n_layer, nullptr);
+    B.P = m.kpool ? R / m.kpool + 64 : 0;
     const int64_t W = (int64_t) m.head_dim * m.n_head_kv;
     for (int il = 0; il < m.n_layer; ++il) {
         Layer & L = m.layers[il];
         if (L.ple_state) B.ple[il] = ggml_new_tensor_1d(B.c, GGML_TYPE_F32, ggml_nelements(L.ple_state) * S);   // (qwen4exp)
+        if (L.idx_k && L.idx_raw && L.idx_pool) {
+            B.idx_raw[il] = ggml_new_tensor_2d(B.c, L.idx_raw->type, L.idx_raw->ne[0], (int64_t) S * R);
+            B.idx_pool[il] = ggml_new_tensor_2d(B.c, L.idx_pool->type, L.idx_pool->ne[0], (int64_t) S * B.P);
+        }
         if (L.recurrent) {
             B.conv[il] = ggml_new_tensor_1d(B.c, GGML_TYPE_F32, ggml_nelements(L.conv_state) * S);
             B.ssm[il] = ggml_new_tensor_1d(B.c, GGML_TYPE_F32, ggml_nelements(L.ssm_state) * S);
@@ -9666,6 +9675,16 @@ static void batch_move(Engine & e, BatchBufs & B, int b, int len, bool to = true
             if (to) copy_bytes(L.ple_state, 0, B.ple[il], (size_t) b * np, np);
             else copy_bytes(B.ple[il], (size_t) b * np, L.ple_state, 0, np);
         }
+        if (B.idx_raw[il]) {
+            const size_t rr = B.idx_raw[il]->nb[1], pr = B.idx_pool[il]->nb[1], np = (size_t) (len / m.kpool + 1);
+            if (to) {
+                copy_bytes(L.idx_raw, 0, B.idx_raw[il], (size_t) b * B.R * rr, (size_t) len * rr);
+                copy_bytes(L.idx_pool, 0, B.idx_pool[il], (size_t) b * B.P * pr, np * pr);
+            } else {
+                copy_bytes(B.idx_raw[il], (size_t) b * B.R * rr, L.idx_raw, 0, (size_t) len * rr);
+                copy_bytes(B.idx_pool[il], (size_t) b * B.P * pr, L.idx_pool, 0, np * pr);
+            }
+        }
         if (L.recurrent) {
             const size_t nc = ggml_nbytes(L.conv_state), ns = ggml_nbytes(L.ssm_state);
             if (to) {
@@ -9699,6 +9718,11 @@ static void batch_block_copy(Engine & e, BatchBufs & B, int from, int to, int le
             const size_t np = ggml_nbytes(L.ple_state);
             copy_bytes(B.ple[il], (size_t) from * np, B.ple[il], (size_t) to * np, np);
         }
+        if (B.idx_raw[il]) {
+            const size_t rr = B.idx_raw[il]->nb[1], pr = B.idx_pool[il]->nb[1], np = (size_t) (len / m.kpool + 1);
+            copy_bytes(B.idx_raw[il], (size_t) from * B.R * rr, B.idx_raw[il], (size_t) to * B.R * rr, (size_t) len * rr);
+            copy_bytes(B.idx_pool[il], (size_t) from * B.P * pr, B.idx_pool[il], (size_t) to * B.P * pr, np * pr);
+        }
         if (L.recurrent) {
             const size_t nc = ggml_nbytes(L.conv_state), ns = ggml_nbytes(L.ssm_state);
             copy_bytes(B.conv[il], (size_t) from * nc, B.conv[il], (size_t) to * nc, nc);
@@ -9727,6 +9751,12 @@ static void batch_block_swap(Engine & e, BatchBufs & B, int a, int la, int b, in
             const size_t np = ggml_nbytes(L.ple_state);
             swap_range(B.ple[il], (size_t) a * np, np, (size_t) b * np, np);
         }
+        if (B.idx_raw[il]) {
+            const size_t rr = B.idx_raw[il]->nb[1], pr = B.idx_pool[il]->nb[1];
+            swap_range(B.idx_raw[il], (size_t) a * B.R * rr, (size_t) la * rr, (size_t) b * B.R * rr, (size_t) lb * rr);
+            swap_range(B.idx_pool[il], (size_t) a * B.P * pr, (size_t) (la / m.kpool + 1) * pr, (size_t) b * B.P * pr,
+                       (size_t) (lb / m.kpool + 1) * pr);
+        }
         if (L.recurrent) {
             const size_t nc = ggml_nbytes(L.conv_state), ns = ggml_nbytes(L.ssm_state);
             swap_range(B.conv[il], (size_t) a * nc, nc, (size_t) b * nc, nc);
@@ -9739,8 +9769,15 @@ static void batch_block_swap(Engine & e, BatchBufs & B, int a, int la, int b, in
     }
 }
 
+
+struct BatchGraph;
+// QSA (qwen4exp's sparse attention, qsa_layer's arithmetic) for one token of each block: its indexer key into the
+// block's rows, the block's open key block pooled again (masked until it is finished), and once there are more finished
+// blocks than the attention keeps, each block's top-scoring blocks and its open block's cells as the attention's mask
+static ggml_tensor * batch_qsa(Engine & e, ggml_context * c, ggml_cgraph * gf, BatchBufs & B, BatchGraph & G, int il,
+                               ggml_tensor * x, const Inputs & in, int n, int n_kv);
 static ggml_tensor * batch_attn(Engine & e, ggml_context * c, ggml_cgraph * gf, BatchBufs & B, int il, ggml_tensor * x,
-                                const Inputs & in, int n, int n_kv) {
+                                const Inputs & in, int n, int n_kv, BatchGraph * G = nullptr) {
     Model & m = e.m;
     Layer & L = m.layers[il];
     const int hd = m.head_dim, R = B.R;
@@ -9766,8 +9803,9 @@ static ggml_tensor * batch_attn(Engine & e, ggml_context * c, ggml_cgraph * gf, 
     ggml_tensor * kv_k = ggml_view_4d(c, B.k[il], hd, m.n_head_kv, n_kv, n, ggml_row_size(B.k[il]->type, hd), rk, rk * R, 0);
     ggml_tensor * kv_v = ggml_view_4d(c, B.v[il], hd, m.n_head_kv, n_kv, n, ggml_row_size(B.v[il]->type, hd), rv, rv * R, 0);
     ggml_tensor * qp = ggml_permute(c, ggml_reshape_4d(c, q, hd, m.n_head, 1, n), 0, 2, 1, 3);   // [hd, 1, n_head, n]
-    ggml_tensor * o = ggml_flash_attn_ext(c, qp, ggml_permute(c, kv_k, 0, 2, 1, 3), ggml_permute(c, kv_v, 0, 2, 1, 3), in.mask,
-                                          1.0f / sqrtf((float) hd), 0.0f, 0.0f);
+    ggml_tensor * qmask = L.idx_k && G ? batch_qsa(e, c, gf, B, *G, il, x, in, n, n_kv) : nullptr;
+    ggml_tensor * o = ggml_flash_attn_ext(c, qp, ggml_permute(c, kv_k, 0, 2, 1, 3), ggml_permute(c, kv_v, 0, 2, 1, 3),
+                                          qmask ? qmask : in.mask, 1.0f / sqrtf((float) hd), 0.0f, 0.0f);
     ggml_prec_set_acc(o, GGML_PREC_F32);
     o = ggml_reshape_2d(c, o, (int64_t) hd * m.n_head, n);
     o = ggml_mul(c, o, ggml_sigmoid(c, gate));
@@ -9869,9 +9907,69 @@ static ggml_tensor * batch_ple(Engine & e, ggml_context * c, ggml_cgraph * gf, B
 
 struct BatchGraph { ggml_context * c = nullptr; ggml_cgraph * gf = nullptr; Inputs in; ggml_tensor * best = nullptr,
                     * logits = nullptr, * on_cpu = nullptr, * on_gpu = nullptr, * ple_in = nullptr; int n = 0, n_kv = 0;
+                    // QSA (qwen4exp): each block's open key block re-pooled every step (its rows, where its pooled
+                    // key goes, its first position), the selection's tables (as kpool_set's, cells within a block)
+                    ggml_tensor * q_src = nullptr, * q_dst = nullptr, * q_pos = nullptr, * q_pidx = nullptr,
+                                * q_pmask = nullptr, * q_tail = nullptr;
+                    int q_npool = 0;
+                    bool q_sel = false;
                     std::vector<ggml_tensor *> topk;   // (experts not all in memory: each layer's choice, made resident
                                                         // at its pause point; e.topk is the last built graph's)
                     ggml_backend_sched_t sched = nullptr; };   // (its own scheduler: one rewrites the graph it allocates)
+
+static ggml_tensor * batch_qsa(Engine & e, ggml_context * c, ggml_cgraph * gf, BatchBufs & B, BatchGraph & G, int il,
+                               ggml_tensor * x, const Inputs & in, int n, int n_kv) {
+    Model & m = e.m;
+    Layer & L = m.layers[il];
+    const int64_t D = m.idx_dim, kp = m.kpool;
+    int sections[4] = {m.sections[0], m.sections[1], m.sections[2], m.sections[3]};
+    ggml_tensor * k_raw = ggml_mul_mat(c, L.idx_k, x);                                 // [D, n]
+    cache_rows(c, gf, B.idx_raw[il], k_raw, D, n, in);                                 // row b * R + position
+    // each block's open key block: its kp rows, their mean, normed, rotated to the block's first position
+    ggml_tensor * rows = ggml_reshape_3d(c, ggml_get_rows(c, B.idx_raw[il], G.q_src), D, kp, n);
+    ggml_tensor * pooled = nullptr;
+    for (int64_t i = 0; i < kp; ++i) {
+        ggml_tensor * sl = ggml_view_2d(c, rows, D, n, rows->nb[2], i * rows->nb[1]);
+        if (sl->type != GGML_TYPE_F32) sl = ggml_cast(c, sl, GGML_TYPE_F32);
+        pooled = pooled ? ggml_add(c, pooled, sl) : sl;
+    }
+    pooled = norm(c, ggml_scale(c, pooled, 1.0f / kp), L.idx_k_norm, m.rms_eps);
+    pooled = ggml_rope_multi(c, ggml_reshape_3d(c, pooled, D, 1, n), G.q_pos, nullptr, m.n_rot, sections,
+                             GGML_ROPE_TYPE_IMROPE, 262144, m.rope_base, 1.0f, 0.0f, 1.0f, 32.0f, 1.0f);
+    ggml_tensor * wrote = ggml_set_rows(c, B.idx_pool[il], ggml_reshape_2d(c, pooled, D, n), G.q_dst);
+    ggml_build_forward_expand(gf, wrote);
+    if (!G.q_sel) return nullptr;                            // (every finished block kept: the causal mask)
+    const int64_t n_pool = G.q_npool, n_top = std::min<int64_t>(n_pool, m.idx_top_k / kp);
+    const size_t pr = B.idx_pool[il]->nb[1];
+    ggml_tensor * keys = ggml_view_4d(c, wrote, D, 1, n_pool, n, pr, pr, pr * B.P, 0);   // [D, 1, n_pool, n]
+    ggml_tensor * q = ggml_reshape_3d(c, ggml_mul_mat(c, L.idx_q, x), D, m.idx_heads, n);
+    q = norm(c, q, L.idx_q_norm, m.rms_eps);
+    q = ggml_rope_multi(c, q, in.pos, nullptr, m.n_rot, sections, GGML_ROPE_TYPE_IMROPE, 262144, m.rope_base, 1.0f,
+                        0.0f, 1.0f, 32.0f, 1.0f);
+    q = ggml_reshape_4d(c, q, D, m.idx_heads, 1, n);
+    ggml_tensor * wts = ggml_fill(c, ggml_new_tensor_4d(c, GGML_TYPE_F32, m.idx_heads, 1, 1, n), 1.0f / sqrtf((float) D));
+    ggml_tensor * score = ggml_lightning_indexer(c, q, keys, wts, G.q_pmask);              // [n_pool, 1, 1, n]
+    score = ggml_reshape_2d(c, score, n_pool, n);
+    ggml_tensor * top = ggml_top_k(c, score, n_top);                                       // [n_top, n]
+    ggml_tensor * sel_f = ggml_get_rows(c, G.q_pidx, ggml_reshape_1d(c, top, n_top * n));
+    sel_f = ggml_concat(c, ggml_reshape_2d(c, sel_f, kp * n_top, n), G.q_tail, 0);         // [n_sel, n] cells
+    const int64_t n_sel = sel_f->ne[0];
+    ggml_tensor * mask_all = ggml_fill(c, ggml_new_tensor_4d(c, GGML_TYPE_F16, n_kv + n_sel, 1, 1, 1), -INFINITY);
+    mask_all = ggml_reshape_3d(c, ggml_repeat_4d(c, mask_all, n_kv + n_sel, n, 1, 1), 1, n_kv + n_sel, n);
+    ggml_tensor * zeros = ggml_fill(c, ggml_new_tensor_4d(c, GGML_TYPE_F16, n_sel, 1, 1, 1), 0.0f);
+    zeros = ggml_reshape_3d(c, ggml_repeat_4d(c, zeros, n_sel, n, 1, 1), 1, n_sel, n);
+    ggml_tensor * top_score = ggml_get_rows(c, ggml_reshape_3d(c, score, 1, n_pool, n), top);   // [1, n_top, n]
+    ggml_tensor * live_pool = ggml_clamp(c, ggml_scale_bias(c, top_score, 1.0f, 1.0f), 0.0f, 1.0f);
+    live_pool = ggml_reshape_2d(c, ggml_repeat_4d(c, live_pool, kp, n_top, n, 1), kp * n_top, n);
+    ggml_tensor * live_tail = ggml_clamp(c, ggml_scale_bias(c, G.q_tail, -1.0f, (float) n_kv), 0.0f, 1.0f);
+    ggml_tensor * live = ggml_concat(c, live_pool, live_tail, 0);                           // [n_sel, n]
+    ggml_tensor * dump = ggml_scale_bias(c, ggml_cumsum(c, ggml_fill(c, live, 1.0f)), 1.0f, (float) (n_kv - 1));
+    ggml_tensor * idx_f = ggml_add(c, ggml_mul(c, ggml_sub(c, sel_f, dump), live), dump);
+    ggml_tensor * sel_idx = ggml_cast(c, idx_f, GGML_TYPE_I32);
+    ggml_tensor * sel = ggml_set_rows(c, mask_all, zeros, ggml_reshape_3d(c, sel_idx, n_sel, n, 1));
+    sel = ggml_view_2d(c, sel, n_kv, n, sel->nb[2], 0);
+    return ggml_reshape_4d(c, ggml_add(c, sel, ggml_reshape_2d(c, in.mask, n_kv, n)), n_kv, 1, 1, n);
+}
 
 static const bool g_batch_kl = getenv("MOMOE_BATCH_KL") != nullptr;   // --bench-batch: each conversation fed its solo
                                                                         // tokens, the two runs' distributions compared
@@ -9911,6 +10009,26 @@ static void batch_build(Engine & e, BatchBufs & B, BatchGraph & G, int n, int n_
     ggml_set_input(in.mask);
     in.kv_idx = ggml_new_tensor_1d(c, GGML_TYPE_I64, n);
     ggml_set_input(in.kv_idx);
+    if (m.kpool && !B.idx_raw.empty() && std::any_of(B.idx_raw.begin(), B.idx_raw.end(), [](ggml_tensor * t) { return t; })) {
+        const int kp = m.kpool;
+        G.q_src = ggml_new_tensor_1d(c, GGML_TYPE_I32, (int64_t) kp * n);
+        G.q_dst = ggml_new_tensor_1d(c, GGML_TYPE_I64, n);
+        G.q_pos = ggml_new_tensor_1d(c, GGML_TYPE_I32, 4 * (int64_t) n);
+        ggml_set_input(G.q_src);
+        ggml_set_input(G.q_dst);
+        ggml_set_input(G.q_pos);
+        G.q_sel = n_kv / kp > m.idx_top_k / kp && !getenv("MOMOE_NO_QSA");   // (fewer blocks: the same cells as dense)
+        G.q_npool = std::max(64, (n_kv / kp + 1 + 63) / 64 * 64);
+        if (G.q_npool > B.P) G.q_npool = B.P;
+        if (G.q_sel) {
+            G.q_pidx = ggml_new_tensor_2d(c, GGML_TYPE_F32, kp, G.q_npool);
+            G.q_pmask = ggml_new_tensor_4d(c, GGML_TYPE_F16, G.q_npool, 1, 1, n);
+            G.q_tail = ggml_new_tensor_2d(c, GGML_TYPE_F32, kp - 1, n);
+            ggml_set_input(G.q_pidx);
+            ggml_set_input(G.q_pmask);
+            ggml_set_input(G.q_tail);
+        }
+    }
     ggml_tensor * x = ggml_get_rows(c, m.tok_embd, in.tokens);
     if (!kHostMem && m.tok_embd->buffer && ggml_backend_buffer_is_host(m.tok_embd->buffer)) {   // (as build_forward)
         G.on_cpu = x;
@@ -9927,7 +10045,7 @@ static void batch_build(Engine & e, BatchBufs & B, BatchGraph & G, int n, int n_
             if (il == m.ple_layer) res = batch_ple(e, c, gf, B, L, il, G.ple_in, res, n);
             ggml_tensor * inject = nullptr;
             ggml_tensor * h = hc_mix(e, c, res, L.hc_attn_norm, L.hc_attn_down, L.hc_attn_up, L.hc_attn_inject, &inject);
-            h = L.recurrent ? batch_delta(e, c, gf, B, il, h, n) : batch_attn(e, c, gf, B, il, h, in, n, n_kv);
+            h = L.recurrent ? batch_delta(e, c, gf, B, il, h, n) : batch_attn(e, c, gf, B, il, h, in, n, n_kv, &G);
             res = hc_combine(e, c, res, h, inject);
             ggml_tensor * f = hc_mix(e, c, res, L.hc_ffn_norm, L.hc_ffn_down, L.hc_ffn_up, L.hc_ffn_inject, &inject);
             f = moe_layer(e, c, gf, il, f, n, nullptr, nullptr);
@@ -9994,6 +10112,35 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
     for (int b = 0; b < n; ++b)
         for (int j = 0; j < n_kv; ++j) mask[(size_t) b * n_kv + j] = j <= p[b] ? zero : ninf;
     ggml_backend_tensor_set(G.in.mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
+    if (G.q_src) {                                           // QSA: each block's open key block, as kpool_set's
+        const int kp = e.m.kpool;
+        std::vector<int32_t> src((size_t) kp * n), qp(4 * (size_t) n, 0);
+        std::vector<int64_t> dst(n);
+        for (int b = 0; b < n; ++b) {
+            const int j = p[b] / kp;
+            for (int i = 0; i < kp; ++i) src[(size_t) b * kp + i] = b * R + j * kp + i;
+            dst[b] = (int64_t) b * B.P + j;
+            for (int s4 = 0; s4 < 3; ++s4) qp[(size_t) s4 * n + b] = j * kp + (rope_delta ? (*rope_delta)[b] : 0);
+        }
+        ggml_backend_tensor_set(G.q_src, src.data(), 0, src.size() * sizeof(int32_t));
+        ggml_backend_tensor_set(G.q_dst, dst.data(), 0, dst.size() * sizeof(int64_t));
+        ggml_backend_tensor_set(G.q_pos, qp.data(), 0, qp.size() * sizeof(int32_t));
+        if (G.q_sel) {
+            const int np = G.q_npool;
+            std::vector<float> pi((size_t) kp * np), ti((size_t) (kp - 1) * n);
+            for (int j = 0; j < np; ++j)
+                for (int k = 0; k < kp; ++k) pi[(size_t) j * kp + k] = (float) (j * kp + k < n_kv ? j * kp + k : n_kv);
+            std::vector<ggml_fp16_t> pm((size_t) np * n);
+            for (int b = 0; b < n; ++b) {
+                const int nv = (p[b] + 1) / kp, n_tail = (p[b] + 1) % kp;
+                for (int j = 0; j < np; ++j) pm[(size_t) b * np + j] = j < nv ? zero : ninf;
+                for (int k = 0; k < kp - 1; ++k) ti[(size_t) b * (kp - 1) + k] = (float) (k < n_tail ? p[b] - k : n_kv);
+            }
+            ggml_backend_tensor_set(G.q_pidx, pi.data(), 0, pi.size() * sizeof(float));
+            ggml_backend_tensor_set(G.q_pmask, pm.data(), 0, pm.size() * sizeof(ggml_fp16_t));
+            ggml_backend_tensor_set(G.q_tail, ti.data(), 0, ti.size() * sizeof(float));
+        }
+    }
 }
 
 // a step: the graph at once with every expert in memory; else (momoe-metal) one submission whose GPU pauses after each
