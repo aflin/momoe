@@ -9869,6 +9869,8 @@ static ggml_tensor * batch_ple(Engine & e, ggml_context * c, ggml_cgraph * gf, B
 
 struct BatchGraph { ggml_context * c = nullptr; ggml_cgraph * gf = nullptr; Inputs in; ggml_tensor * best = nullptr,
                     * logits = nullptr, * on_cpu = nullptr, * on_gpu = nullptr, * ple_in = nullptr; int n = 0, n_kv = 0;
+                    std::vector<ggml_tensor *> topk;   // (experts not all in memory: each layer's choice, made resident
+                                                        // at its pause point; e.topk is the last built graph's)
                     ggml_backend_sched_t sched = nullptr; };   // (its own scheduler: one rewrites the graph it allocates)
 
 static const bool g_batch_kl = getenv("MOMOE_BATCH_KL") != nullptr;   // --bench-batch: each conversation fed its solo
@@ -9950,6 +9952,7 @@ static void batch_build(Engine & e, BatchBufs & B, BatchGraph & G, int n, int n_
     ggml_build_forward_expand(gf, G.best);
     G.c = c;
     G.gf = gf;
+    G.topk.assign(e.topk.begin(), e.topk.end());
     if (own_sched) {
         G.sched = ggml_backend_sched_new(e.sched_backends.data(), nullptr, (int) e.sched_backends.size(), 32768, false, true);
         if (G.on_cpu) {
@@ -9992,6 +9995,50 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
     ggml_backend_tensor_set(G.in.mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
 }
 
+// a step: the graph at once with every expert in memory; else (momoe-metal) one submission whose GPU pauses after each
+// layer's router while this thread makes that layer's chosen experts (every conversation's) resident, as forward_once
+static void batch_compute(Engine & e, BatchGraph & G, ggml_backend_sched_t sched) {
+    if (!e.pause) {
+        if (ggml_backend_sched_graph_compute(sched, G.gf) != GGML_STATUS_SUCCESS) die("batch slots: a step failed");
+        return;
+    }
+#if defined(MOMOE_CUDA)
+    die("batch slots: pause points need Metal");
+#else
+    Model & m = e.m;
+    if (e.ns_graph) die("batch slots: not with --nostall");
+    if (ggml_backend_sched_get_n_splits(sched) != 1) die("batch slots: an op of the step runs on the CPU (the pauses need one Metal graph)");
+    const uint64_t base = ggml_backend_metal_pause_counter(e.metal);
+    if (ggml_backend_sched_graph_compute_async(sched, G.gf) != GGML_STATUS_SUCCESS) die("batch slots: a step failed");
+    uint64_t want = 0;
+    for (int il = 0; il < m.n_layer; ++il) want += G.topk[il] != nullptr;
+    if ((ggml_backend_metal_pause_counter(e.metal) - base) / 2 != want) die("batch slots: a pause point per layer is missing");
+    uint64_t at = base + 1;
+    for (int il = 0; il < m.n_layer; ++il) {
+        if (!G.topk[il]) continue;
+        const double w0 = now_s();
+        while (ggml_backend_metal_pause_signaled(e.metal) < at) { }
+        e.t_wait += now_s() - w0;
+        const double t0 = now_s();
+        ++e.pool.calls;
+        make_resident(e, il, (const int32_t *) G.topk[il]->data, G.n);
+        e.pool.cb_s += now_s() - t0;
+        ggml_backend_metal_pause_release(e.metal, at + 1);
+        at += 2;
+    }
+    ggml_backend_sched_synchronize(sched);
+#endif
+}
+
+// whether the slots run here: their model kinds, and every expert in memory or (momoe-metal) the pause points
+static const char * batch_engine_why(const Engine & e) {
+    if (e.preloaded) return nullptr;
+#if !defined(MOMOE_CUDA)
+    if (e.pause && !e.ns_graph && !e.hybrid && !e.helper) return nullptr;
+#endif
+    return "the experts do not all fit in memory and this engine's way of reading them is not one the slots use yet";
+}
+
 static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) {
     Model & m = e.m;
     const int ne = m.h_dim();                               // the MTP layer's hidden input per position
@@ -10026,8 +10073,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
         const bool kind_ok = batch_model_ok(m);
         const std::string kind_why = "not a model kind the slots run (" + g_batch_why + ")";
         const char * why = !kind_ok ? kind_why.c_str()
-                         : !e.preloaded ? "the experts do not all fit in memory (batch slots need every expert loaded)"
-                         : nullptr;
+                         : batch_engine_why(e);
         if (why) {
             fprintf(stderr, "momoe serve: --parallel %d: off, %s: one request at a time\n", n_slots, why);
             n_slots = 0;
@@ -10177,7 +10223,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
         const double a = now_s();
         batch_inputs(e, B, SG, tok, pos, &delta, &hist);
         slot_t_in += now_s() - a;
-        if (ggml_backend_sched_graph_compute(SG.sched, SG.gf) != GGML_STATUS_SUCCESS) die("batch slots: a step failed");
+        batch_compute(e, SG, SG.sched);
         std::vector<int32_t> best(n_active);
         ggml_backend_tensor_get(SG.best, best.data(), 0, best.size() * sizeof(int32_t));
         std::vector<float> lg;
@@ -11248,7 +11294,8 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
     if (S < 1) die("--bench-batch: --batch-prompts A,B,... (files of comma-separated token ids)");
     if (!batch_model_ok(m)) die("--bench-batch: not a model kind the slots run (%s)", g_batch_why.c_str());
     if (mtp_k > 0 && m.qwen4) die("--bench-batch --mtp: the Qwen3.6 kinds only");
-    if (!e.preloaded) die("--bench-batch: every expert in memory (--preload, or a pool that holds them all)");
+    if (const char * w = batch_engine_why(e)) die("--bench-batch: %s", w);
+    if (mtp_k > 0 && !e.preloaded) die("--bench-batch --mtp: every expert in memory");
     int R = 0;
     for (auto & p : prompts) R = std::max(R, (int) p.size() + N + 1);
     R = (R + 255) / 256 * 256;
@@ -11364,7 +11411,7 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
         for (int s = 0; s < S; ++s) got[s].push_back(tok[s]);
         batch_inputs(e, B, G, tok, p, nullptr, &hist);
         const double a = now_s();
-        if (ggml_backend_sched_graph_compute(own ? G.sched : e.sched, G.gf) != GGML_STATUS_SUCCESS) die("--bench-batch: the graph failed");
+        batch_compute(e, G, own ? G.sched : e.sched);
         ggml_backend_tensor_get(G.best, best.data(), 0, (size_t) S * sizeof(int32_t));
         t_batch += now_s() - a;
         if (g_batch_kl) {                                    // each conversation's distribution against its solo one
