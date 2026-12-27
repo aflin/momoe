@@ -9955,6 +9955,7 @@ static void batch_build(Engine & e, BatchBufs & B, BatchGraph & G, int n, int n_
     G.topk.assign(e.topk.begin(), e.topk.end());
     if (own_sched) {
         G.sched = ggml_backend_sched_new(e.sched_backends.data(), nullptr, (int) e.sched_backends.size(), 32768, false, true);
+        if (!e.preloaded && !e.pause) ggml_backend_sched_set_eval_callback(G.sched, eval_cb, &e);   // (as e.sched)
         if (G.on_cpu) {
             ggml_backend_sched_set_tensor_backend(G.sched, G.on_cpu, e.cpu);
             ggml_backend_sched_set_tensor_backend(G.sched, G.on_gpu, e.metal);
@@ -9999,6 +10000,8 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
 // layer's router while this thread makes that layer's chosen experts (every conversation's) resident, as forward_once
 static void batch_compute(Engine & e, BatchGraph & G, ggml_backend_sched_t sched) {
     if (!e.pause) {
+        // (momoe-cuda, experts not all in memory: eval_cb makes each layer's choice resident, for this many tokens)
+        e.batch_tokens = G.n;
         if (ggml_backend_sched_graph_compute(sched, G.gf) != GGML_STATUS_SUCCESS) die("batch slots: a step failed");
         return;
     }
@@ -10035,6 +10038,8 @@ static const char * batch_engine_why(const Engine & e) {
     if (e.preloaded) return nullptr;
 #if !defined(MOMOE_CUDA)
     if (e.pause && !e.ns_graph && !e.hybrid && !e.helper) return nullptr;
+#else
+    if (!e.hybrid && !e.mailbox && !e.helper) return nullptr;   // (the eval callback reads the experts in)
 #endif
     return "the experts do not all fit in memory and this engine's way of reading them is not one the slots use yet";
 }
