@@ -9942,6 +9942,9 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
     auto slot_finish = [&](int sid, const char * why) {
         Slot & S = slots[sid];
         out_line("BDONE %d %d %s %.1f", sid, S.produced, why, 1000 * (now_s() - S.t0));
+        fprintf(stderr, "momoe serve: slot %d done (%s): %d tokens in %.0f ms; the slots so far: %ld steps, %.2f rows and "
+                "%.1f ms a step\n", sid, why, S.produced, 1000 * (now_s() - S.t0), slot_steps,
+                (double) slot_rows / std::max(1L, slot_steps), 1000 * slot_t / std::max(1L, slot_steps));
         if (!strcmp(why, "cancel")) {
             batch_move(e, B, S.block, S.len, false);
             live = S.toks;
