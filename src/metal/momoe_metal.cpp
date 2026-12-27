@@ -9593,11 +9593,15 @@ struct BatchBufs {
 };
 
 static bool batch_model_ok(const Model & m) {
-    return !(m.qwen4 || m.nemo || m.glm5 || m.lfm || m.gemma4 || m.ling || m.ds41 || m.giga || m.hy4 || m.nc || m.mm3 ||
-             m.flint);
+    if (m.qwen4 || m.nemo || m.glm5 || m.lfm || m.gemma4 || m.ling || m.ds41 || m.giga || m.hy4 || m.nc || m.mm3 || m.flint)
+        return false;
+    for (const auto & L : m.layers)                          // (the layer kinds the slots' graph is written for)
+        if (L.idx_k || L.wqkv_gate || L.ssm_beta_alpha || L.swa ||
+            (L.recurrent ? !L.wqkv || !L.wgate : !L.wq || !L.q_norm || !L.k_norm)) return false;
+    return true;
 }
 
-static void batch_alloc(Engine & e, BatchBufs & B, int S, int R) {
+static bool batch_alloc(Engine & e, BatchBufs & B, int S, int R, bool or_die = true) {
     Model & m = e.m;
     B.S = S;
     B.R = R;
@@ -9619,8 +9623,14 @@ static void batch_alloc(Engine & e, BatchBufs & B, int S, int R) {
         }
     }
     B.buf = ggml_backend_alloc_ctx_tensors(B.c, e.metal);
-    if (!B.buf) die("batch slots: no memory for the conversations' caches");
+    if (!B.buf) {
+        if (or_die) die("batch slots: no memory for the conversations' caches");
+        ggml_free(B.c);
+        B = BatchBufs{};
+        return false;
+    }
     ggml_backend_buffer_clear(B.buf, 0);
+    return true;
 }
 
 static void copy_bytes(ggml_tensor * from, size_t from_off, ggml_tensor * to, size_t to_off, size_t n) {
@@ -9905,8 +9915,11 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
         if (why) {
             fprintf(stderr, "momoe serve: --parallel %d: off, %s: one request at a time\n", n_slots, why);
             n_slots = 0;
+        } else if (!batch_alloc(e, B, n_slots, (e.n_ctx + 255) / 256 * 256, false)) {
+            fprintf(stderr, "momoe serve: --parallel %d: off, no memory left for the slots' caches: one request at a time\n",
+                    n_slots);
+            n_slots = 0;
         } else {
-            batch_alloc(e, B, n_slots, (e.n_ctx + 255) / 256 * 256);
             fprintf(stderr, "momoe serve: %d batch slots of %d positions each: %.2f GiB for their caches\n", n_slots, B.R,
                     ggml_backend_buffer_get_size(B.buf) / 1073741824.0);
         }
