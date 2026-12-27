@@ -9593,13 +9593,25 @@ struct BatchBufs {
     std::vector<ggml_tensor *> k, v, conv, ssm, ple;         // per layer (nullptr where the layer has none)
 };
 
+static std::string g_batch_why;                              // (why batch_model_ok said no)
 static bool batch_model_ok(const Model & m) {
-    if (m.nemo || m.glm5 || m.lfm || m.gemma4 || m.ling || m.ds41 || m.giga || m.hy4 || m.nc || m.mm3 || m.flint)
+    g_batch_why.clear();
+    if (m.nemo || m.glm5 || m.lfm || m.gemma4 || m.ling || m.ds41 || m.giga || m.hy4 || m.nc || m.mm3 || m.flint) {
+        g_batch_why = "its architecture";
         return false;
-    for (const auto & L : m.layers)                          // (the layer kinds the slots' graph is written for; qwen4exp:
-        if (L.idx_k || L.swa ||                              // its fused delta-net products, its PLE layer)
-            (L.recurrent ? !(L.wqkv_gate || (L.wqkv && L.wgate)) || !(L.ssm_beta_alpha || (L.ssm_beta && L.ssm_alpha))
-                         : !L.wq || !L.q_norm || !L.k_norm)) return false;
+    }
+    for (size_t il = 0; il < m.layers.size(); ++il) {        // (the layer kinds the slots' graph is written for; qwen4exp:
+        const Layer & L = m.layers[il];                      // its fused delta-net products, its PLE layer)
+        const char * w = L.idx_k ? "sparse attention" : L.swa ? "a sliding window"
+            : L.recurrent && !(L.wqkv_gate || (L.wqkv && L.wgate)) ? "its delta net's qkv"
+            : L.recurrent && !(L.ssm_beta_alpha || (L.ssm_beta && L.ssm_alpha)) ? "its delta net's beta/alpha"
+            : !L.recurrent && !L.wq ? "its attention's query" : !L.recurrent && !(L.q_norm && L.k_norm) ? "its q/k norms"
+            : nullptr;
+        if (w) {
+            g_batch_why = "layer " + std::to_string(il) + ": " + w;
+            return false;
+        }
+    }
     return true;
 }
 
@@ -10011,7 +10023,9 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
     // Strata's engine, docs/BATCHING.md); a request alone keeps this path (GEN, with its drafts)
     BatchBufs B;
     if (n_slots > 1) {
-        const char * why = !batch_model_ok(m) ? "this model's architecture (Qwen3.6 kinds only, so far)"
+        const bool kind_ok = batch_model_ok(m);
+        const std::string kind_why = "not a model kind the slots run (" + g_batch_why + ")";
+        const char * why = !kind_ok ? kind_why.c_str()
                          : !e.preloaded ? "the experts do not all fit in memory (batch slots need every expert loaded)"
                          : nullptr;
         if (why) {
@@ -11232,7 +11246,7 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
     Model & m = e.m;
     const int S = (int) prompts.size();
     if (S < 1) die("--bench-batch: --batch-prompts A,B,... (files of comma-separated token ids)");
-    if (!batch_model_ok(m)) die("--bench-batch: the slots' model kinds only (Qwen3.6, qwen4exp)");
+    if (!batch_model_ok(m)) die("--bench-batch: not a model kind the slots run (%s)", g_batch_why.c_str());
     if (mtp_k > 0 && m.qwen4) die("--bench-batch --mtp: the Qwen3.6 kinds only");
     if (!e.preloaded) die("--bench-batch: every expert in memory (--preload, or a pool that holds them all)");
     int R = 0;
