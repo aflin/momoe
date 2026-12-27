@@ -9068,13 +9068,14 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
             cfg["layer_split"] = a.layer_split
     if own_mtp and a.draft_vocab:                      # the subset chosen, for a later momoe start --draft-vocab
         cfg["draft_vocab"] = a.draft_vocab
-    if getattr(a, "parallel", None) is not None:      # several requests at once (opt-in): written only when given
-        if not kvt:
+    par_n = getattr(a, "parallel", None)
+    if isinstance(par_n, int) and not isinstance(par_n, bool):   # several requests at once (opt-in): only when given
+        if not kvt and par_n > 1 and family in GGML_SLOT_FAMILIES:
             kvt = kv_bytes_per_token(paths)
         fit = None
         if mac:                                        # (a Mac: the slots' caches out of the same memory as the pool)
             fit = (lambda extra: pool is None and mac_pool_gib(ram, *w, avail, kvt * ctx / 2**30 + extra, draft_gib) is None)
-        par_v, par_msg, par_warn = ggml_parallel(a.parallel, family, fam["title"], ctx, kvt, fit)
+        par_v, par_msg, par_warn = ggml_parallel(par_n, family, fam["title"], ctx, kvt, fit)
         cfg["parallel"] = par_v
         (warn if par_warn else ok)(par_msg)
     if a.host:
