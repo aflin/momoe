@@ -10972,6 +10972,7 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
     for (auto & p : prompts) R = std::max(R, (int) p.size() + N + 1);
     R = (R + 255) / 256 * 256;
     if (mtp_k > 0) R = (R + mtp_k + 255) / 256 * 256;        // (a window's drafts past the last token)
+    if (getenv("MOMOE_BATCH_R")) R = std::max(R, atoi(getenv("MOMOE_BATCH_R")));   // (a test: the server's block size)
     BatchBufs B;
     batch_alloc(e, B, S, R);
     if (mtp_k > 0) {                                         // --mtp K: the drafted comparison
@@ -11058,13 +11059,18 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
         fprintf(stderr, "momoe-metal: --bench-batch yardstick, windows of 8 of one conversation against decode: KL mean %.6f, "
                 "max %.6f over %ld tokens; the top token differs at %ld\n", w_sum / std::max(1L, w_n), w_max, w_n, w_flip);
     BatchGraph G;
-    batch_build(e, B, G, B.S, B.R);
+    const bool own = getenv("MOMOE_BATCH_OWN") != nullptr;   // (a test: built as the server's slots are)
+    int bn_kv = B.R;
+    if (getenv("MOMOE_BATCH_NKV")) bn_kv = std::min(B.R, atoi(getenv("MOMOE_BATCH_NKV")));
+    batch_build(e, B, G, B.S, bn_kv, own, own);
+    if (!own) {
     ggml_backend_sched_reset(e.sched);
     if (G.on_cpu) {
         ggml_backend_sched_set_tensor_backend(e.sched, G.on_cpu, e.cpu);
         ggml_backend_sched_set_tensor_backend(e.sched, G.on_gpu, e.metal);
     }
     if (!ggml_backend_sched_alloc_graph(e.sched, G.gf)) die("--bench-batch: cannot allocate the graph");
+    }
     std::vector<std::vector<int32_t>> got(S);
     std::vector<int32_t> tok = first, best(S);
     std::vector<int> p = len;
@@ -11074,7 +11080,7 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
         for (int s = 0; s < S; ++s) got[s].push_back(tok[s]);
         batch_inputs(e, B, G, tok, p);
         const double a = now_s();
-        if (ggml_backend_sched_graph_compute(e.sched, G.gf) != GGML_STATUS_SUCCESS) die("--bench-batch: the graph failed");
+        if (ggml_backend_sched_graph_compute(own ? G.sched : e.sched, G.gf) != GGML_STATUS_SUCCESS) die("--bench-batch: the graph failed");
         ggml_backend_tensor_get(G.best, best.data(), 0, (size_t) S * sizeof(int32_t));
         t_batch += now_s() - a;
         if (g_batch_kl) {                                    // each conversation's distribution against its solo one
