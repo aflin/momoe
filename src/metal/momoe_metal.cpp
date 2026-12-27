@@ -9968,6 +9968,10 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
     };
     std::mt19937 rng(1234);
     std::vector<float> hc, hc2;
+    // --parallel: each slot's turn checkpoint (its prompt's state in front of its last <|im_start|>, as cks), kept with
+    // its block when it ends: a next turn written back differently from what was generated (the reply's thinking
+    // dropped) still continues from there
+    std::vector<Ckpt> slot_ck(n_slots), block_ck(n_slots);
     // a slot ends: BDONE; a stopped one (BSTOP: the server takes the request back to this path, or its client left)
     // leaves its state here, so the request goes on without reading its conversation again; the last busy block
     // moves into its place
@@ -9991,6 +9995,8 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
             slots[block_slot[S.block]].block = S.block;
         }
         block_toks[last] = S.toks;
+        block_ck[last] = std::move(slot_ck[sid]);
+        slot_ck[sid] = Ckpt{};
         block_used[last] = now_s();
         block_slot[last] = -1;
         --n_active;
@@ -10239,17 +10245,31 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
             for (auto & c : cks)                                  // offers: back here first
                 if (starts_with(c.toks) && in_caches(c.toks)) here = std::max(here, c.toks.size());
             int kb = -1;
-            for (int b = n_active; b < n_slots; ++b)
-                if (!block_toks[b].empty() && starts_with(block_toks[b]) && block_toks[b].size() > here &&
-                    (kb < 0 || block_toks[b].size() > block_toks[kb].size())) kb = b;
+            bool at_ck = false;                              // (its turn checkpoint, not its end)
+            size_t got = here;
+            for (int b = n_active; b < n_slots; ++b) {
+                if (!block_toks[b].empty() && starts_with(block_toks[b]) && block_toks[b].size() > got) {
+                    kb = b; at_ck = false; got = block_toks[b].size();
+                }
+                const auto & ct = block_ck[b].toks;
+                if (!ct.empty() && starts_with(ct) && ct.size() > got && common(ct, block_toks[b]) == ct.size()) {
+                    kb = b; at_ck = true; got = ct.size();
+                }
+            }
             if (kb >= 0) {
                 const double tk = now_s();
-                batch_move(e, B, kb, (int) block_toks[kb].size(), false);
-                live = kv = block_toks[kb];
-                last_h.clear();
+                batch_move(e, B, kb, (int) got, false);      // (the positions up to there; the state as below)
+                if (at_ck) {
+                    restore_state(e, block_ck[kb].st);
+                    live = kv = block_ck[kb].toks;
+                    last_h = block_ck[kb].h;
+                } else {
+                    live = kv = block_toks[kb];
+                    last_h.clear();
+                }
                 block_used[kb] = now_s();
-                fprintf(stderr, "momoe serve: a slot's conversation of %zu tokens continues (copied back in %.1f ms)\n",
-                        live.size(), 1000 * (now_s() - tk));
+                fprintf(stderr, "momoe serve: a slot's conversation continues from %zu tokens (%s, copied back in %.1f ms)\n",
+                        live.size(), at_ck ? "its turn checkpoint" : "its end", 1000 * (now_s() - tk));
             }
         }
         std::vector<float> h_before;                        // the hidden state of the position before the new tokens
@@ -10665,8 +10685,15 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
                                      (int) block_toks[n_active].size());
                     std::swap(block_toks[victim], block_toks[n_active]);
                     std::swap(block_used[victim], block_used[n_active]);
+                    std::swap(block_ck[victim], block_ck[n_active]);
                 }
                 block_toks[n_active].clear();
+                block_ck[n_active] = Ckpt{};
+                slot_ck[admit_slot] = Ckpt{};          // its turn checkpoint: the longest of this path's in the prompt
+                for (const auto & c : cks)
+                    if (c.toks.size() < prompt.size() && c.toks.size() > slot_ck[admit_slot].toks.size() &&
+                        std::equal(c.toks.begin(), c.toks.end(), prompt.begin()) && common(c.toks, kv) == c.toks.size())
+                        slot_ck[admit_slot] = c;
                 S.block = n_active++;
                 block_slot[S.block] = admit_slot;
                 const double c0 = now_s();
