@@ -9085,6 +9085,10 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
         par_v, par_msg, par_warn = ggml_parallel(par_n, family, fam["title"], ctx, kvt)
         cfg["parallel"] = par_v
         (warn if par_warn else ok)(par_msg)
+        if par_v > 1 and Path(str(cfg["exe"])).name == Q4_EXE:   # (Qwen4 on a PC: Strata's engine's --batch slots)
+            warn("Qwen4 on this engine with several slots, measured on an RTX 4070 Ti (12 GB, UD-Q4_K_XL, 32K): 4 requests "
+                 "at once 105 tok/s in all against 83 one after another, but a request alone ~4% slower and prompts read "
+                 "about 40% slower while the slots are set (4K prompt: 2,700 against 4,600 tok/s)")
         if mac and par_v > 1:                          # (a Mac: the slots' caches out of the same memory as the pool)
             room = mac_pool_gib(ram, *w, avail, kvt * ctx / 2**30 + par_v * ggml_slot_gib(ctx, kvt), draft_gib)
             new_pool, note = mac_pool_with_slots(pool, room)
@@ -11379,7 +11383,7 @@ def options_json(a, ap) -> dict:
         choices=[{"value": k, "note": f"up to ~{DRAFT_VOCAB_MIB.get(k, 0)} MiB of VRAM"} for k in DRAFT_VOCABS],
         default="cjk" if strata else "en", applies_if={"--draft": ["on"]})
     opt("--parallel", "Requests at once", "int",
-        applies=strata or family in INKLING_FAMILIES or (ggml and family in GGML_SLOT_FAMILIES),
+        applies=strata or engine == "strata-q4" or family in INKLING_FAMILIES or (ggml and family in GGML_SLOT_FAMILIES),
         why="Strata's and Inkling's engines, and the Qwen3.6, Ornith, KAT-Coder, Flash-Next and Qwen4 families on Momoe's",
         min=1, max=4, default=1,
         note=("each conversation keeps its own cache (on Momoe's engine: ~0.7-1.0 GB at 32K, from the expert pool on "

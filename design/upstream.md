@@ -12,7 +12,7 @@ MoMoE started as a fork of [Strata](https://github.com/Niko1221/Strata) and stil
 
 | Ours | Upstream source | Last taken | Last reviewed |
 | --- | --- | --- | --- |
-| `engine-q4/` (Qwen4, NVIDIA PCs) | `engine/`, whole | v0.2.33 (2026-12-16) | v0.2.33 |
+| `engine-q4/` (Qwen4, NVIDIA PCs) | `engine/`, whole | v0.2.44 (2026-12-27) | v0.2.44 (design/upstream-2026-12.md) |
 | `src/inkling2` (strata-inkling) | its engine, whole | 8db8753d5, engine 0.1.71 (2026-12-01) | 8db8753d5 (no changes to it up to v0.2.29) |
 | Main Strata engine | single changes | d6712de45 (2026-12-08, below) | v0.2.33 (2026-12-16, below) |
 | Server, setup | single changes | a16119dac, 0bf690c8b, the prepared-file stamps (2026-12-08); the dense arena for engine-q4 (2026-12-16, below) | v0.2.33 (2026-12-16, below) |
