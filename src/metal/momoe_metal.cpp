@@ -9907,6 +9907,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
     std::vector<int> block_slot(n_slots, -1);                // the busy blocks 0..n_active-1: whose
     int n_active = 0;
     BatchGraph SG;                                           // the step graph for (n_active, n_kv), rebuilt when they change
+    std::unique_ptr<Awake> slot_awake;                       // (macOS: see Awake) while a slot decodes
     double slot_t = 0, slot_t_in = 0, slot_t_out = 0;      // (a step: its inputs set, then the rest; between steps)
     long slot_steps = 0, slot_rows = 0;
     double slot_end = 0;
@@ -9968,7 +9969,8 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
     auto slot_step = [&]() {                                 // one token of every busy slot
         for (int sid = 0; sid < n_slots; ++sid)
             if (slots[sid].active && slots[sid].stop) slot_finish(sid, "cancel");
-        if (!n_active) return;
+        if (!n_active) { slot_awake.reset(); return; }
+        if (!slot_awake) slot_awake.reset(new Awake);
         int top = 0;
         bool sampled = false;
         for (int b = 0; b < n_active; ++b) {
@@ -10024,6 +10026,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
         }
         for (auto & [sid, why] : ended) slot_finish(sid, why);
         slot_end = n_active ? now_s() : 0;
+        if (!n_active) slot_awake.reset();
         if (slot_steps % 2000 == 0)
             fprintf(stderr, "momoe serve: batch slots: %ld steps, %.1f rows a step, %.1f ms a step\n", slot_steps,
                     (double) slot_rows / slot_steps, 1000 * slot_t / slot_steps);
