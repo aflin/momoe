@@ -10687,12 +10687,36 @@ static ggml_tensor * batchw_delta(Engine & e, ggml_context * c, ggml_cgraph * gf
     q = l2_norm(c, q, m.rms_eps);
     k = l2_norm(c, k, m.rms_eps);
     ggml_tensor * st = ggml_reshape_4d(c, ggml_get_rows(c, W.snap[il], WG.snap_idx), hv, hv, nv, S);
-    ggml_tensor * r = ggml_gated_delta_net(c, q, k, v, g, beta, st, Tw);   // every token's state: [k][s][D]
-    ggml_tensor * out = ggml_view_4d(c, r, hv, nv, Tw, S, ggml_row_size(r->type, hv), ggml_row_size(r->type, (int64_t) hv * nv),
-                                     ggml_row_size(r->type, (int64_t) hv * nv * Tw), 0);
-    ggml_tensor * all = ggml_view_2d(c, r, D, (int64_t) Tw * S, ggml_row_size(r->type, D),
-                                     ggml_row_size(r->type, (int64_t) hv * nv * Tw * S));
-    ggml_build_forward_expand(gf, ggml_cpy(c, all, ggml_view_2d(c, W.snap[il], D, (int64_t) Tw * S, W.snap[il]->nb[1], 0)));
+    ggml_tensor * out;
+    static const bool split = !getenv("MOMOE_BATCH_GDN_SNAP");   // (the op's own snapshots: measured slow, see below)
+    if (split && Tw > 1) {
+        // one call a token, each keeping only its final state (ggml's fast path; the op with Tw snapshots took 21 ms
+        // more a step for 4 conversations of 2 tokens on the M1 Ultra): token j's state is snapshot Tw-1-j
+        ggml_tensor * outs = nullptr;
+        for (int j = 0; j < Tw; ++j) {
+            auto tok = [&](ggml_tensor * t) {                // token j of a [a, b, Tw, S] tensor
+                return ggml_view_4d(c, t, t->ne[0], t->ne[1], 1, S, t->nb[1], t->nb[2], t->nb[3], (size_t) j * t->nb[2]);
+            };
+            ggml_tensor * rj = ggml_gated_delta_net(c, tok(q), tok(k), tok(v), ggml_cont(c, tok(g)), ggml_cont(c, tok(beta)),
+                                                    st, 1);
+            ggml_tensor * oj = ggml_view_4d(c, rj, hv, nv, 1, S, ggml_row_size(rj->type, hv),
+                                            ggml_row_size(rj->type, (int64_t) hv * nv), ggml_row_size(rj->type, (int64_t) hv * nv), 0);
+            ggml_tensor * sj = ggml_view_1d(c, rj, D * S, ggml_row_size(rj->type, (int64_t) hv * nv * S));
+            ggml_tensor * slot = ggml_view_1d(c, W.snap[il], D * S, (size_t) (Tw - 1 - j) * S * W.snap[il]->nb[1]);
+            ggml_tensor * kept = ggml_cpy(c, sj, slot);
+            ggml_build_forward_expand(gf, kept);
+            st = ggml_reshape_4d(c, kept, hv, hv, nv, S);
+            outs = outs ? ggml_concat(c, outs, oj, 2) : ggml_cont(c, oj);
+        }
+        out = outs;
+    } else {
+        ggml_tensor * r = ggml_gated_delta_net(c, q, k, v, g, beta, st, Tw);   // every token's state: [k][s][D]
+        out = ggml_view_4d(c, r, hv, nv, Tw, S, ggml_row_size(r->type, hv), ggml_row_size(r->type, (int64_t) hv * nv),
+                           ggml_row_size(r->type, (int64_t) hv * nv * Tw), 0);
+        ggml_tensor * all = ggml_view_2d(c, r, D, (int64_t) Tw * S, ggml_row_size(r->type, D),
+                                         ggml_row_size(r->type, (int64_t) hv * nv * Tw * S));
+        ggml_build_forward_expand(gf, ggml_cpy(c, all, ggml_view_2d(c, W.snap[il], D, (int64_t) Tw * S, W.snap[il]->nb[1], 0)));
+    }
     ggml_tensor * o = ggml_mul(c, norm(c, out, L.ssm_norm, m.rms_eps), ggml_silu(c, ggml_reshape_4d(c, z, hv, nv, Tw, S)));
     o = ggml_reshape_2d(c, o, (int64_t) hv * nv, (int64_t) Tw * S);
     return ggml_mul_mat(c, L.ssm_out, o);
