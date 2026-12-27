@@ -9579,7 +9579,7 @@ static size_t position_bytes(Engine & e, int a, int b) {
 }
 
 // ------------------------------------------------------------------------------------------------ batch slots
-// Several conversations decoded together (--slots N in the server; --bench-batch, a test): one token of each a step,
+// Several conversations decoded together (--parallel N in the server; --bench-batch, a test): one token of each a step,
 // the dense weights and the experts read once for all of them, each conversation's attention and recurrent state its
 // own.  For the Qwen3.6 architecture (qwen35moe: delta-net and full-attention layers) with every expert in memory.
 // Conversation (block) b's keys and values are rows b * R + position of one cache, its delta-net state sequence b of
@@ -9871,7 +9871,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
         sv.eof = true;
         sv.cv.notify_all();
     });
-    // --slots N (opt-in): N conversations decode together in batch slots (BGEN / BT / BDONE / BSTOP, the protocol of
+    // --parallel N (opt-in): N conversations decode together in batch slots (BGEN / BT / BDONE / BSTOP, the protocol of
     // Strata's engine, docs/BATCHING.md); a request alone keeps this path (GEN, with its drafts)
     BatchBufs B;
     if (n_slots > 1) {
@@ -9879,7 +9879,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
                          : !e.preloaded ? "the experts do not all fit in memory (batch slots need every expert loaded)"
                          : nullptr;
         if (why) {
-            fprintf(stderr, "momoe serve: --slots %d: off, %s: one request at a time\n", n_slots, why);
+            fprintf(stderr, "momoe serve: --parallel %d: off, %s: one request at a time\n", n_slots, why);
             n_slots = 0;
         } else {
             batch_alloc(e, B, n_slots, (e.n_ctx + 255) / 256 * 256);
@@ -10045,7 +10045,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
             const long sid = strtol(line.c_str() + (bimg ? 6 : 5), &e1, 10);
             const long mn = strtol(e1, &e2, 10);
             if (sid < 0 || sid >= n_slots || slots[sid].active || mn < 1 || e2 == e1) {
-                out_line("ERR BGEN: no such free slot (--slots %d) or a bad max_new", n_slots);
+                out_line("ERR BGEN: no such free slot (--parallel %d) or a bad max_new", n_slots);
                 continue;
             }
             admit_slot = (int) sid;
@@ -11135,7 +11135,7 @@ int main(int argc, char ** argv) {
     std::vector<int32_t> prompt;
     int n_gen = 32, slots = 0, mtp_k = 0;
     int bench_batch_n = 0;                                   // --bench-batch N (a prototype)
-    int n_slots_arg = 0;                                     // --slots N
+    int n_slots_arg = 0;                                     // --parallel N
     std::vector<std::vector<int32_t>> batch_prompts;
     float spec_min_p = 0.5f;                                 // a draft only while the MTP layer is this sure
     bool pre = false, nocache = false, bench_window = false, serve = false;
@@ -11151,13 +11151,13 @@ int main(int argc, char ** argv) {
         if (a == "-m") model = next();
         else if (a == "-n") n_gen = atoi(next());
         else if (a == "--slots") slots = atoi(next());
+        else if (a == "--parallel") n_slots_arg = atoi(next());   // batch slots in the server (opt-in)
         else if (a == "--pool-gib") pool_gib = atof(next());
         else if (a == "--ctx") e.n_ctx = atoi(next());
         else if (a == "--batch" || a == "--chunk") e.max_batch = atoi(next());   // (--chunk: the server reads --batch as its own)
         else if (a == "--preload") pre = true;
         else if (a == "--nocache") nocache = true;
         else if (a == "--bench-window") bench_window = true;
-        else if (a == "--slots") n_slots_arg = atoi(next());   // batch slots in the server (opt-in)
         else if (a == "--bench-batch") bench_batch_n = atoi(next());   // (a prototype: several conversations together)
         else if (a == "--batch-prompts") {                   // files of comma-separated ids, one per conversation
             std::string list = next();

@@ -1053,9 +1053,9 @@ class StrataEngine:
         self.lines: queue.Queue = queue.Queue()
         # --batch: concurrent requests in the engine's batch slots (see generate_batched).  The engine says how many
         # it runs (INFO batch_slots=N: it may have fewer than asked, or none, when they do not fit)
-        # (Momoe's ggml engine: --slots only; its --batch is the prompt's chunk size)
+        # (Momoe's ggml engine: --parallel; its --batch is the prompt's chunk size, its --slots the expert pool's size)
         ggml_eng = str(self.info.get("engine") or "").startswith("momoe-metal")
-        asked = next((int(args[args.index(k) + 1]) for k in (("--slots",) if ggml_eng else ("--batch", "--slots"))
+        asked = next((int(args[args.index(k) + 1]) for k in (("--parallel",) if ggml_eng else ("--batch", "--slots"))
                       if k in args), 0)
         self.batch = int(self.info.get("batch_slots") or 0)
         if asked and self.batch != asked:
@@ -3162,10 +3162,11 @@ def engine_args(cfg: dict) -> list[str]:
         unused = [k for k, on in (("split_skip_if_fits", bool(cfg.get("split_skip_if_fits"))),
                                   ("vram_elastic", cfg.get("vram_elastic") is True),
                                   ("expert_profile_save", bool(cfg.get("expert_profile_save")))) if on]
-        # (opt-in) "parallel": N - up to N requests decode together in the ggml engine's batch slots (its --slots N;
-        # its --batch is the prompt's chunk size).  The engine says how many it runs (INFO batch_slots=N)
-        if isinstance(par, int) and not isinstance(par, bool) and par > 1 and "--slots" not in args:
-            args += ["--slots", str(min(par, PARALLEL_MAX))]
+        # (opt-in) "parallel": N - up to N requests decode together in the ggml engine's batch slots (its --parallel
+        # N; its --batch is the prompt's chunk size, its --slots the expert pool's size).  The engine says how many it
+        # runs (INFO batch_slots=N)
+        if isinstance(par, int) and not isinstance(par, bool) and par > 1 and "--parallel" not in args:
+            args += ["--parallel", str(min(par, PARALLEL_MAX))]
         if unused:
             print(f"[momoe] {Path(str(cfg['exe'])).name} does not use the config's " + ", ".join(f'"{k}"' for k in unused)
                   + " (Strata's engine only): left out", flush=True)
