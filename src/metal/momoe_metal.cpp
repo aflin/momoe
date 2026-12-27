@@ -10290,7 +10290,19 @@ static ggml_tensor * batch_delta(Engine & e, ggml_context * c, ggml_cgraph * gf,
 }
 
 struct BatchGraph { ggml_context * c = nullptr; ggml_cgraph * gf = nullptr; Inputs in; ggml_tensor * best = nullptr,
-                    * on_cpu = nullptr, * on_gpu = nullptr; };
+                    * logits = nullptr, * on_cpu = nullptr, * on_gpu = nullptr; };
+
+static const bool g_batch_kl = getenv("MOMOE_BATCH_KL") != nullptr;   // --bench-batch: each conversation fed its solo
+                                                                        // tokens, the two runs' distributions compared
+static void log_softmax(const float * x, size_t n, std::vector<double> & out) {
+    double mx = -INFINITY;
+    for (size_t i = 0; i < n; ++i) mx = std::max(mx, (double) x[i]);
+    double z = 0;
+    for (size_t i = 0; i < n; ++i) z += exp((double) x[i] - mx);
+    const double lz = mx + log(z);
+    out.resize(n);
+    for (size_t i = 0; i < n; ++i) out[i] = (double) x[i] - lz;
+}
 
 static void batch_build(Engine & e, BatchBufs & B, BatchGraph & G) {
     Model & m = e.m;
@@ -10322,7 +10334,9 @@ static void batch_build(Engine & e, BatchBufs & B, BatchGraph & G) {
         x = ggml_add(c, moe_layer(e, c, gf, il, pn, S, nullptr, nullptr), x);
     }
     x = norm(c, x, m.out_norm, m.rms_eps);
-    G.best = ggml_argmax(c, ggml_mul_mat(c, m.output, x));            // [S]: each conversation's next token (greedy)
+    G.logits = ggml_mul_mat(c, m.output, x);
+    if (g_batch_kl) ggml_set_output(G.logits);
+    G.best = ggml_argmax(c, G.logits);                               // [S]: each conversation's next token (greedy)
     ggml_set_output(G.best);
     ggml_build_forward_expand(gf, G.best);
     G.c = c;
@@ -10365,6 +10379,7 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
     BatchBufs B;
     batch_alloc(e, B, S, R);
     std::vector<std::vector<int32_t>> solo(S);
+    std::vector<std::vector<float>> solo_lg(S);              // MOMOE_BATCH_KL: [N, n_vocab] each
     std::vector<int32_t> first(S);
     std::vector<int> len(S);
     double t_solo = 0;
@@ -10393,7 +10408,14 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
         const double a = now_s();
         for (int i = 0; i < N; ++i) {
             solo[s].push_back(t);
-            t = forward(e, &t, 1, p++);
+            if (g_batch_kl) {
+                Out o;
+                o.logits = true;
+                t = forward(e, &t, 1, p++, &o);
+                solo_lg[s].insert(solo_lg[s].end(), o.last_logits.begin(), o.last_logits.end());
+            } else {
+                t = forward(e, &t, 1, p++);
+            }
         }
         t_solo += now_s() - a;
     }
@@ -10408,7 +10430,8 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
     std::vector<std::vector<int32_t>> got(S);
     std::vector<int32_t> tok = first, best(S);
     std::vector<int> p = len;
-    double t_batch = 0;
+    double t_batch = 0, kl_sum = 0, kl_max = 0, flip_margin = 0;
+    long kl_n = 0, kl_flip = 0;
     for (int i = 0; i < N; ++i) {
         for (int s = 0; s < S; ++s) got[s].push_back(tok[s]);
         batch_inputs(e, B, G, tok, p);
@@ -10416,9 +10439,39 @@ static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::v
         if (ggml_backend_sched_graph_compute(e.sched, G.gf) != GGML_STATUS_SUCCESS) die("--bench-batch: the graph failed");
         ggml_backend_tensor_get(G.best, best.data(), 0, (size_t) S * sizeof(int32_t));
         t_batch += now_s() - a;
+        if (g_batch_kl) {                                    // each conversation's distribution against its solo one
+            const int64_t V = G.logits->ne[0];
+            std::vector<float> lg((size_t) V * S);
+            ggml_backend_tensor_get(G.logits, lg.data(), 0, lg.size() * sizeof(float));
+            std::vector<double> ls, lb;
+            for (int s = 0; s < S; ++s) {
+                log_softmax(solo_lg[s].data() + (size_t) i * V, V, ls);
+                log_softmax(lg.data() + (size_t) s * V, V, lb);
+                double kl = 0;
+                size_t a1 = 0, a2 = 0, b1 = 0;
+                for (int64_t v = 0; v < V; ++v) {
+                    kl += exp(ls[v]) * (ls[v] - lb[v]);
+                    if (ls[v] > ls[a1]) { a2 = a1; a1 = v; } else if (v != (int64_t) a1 && ls[v] > ls[a2]) a2 = v;
+                    if (lb[v] > lb[b1]) b1 = v;
+                }
+                if (a2 == a1) a2 = a1 == 0 ? 1 : 0;
+                kl_sum += kl;
+                kl_max = std::max(kl_max, kl);
+                ++kl_n;
+                if (a1 != b1) {
+                    ++kl_flip;
+                    flip_margin = std::max(flip_margin, exp(ls[a1]) - exp(ls[a2]));
+                }
+            }
+            for (int s = 0; s < S; ++s) best[s] = i + 1 < N ? solo[s][i + 1] : best[s];   // fed the solo text
+        }
         tok = best;
         for (int s = 0; s < S; ++s) ++p[s];
     }
+    if (g_batch_kl)
+        fprintf(stderr, "momoe-metal: --bench-batch KL against alone, on the solo text: mean %.6f, max %.6f over %ld tokens; "
+                "the top token differs at %ld (the largest solo lead of the top token over the next there: %.4f)\n",
+                kl_sum / std::max(1L, kl_n), kl_max, kl_n, kl_flip, flip_margin);
     int same_all = 0;
     for (int s = 0; s < S; ++s) {
         int same = 0;
