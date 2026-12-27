@@ -11389,23 +11389,26 @@ def main() -> int:
     # is not called - upstream_mac_setup runs it
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--family", choices=[f for f in FAMILIES if not FAMILIES[f].get("ready")] + list(GGML_FAMILIES)
-                    + list(MULTI_FILE_FAMILIES) + list(INKLING_FAMILIES), help="inkling2 = Inkling-2-Mini, qwen = Qwen3.8-Flash-Next, swift = Swift 1.5, coder = its "
-                                                             "Coder, unsloth = Unsloth's 4-bit files, qwen36 = "
-                                                             "Qwen3.6-35B-A3B (for 16-32 GB of RAM)")
-    ap.add_argument("--model", choices=model_choices())
-    ap.add_argument("--context", type=int)
+                    + list(MULTI_FILE_FAMILIES) + list(INKLING_FAMILIES), help="the model to install: qwen = Qwen3.8-Flash-Next, unsloth = Unsloth's files of it, "
+                         "qwen36 = Qwen3.6-35B-A3B, qwen4 = Qwen4-35B-A3B, gemma4 = Gemma 4, ...; `momoe models` lists "
+                         "every family this machine runs, with its sizes")
+    ap.add_argument("--model", choices=model_choices(),
+                    help="the size of the family's model (IQ3_XXS, UD-Q4_K_XL, ...); default: setup recommends one for "
+                         "this machine's memory")
+    ap.add_argument("--context", type=int,
+                    help="how many tokens of conversation the model can see at once (default: setup picks one that fits; "
+                         "longer leaves fewer experts on the graphics card)")
     ap.add_argument("--rope-scaling", choices=["none", "linear", "yarn"],
-                    help="the RoPE extension for a context past the model's trained 262144: linear (position "
-                         "interpolation) or yarn - llama.cpp's types. Omitted with a scaled context, the setup "
-                         "picks yarn; 'none' is refused for such a context")
+                    help="for a context longer than the model's trained 256K: how its positions are stretched to "
+                         "fit (yarn or linear). Left out, setup picks yarn")
     ap.add_argument("--rope-scale", type=float,
-                    help="the extension factor (default: the final context over the trained 262144, at least 1 - "
-                         "1.5 for 384K, 2 for 512K, 1 inside the trained range)")
+                    help="how far they are stretched (default: the context over 256K - 1.5 for 384K, 2 for 512K)")
     ap.add_argument("--kv", choices=["int8", "q4_0", "k8v4"],
-                    help="KV cache precision above 8K context: int8 (default), q4_0 (half the memory, a little less "
-                         "precise) or k8v4 (hybrid: INT8 K + 4-bit V, 816 B/cell)")
+                    help="how the conversation's memory (the KV cache) is stored past an 8K context: int8 (default), "
+                         "q4_0 (half the memory, slightly less exact), or k8v4 (in between)")
     ap.add_argument("--vision", choices=["yes", "no", "none", "gpu", "cpu"],
-                    help="let the model read images (yes = the encoder on the GPU)")
+                    help="let the model read pictures: yes (or gpu) = the image encoder on the graphics card, cpu = on the "
+                         "processor, no = text only")
     ap.add_argument("--vision-tokens", type=int, metavar="N",
                     help="the most image tokens a picture becomes (default 1024 with the encoder on the GPU, 300 on "
                          "the CPU): more reads small text and charts better, and takes longer to encode; remembered "
@@ -11423,25 +11426,27 @@ def main() -> int:
     ap.add_argument("--image-gpu-policy", choices=["auto", "keep", "shrink", "unload"],
                     help=argparse.SUPPRESS)
     ap.add_argument("--experimental-speed-projection", metavar="on|off|GGUF",
-                    help="EXPERIMENTAL, off by default: the control vector in data/experimental-speed-projection "
-                         "(or another GGUF) as a projection on layers 4-44; see docs/DETAILS.md")
+                    help="EXPERIMENTAL, off by default, Flash-Next only: despite its name it does not "
+                         "make the model faster - it is a control vector that makes it refuse far fewer requests "
+                         "(1 of 50 against 50 of 50 on its test set). That removes a safety behaviour: you are "
+                         "responsible for what the model writes with it on. docs/DETAILS.md")
     ap.add_argument("--port", type=int, help="the server's port (default: the one the install was set up with, 8080 for a new one)")
     ap.add_argument("--gpu", help="one GPU, numbered as nvidia-smi numbers them (AMD: as setup lists them) (default: asked when several can be "
                                   "used; with --setup it is saved, when starting it is for that start only)")
     ap.add_argument("--gpus", help="several GPUs sharing one model, as nvidia-smi numbers them (AMD: as setup lists "
                                    "them): \"0,2\", or \"all\" (every card that can); the first is the main one. "
                                    "Saved, also when starting (see docs/MULTI_GPU.md)")
-    ap.add_argument("--layer-split", help="with --gpus: where each later GPU's layers start (\"18\", \"16,32\"), one "
-                                          "rising number per GPU after the first - not layers per card; default "
-                                          "auto, placed from each GPU's free VRAM")
+    ap.add_argument("--layer-split", help="with --gpus: the layer each next card starts at (\"18\", or \"16,32\" for three cards) - not how "
+                         "many layers each card gets. Default: placed by each card's free memory")
     ap.add_argument("--helper-tier", action="store_true",
-                    help="with two different NVIDIA GPUs: the second one holds a second tier of experts under the main "
-                         "one's cache instead of running layers of its own - the experts it holds need no RAM "
-                         "(docs/SECOND_GPU.md). With --gpus, the main one first; otherwise the two best cards. Saved")
+                    help="with two different NVIDIA cards: the second keeps extra experts for the first one, instead of "
+                         "running layers of its own; those experts then need no RAM (docs/SECOND_GPU.md). With "
+                         "--gpus: the main card first; else the two best cards. Saved")
     ap.add_argument("--no-remote-expert-opt", action="store_true",
-                    help="with two or more GPUs: leave out --remote-expert-opt, which setup adds there (#578)")
-    ap.add_argument("--host", help="where the server listens: 127.0.0.1 = this PC only (default), 0.0.0.0 = all IPv4 "
-                                   "interfaces, :: = all IPv6 interfaces (issue #26; set --api-key too)")
+                    help="with two or more cards sharing a model: turn off a speed-up setup adds there "
+                         "(the second card's experts work with the first's; measured +63-132%% on two RTX 4090s)")
+    ap.add_argument("--host", help="where the server listens: 127.0.0.1 = this PC only (default), 0.0.0.0 = every IPv4 network, "
+                         ":: = every IPv6 network (set --api-key too)")
     ap.add_argument("--api-key", help="require this key from clients (recommended with --host 0.0.0.0 or --host ::); "
                                       "several keys: key1,key2")
     ap.add_argument("--save", action="store_true",
@@ -11484,16 +11489,14 @@ def main() -> int:
                          "Volta). 12 also runs with an older driver (Windows 528+, Linux 525+). docs/OLDER_GPUS.md")
     ap.add_argument("--check", action="store_true", help="only check this PC and exit")
     ap.add_argument("--restore-thinking", choices=["on", "off"],
-                    help="give an earlier answer that a client sends back without its thinking (Unsloth Studio) the "
-                         "server's own back, so the conversation cache reuses the prompt instead of reading it again "
-                         "after each message (\"restore_thinking\" in the config; default off, shown as false)")
+                    help="for an app that leaves the model's thinking out of earlier answers when it sends the "
+                         "conversation back (Unsloth Studio): the server puts it back, so it does not read the whole "
+                         "conversation again after each message (default off)")
     ap.add_argument("--draft", metavar="on|off|FILE",
-                    help="drafting (Momoe's ggml engine, and Inkling-2-Mini's drafter, opt-in: faster chat, not agent "
-                         "work): a draft layer proposes several tokens a step and the model keeps "
-                         "the ones it would have written (the answer stays the model's). Without this setup decides by "
-                         "what was measured, or asks; on / off: as you choose, kept in the config for later setup runs. "
-                         "With --gguf: FILE, the drafter to use (an MTP draft head, or the drafter file the model's "
-                         "family uses), instead of one found beside the model; off: none found beside it is used")
+                    help="drafting: a small helper guesses a few words ahead and the model checks them in one step - "
+                         "faster, and the answer stays the model's. Without this, setup decides by what was measured, or "
+                         "asks; on / off: your choice, kept for later setup runs. With --gguf: FILE, the drafter to use "
+                         "(not one found beside the model); off: none")
     ap.add_argument("--mmproj", metavar="FILE|none",
                     help="with --gguf: the image encoder (an mmproj GGUF) to use, instead of an mmproj*.gguf found "
                          "beside the model; none: no image encoder (text only)")
@@ -11508,21 +11511,18 @@ def main() -> int:
     ap.add_argument("--progress-file", metavar="FILE",
                     help="for a program: setup's steps and download / checking bytes, a JSON line each, appended to FILE")
     ap.add_argument("--leave-model-folder", action="store_true",
-                    help="write nothing into the folders of your own files (--gguf, --gguf-dir, --mmproj, --draft FILE): "
-                         "their finish marks, which keep the SHA-256 checks' results, go to <data folder>/marks/ "
-                         "instead of beside them (for an app that keeps the models in a folder of its own)")
+                    help="write nothing into the folders of your own files (--gguf, --gguf-dir, --mmproj, "
+                         "--draft FILE): setup's notes about them (which files it has already checked) go to its data "
+                         "folder instead - for an app that keeps its models in a folder of its own")
     ap.add_argument("--draft-vocab", choices=list(DRAFT_VOCABS),
-                    help="the draft layer's tokens: cjk = with Chinese, Japanese and Korean (default), en = English "
-                         "and code only (~110 MiB less VRAM, English answers 1-2%% faster), cyrillic = English, code "
-                         "and the Cyrillic script (Russian: 26%% more tokens a second), fr = English, "
-                         "code and French (French answers: 18%% more drafts accepted), latin = English, code and "
-                         "the Latin-script languages (German, Spanish, French, Polish: 8-12%% more tokens a "
-                         "second)")
+                    help="the words the drafter can guess: cjk = every language, with Chinese, Japanese and Korean "
+                         "(default); en = English and code (~110 MiB less graphics memory); cyrillic, fr or latin = "
+                         "English, code and that script or language (faster in it: Russian 26%%, French 18%% more "
+                         "guesses kept, German / Spanish / Polish 8-12%%)")
     ap.add_argument("--low-ram", choices=["auto", "on", "off", "resident", "mmap"], default="auto",
-                    help="read the model's experts from one file in its folder instead of copying them all into RAM "
-                         "(for a PC with a big GPU and little RAM); auto: when the experts would not fit the RAM. In "
-                         "this mode the experts the GPU does not hold are copied into RAM once when they fit (resident), "
-                         "else read through the OS file cache (mmap); resident / mmap force one of the two")
+                    help="for a PC with a big graphics card and little RAM: read the experts from the model file instead "
+                         "of copying them all into RAM. auto (default): only when they would not fit. resident = copy "
+                         "what fits into RAM once, mmap = always read through the system's file cache")
     ap.add_argument("--resident-budget-gib", type=float, metavar="N",
                     help="Unsloth's Flash-Next (UD-IQ4_XS, UD-Q4_K_XL) on a PC whose RAM cannot hold all its experts: how "
                          "many GiB of them stay in RAM (the most used); the rest are read from the file as needed. "
@@ -11532,21 +11532,20 @@ def main() -> int:
                     help="VRAM in MiB the engine leaves free for other programs (a game, another model; the engine's "
                          "default: 700); the expert cache takes that much less")
     ap.add_argument("--parallel", type=int, metavar="N",
-                    help="up to N requests decode together (batch slots, opt-in; default: one at a time, the others "
-                         "wait). Each slot takes VRAM from the expert cache; setup says what it recommends")
+                    help="how many requests are answered at the same time (default 1: the others wait their turn). Each "
+                         "one takes graphics memory from the expert cache; setup says what it recommends")
     ap.add_argument("--replicas", type=int, metavar="N",
-                    help="several GPUs: run N independent engines, each on its own equal group of the chosen cards (2 "
-                         "replicas on 4 cards = two 2-card engines), requests spread over them (opt-in; more total "
-                         "throughput for a model that fits fewer cards; each replica holds its own copy of the model)")
+                    help="with several cards: run N copies of the model, each on its own equal group of cards (2 on 4 "
+                         "cards = two 2-card copies), requests shared between them: more requests at once for a model "
+                         "that fits on fewer cards")
     ap.add_argument("--tail-skip", choices=["ask", "on", "off"], default="ask",
-                    help="Flash-Next models: skip a rarely weighted expert that is not on the GPU while writing (faster "
-                         "where experts are missed; answers change slightly). ask (default): setup asks, recommending "
-                         "an earlier config's choice, else on (off for Unsloth's files with every expert in RAM)")
+                    help="Flash-Next: while writing, skip a word's least important expert when it is not on the graphics "
+                         "card (faster; answers change slightly). ask (default): setup asks, recommending on (off for "
+                         "Unsloth's files with every expert in RAM)")
     ap.add_argument("--kv-streaming", choices=["auto", "on", "off"], default="auto",
-                    help="from a 64K context: keep the KV cache in RAM and only the attention's window in VRAM (more "
-                         "experts fit on the GPU); auto: when the RAM has room for it (Qwen3.6-35B-A3B and its "
-                         "fine-tunes: setup asks, as writing slows down past 32K tokens - or, from 128K with under "
-                         "9 GB of VRAM free, says it is needed)")
+                    help="from a 64K context: keep the conversation's memory in RAM and only the part being read on the "
+                         "graphics card, which leaves room for more experts there. auto (default): when the RAM has "
+                         "room (Qwen3.6 and its fine-tunes: setup asks, as writing slows down past 32K)")
     ap.add_argument("--backend", choices=["cuda", "hip", "sycl"],
                     help="cuda = NVIDIA (default), hip = AMD RX 7900 / 7800 / 7700 XT, RX 9060 XT / 9070 / AI PRO R9700 on "
                          "Linux or Windows (chosen by itself when the PC has no NVIDIA card Momoe can use), "

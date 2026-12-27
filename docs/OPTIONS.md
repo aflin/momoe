@@ -36,7 +36,7 @@ files other configs use stay; `--wipe` deletes those configs and files too; `--d
 | --- | --- | --- |
 | `--host HOST` | with `--save` | where the server listens: `127.0.0.1` (default, this PC only) or `0.0.0.0` (other devices too: give `--api-key` with it) |
 | `--api-key KEY` | with `--save` | clients must send this key (several: `key1,key2`); `--api-key "" --save` removes it |
-| `--draft-vocab cjk\|en\|cyrillic\|fr` | with `--save` | the draft layer's tokens (see setup's `--draft-vocab`) |
+| `--draft-vocab cjk\|en\|cyrillic\|fr` | with `--save` | the words the drafter can guess (see setup's `--draft-vocab`) |
 | `--vram-reserve-mib N` | with `--save` | Strata's engine: VRAM left free for other programs. Refused for `momoe-cuda` / `momoe-metal`: set `MOMOE_VRAM_MARGIN_MIB` / `MOMOE_METAL_MARGIN_MIB` in the config's `env` instead |
 | `--save` | | keep the four above in the config |
 | `--gpus 0,1` or `all`, `--layer-split K` | always | several GPUs for this model, as setup's (`--layer-split` only together with `--gpus`) |
@@ -58,16 +58,16 @@ its question. "Engine" says which engine's setup uses it: **Strata** (Strata's e
 
 | Option | Engine | What |
 | --- | --- | --- |
-| `--family NAME` | | `qwen` (Flash-Next), `swift`, `coder`, `unsloth` (Flash-Next's 4-bit files), `qwen36`, `qwen36-bartowski`, `ornith`, `kat-coder`, `bolt`, `glm53`, `ornith122`, `flint`, `lightning`, `gemma4`, `lfm25`, `lfm25-8b` |
+| `--family NAME` | | the model to install: `qwen` (Qwen3.8-Flash-Next), `unsloth` (Unsloth's files of it), `swift`, `coder`, `qwen36`, `ornith`, `kat-coder`, `qwen4`, `gemma4`, `glm53`, `deepseek41`, ... (`momoe models` lists every family this machine runs, with its sizes) |
 | `--model SIZE` | | the file size (quantization), for example `IQ3_XXS`, `UD-IQ4_XS`, `UD-Q4_K_XL` (`./setup.sh --help` lists them all) |
 | `--context N` | | the context in tokens (default: setup's choice for this machine) |
 | `--vision yes\|no\|gpu\|cpu` | | pictures (off unless asked for; `none` is `no`): download the image encoder. `yes`: setup picks where it runs; `gpu` / `cpu` choose that on Strata's engine. On the ggml path it runs on the GPU on a Mac and the Spark, else on the CPU |
 | `--vision-tokens N` | | the most tokens a picture becomes, 1 or more. Default: Strata's engine 1,024 with the encoder on the GPU, 300 on the CPU; the ggml path 300. The Qwen3.6 architecture at least 1,024, which it needs to read text; Gemma 4 at most 512 (a picture is read in one batch) |
-| `--draft-vocab cjk\|en\|cyrillic\|fr` | | the tokens the draft layer can propose: `cjk` (with Chinese, Japanese and Korean; Strata's engine's default), `en` (English and code: less VRAM; the default of the Qwen3.6 architecture on the ggml path, the only ggml models that use it), `cyrillic`, `fr` |
-| `--restore-thinking on\|off` | | an earlier answer a client sends back without its thinking (Unsloth Studio) gets the server's own back, so the prompt is reused instead of read again after each message (`"restore_thinking"` in the config; every config shows it, `false` unless this is `on`; a value set by hand is kept) |
-| `--kv int8\|q4_0\|k8v4` | Strata | the KV cache's precision above 8K context (default `int8`) |
-| `--rope-scaling none\|linear\|yarn`, `--rope-scale F` | Strata | a context past the trained 262,144 tokens |
-| `--experimental-speed-projection on\|off\|GGUF` | Strata | EXPERIMENTAL, off by default: the speed control vector ([DETAILS.md](DETAILS.md#experimental-speed-projection-experimental-off-by-default)) |
+| `--draft-vocab cjk\|en\|cyrillic\|fr\|latin` | | the words the drafter can guess: `cjk` = every language, with Chinese, Japanese and Korean (Strata's engine's default); `en` = English and code (less graphics memory; the default for the Qwen3.6 family on the ggml engine); `cyrillic`, `fr`, `latin` = English, code and that script or language (faster in it) |
+| `--restore-thinking on\|off` | | for an app that leaves the model's thinking out of earlier answers when it sends the conversation back (Unsloth Studio): the server puts it back, so it does not read the whole conversation again after each message (default off; `"restore_thinking"` in the config) |
+| `--kv int8\|q4_0\|k8v4` | Strata | how the conversation's memory (the KV cache) is stored past an 8K context: `int8` (default), `q4_0` (half the memory, slightly less exact), `k8v4` (in between) |
+| `--rope-scaling none\|linear\|yarn`, `--rope-scale F` | Strata | for a context longer than the trained 256K: how the model's positions are stretched to fit, and how far (left out: `yarn`, by the context over 256K) |
+| `--experimental-speed-projection on\|off\|GGUF` | Strata | EXPERIMENTAL, off by default, Flash-Next only. Despite its name it does not make the model faster: it is a control vector that makes it refuse far fewer requests, which removes a safety behaviour; you are responsible for what the model writes with it on ([DETAILS.md](DETAILS.md#experimental-speed-projection-experimental-off-by-default)) |
 
 ### GPUs
 
@@ -75,9 +75,9 @@ its question. "Engine" says which engine's setup uses it: **Strata** (Strata's e
 | --- | --- | --- |
 | `--gpu N` | | one GPU, as `nvidia-smi` numbers them (AMD: as setup lists them). Default: Strata's engine asks when there are several; the ggml path takes the card with the most memory |
 | `--gpus 0,1` or `all` | | several GPUs for one model, the main one first ([MULTI_GPU.md](MULTI_GPU.md)) |
-| `--layer-split K[,K2]` | | with `--gpus`: the first layer of each later GPU, rising (default: placed from each card's free VRAM) |
-| `--helper-tier` | | two NVIDIA GPUs: the second holds a second tier of experts instead of layers of its own ([README](../README.md#two-cards)). Strata's engine picks the two best cards; the ggml path needs them named: `--gpus MAIN,HELPER` |
-| `--no-remote-expert-opt` | Strata | with two or more GPUs: leave out `--remote-expert-opt`, which setup adds there |
+| `--layer-split K[,K2]` | | with `--gpus`: the layer each next card starts at (`18`, or `16,32` for three cards), not how many layers each gets (default: placed by each card's free memory) |
+| `--helper-tier` | | two NVIDIA cards: the second keeps extra experts for the first, instead of running layers of its own ([README](../README.md#two-cards)). Strata's engine picks the two best cards; the ggml path needs them named: `--gpus MAIN,HELPER` |
+| `--no-remote-expert-opt` | Strata | with two or more cards sharing a model: turn off a speed-up setup adds there (the second card's experts work with the first's) |
 | `--cuda 12\|13\|auto` | Strata | the CUDA toolkit of the engine (default `auto`: 13; 12 for older cards, [OLDER_GPUS.md](OLDER_GPUS.md)) |
 | `--backend cuda\|hip\|sycl` | Strata | NVIDIA (default), AMD ([AMD_HIP.md](AMD_HIP.md); chosen by itself when there is no usable NVIDIA card), Intel Arc (experimental, its own setup) |
 | `--vram-reserve-mib N` | Strata | VRAM left free for other programs (the engine's default: 700) |
@@ -86,11 +86,11 @@ its question. "Engine" says which engine's setup uses it: **Strata** (Strata's e
 
 | Option | Engine | What |
 | --- | --- | --- |
-| `--low-ram auto\|on\|off\|resident\|mmap` | Strata | read the experts from one file instead of copying them all into RAM (default `auto`: when they would not fit the RAM) |
+| `--low-ram auto\|on\|off\|resident\|mmap` | Strata | for a PC with a big graphics card and little RAM: read the experts from the model file instead of copying them all into RAM (`auto`, the default: only when they would not fit) |
 | `--resident-budget-gib N` | Strata | Unsloth's Flash-Next (UD-IQ4_XS, UD-Q4_K_XL) when the RAM cannot hold all its experts: how many GiB of them stay in RAM (the most used); the rest are read from the file as needed. Default: the RAM less 24 GB (40 on a 64 GB PC); a larger number is used, with a warning |
-| `--kv-streaming auto\|on\|off` | Strata | from 64K context: the KV cache in RAM, only the attention's window in VRAM (default `auto`) |
-| `--parallel N` | Strata | up to N requests decode together (opt-in; each takes VRAM from the expert cache) |
-| `--replicas N` | Strata | several GPUs: N independent engines, requests spread over them |
+| `--kv-streaming auto\|on\|off` | Strata | from a 64K context: keep the conversation's memory in RAM and only the part being read on the graphics card, which leaves room for more experts there (default `auto`) |
+| `--parallel N` | Strata | how many requests are answered at the same time (default 1; each takes graphics memory from the expert cache) |
+| `--replicas N` | Strata | with several cards: N copies of the model, each on its own group of cards, sharing the requests |
 
 ### The server and the files
 
@@ -103,8 +103,8 @@ its question. "Engine" says which engine's setup uses it: **Strata** (Strata's e
 | `--models-dir DIR` | | where the GGUF files go (default: the data folder's `models/`) |
 | `--gguf-dir DIR` | | use GGUF files you already have (a folder with every shard): checked, never downloaded or deleted |
 | `--mmproj FILE\|none` | | with `--gguf`: the image encoder to use, not an `mmproj*.gguf` found beside the model (pictures on, as `--vision yes`, unless `--vision` says otherwise); `none`: text only |
-| `--draft on\|off\|FILE` | | drafting on or off (where it is opt-in or measured); with `--gguf`: `FILE`, the drafter to use instead of one found beside the model, and `off` takes none from there |
-| `--leave-model-folder` | | write nothing into the folders of your own files: their finish marks (with the SHA-256 results) go to `<data folder>/marks/` |
+| `--draft on\|off\|FILE` | | drafting: a small helper guesses a few words ahead and the model checks them in one step (faster; the answer stays the model's). Default: setup decides by what was measured; with `--gguf`: `FILE`, the drafter to use, and `off` none |
+| `--leave-model-folder` | | write nothing into the folders of your own files: setup's notes about them (which files it has already checked) go to its data folder instead |
 | `--source auto\|huggingface\|modelscope` | | where the files come from (default `auto`: Hugging Face) |
 | `--yes` | | the recommended answers, no questions |
 | `--no-start` | | install only |
