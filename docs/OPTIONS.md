@@ -87,7 +87,7 @@ its question. "Engine" says which engine's setup uses it: **Strata** (Strata's e
 | Option | Engine | What |
 | --- | --- | --- |
 | `--low-ram auto\|on\|off\|resident\|mmap` | Strata | read the experts from one file instead of copying them all into RAM (default `auto`: when they would not fit the RAM) |
-| `--resident-budget-gib N` | Strata | UD-Q4_K_XL, UD-IQ4_XS: the GiB of experts kept in RAM |
+| `--resident-budget-gib N` | Strata | Unsloth's Flash-Next (UD-IQ4_XS, UD-Q4_K_XL) when the RAM cannot hold all its experts: how many GiB of them stay in RAM (the most used); the rest are read from the file as needed. Default: the RAM less 24 GB (40 on a 64 GB PC); a larger number is used, with a warning |
 | `--kv-streaming auto\|on\|off` | Strata | from 64K context: the KV cache in RAM, only the attention's window in VRAM (default `auto`) |
 | `--parallel N` | Strata | up to N requests decode together (opt-in; each takes VRAM from the expert cache) |
 | `--replicas N` | Strata | several GPUs: N independent engines, requests spread over them |

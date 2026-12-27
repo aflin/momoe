@@ -11524,8 +11524,10 @@ def main() -> int:
                          "this mode the experts the GPU does not hold are copied into RAM once when they fit (resident), "
                          "else read through the OS file cache (mmap); resident / mmap force one of the two")
     ap.add_argument("--resident-budget-gib", type=float, metavar="N",
-                    help="UD-Q4_K_XL, UD-IQ4_XS: the GiB of its experts kept in RAM (default: the RAM less 24 GB, 40 on 64 GB; "
-                         "more is kept as you choose, with a note)")
+                    help="Unsloth's Flash-Next (UD-IQ4_XS, UD-Q4_K_XL) on a PC whose RAM cannot hold all its experts: how "
+                         "many GiB of them stay in RAM (the most used); the rest are read from the file as needed. "
+                         "Default: the RAM less 24 GB for the system, the engine and the file cache (40 on a 64 GB PC). "
+                         "A larger number is used as given, with a warning")
     ap.add_argument("--vram-reserve-mib", type=int, metavar="N",
                     help="VRAM in MiB the engine leaves free for other programs (a game, another model; the engine's "
                          "default: 700); the expert cache takes that much less")
