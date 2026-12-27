@@ -4838,7 +4838,8 @@ static ggml_tensor * ple_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, L
 // the PLE rows of T tokens at p0.. (e.tok_at holds the earlier ones), read from the table and converted to f32:
 // [T, ple_heads * ple_dim]. Each token hashes the n-grams ending at it (2..ngram tokens); an EOS before it cuts its
 // context, a position before the start reads as EOS (llama.cpp's llm_graph_input_qwen4exp_ple)
-static void ple_rows(Engine & e, const int32_t * toks, int T, int p0, std::vector<float> & out) {
+static void ple_rows(Engine & e, const int32_t * toks, int T, int p0, std::vector<float> & out,
+                     const std::vector<int32_t> * hist = nullptr) {   // (hist: the earlier tokens, else e.tok_at)
     Model & m = e.m;
     const int n = m.ple_ngram, H = m.ple_heads;
     out.resize((size_t) T * H * m.ple_dim);
@@ -4850,7 +4851,7 @@ static void ple_rows(Engine & e, const int32_t * toks, int T, int p0, std::vecto
         bool cut = false;
         for (int s = 1; s < n; ++s) {
             const int pos = p0 + i - s;
-            const int64_t t = cut || pos < 0 ? -1 : pos >= p0 ? toks[pos - p0] : e.tok_at[pos];
+            const int64_t t = cut || pos < 0 ? -1 : pos >= p0 ? toks[pos - p0] : hist ? (*hist)[pos] : e.tok_at[pos];
             cut = cut || t < 0 || t == m.ple_eos;
             ctx[s] = cut ? m.ple_eos : t;
         }
@@ -9589,15 +9590,16 @@ struct BatchBufs {
     ggml_context * c = nullptr;
     ggml_backend_buffer_t buf = nullptr;
     int S = 0, R = 0;
-    std::vector<ggml_tensor *> k, v, conv, ssm;              // per layer (nullptr where the layer has none)
+    std::vector<ggml_tensor *> k, v, conv, ssm, ple;         // per layer (nullptr where the layer has none)
 };
 
 static bool batch_model_ok(const Model & m) {
-    if (m.qwen4 || m.nemo || m.glm5 || m.lfm || m.gemma4 || m.ling || m.ds41 || m.giga || m.hy4 || m.nc || m.mm3 || m.flint)
+    if (m.nemo || m.glm5 || m.lfm || m.gemma4 || m.ling || m.ds41 || m.giga || m.hy4 || m.nc || m.mm3 || m.flint)
         return false;
-    for (const auto & L : m.layers)                          // (the layer kinds the slots' graph is written for)
-        if (L.idx_k || L.wqkv_gate || L.ssm_beta_alpha || L.swa ||
-            (L.recurrent ? !L.wqkv || !L.wgate : !L.wq || !L.q_norm || !L.k_norm)) return false;
+    for (const auto & L : m.layers)                          // (the layer kinds the slots' graph is written for; qwen4exp:
+        if (L.idx_k || L.swa ||                              // its fused delta-net products, its PLE layer)
+            (L.recurrent ? !(L.wqkv_gate || (L.wqkv && L.wgate)) || !(L.ssm_beta_alpha || (L.ssm_beta && L.ssm_alpha))
+                         : !L.wq || !L.q_norm || !L.k_norm)) return false;
     return true;
 }
 
@@ -9605,15 +9607,17 @@ static bool batch_alloc(Engine & e, BatchBufs & B, int S, int R, bool or_die = t
     Model & m = e.m;
     B.S = S;
     B.R = R;
-    ggml_init_params ip = {ggml_tensor_overhead() * (4 * (size_t) m.n_layer + 8), nullptr, true};
+    ggml_init_params ip = {ggml_tensor_overhead() * (5 * (size_t) m.n_layer + 8), nullptr, true};
     B.c = ggml_init(ip);
     B.k.assign(m.n_layer, nullptr);
     B.v.assign(m.n_layer, nullptr);
     B.conv.assign(m.n_layer, nullptr);
     B.ssm.assign(m.n_layer, nullptr);
+    B.ple.assign(m.n_layer, nullptr);
     const int64_t W = (int64_t) m.head_dim * m.n_head_kv;
     for (int il = 0; il < m.n_layer; ++il) {
         Layer & L = m.layers[il];
+        if (L.ple_state) B.ple[il] = ggml_new_tensor_1d(B.c, GGML_TYPE_F32, ggml_nelements(L.ple_state) * S);   // (qwen4exp)
         if (L.recurrent) {
             B.conv[il] = ggml_new_tensor_1d(B.c, GGML_TYPE_F32, ggml_nelements(L.conv_state) * S);
             B.ssm[il] = ggml_new_tensor_1d(B.c, GGML_TYPE_F32, ggml_nelements(L.ssm_state) * S);
@@ -9645,6 +9649,11 @@ static void batch_move(Engine & e, BatchBufs & B, int b, int len, bool to = true
     Model & m = e.m;
     for (int il = 0; il < m.n_layer; ++il) {
         Layer & L = m.layers[il];
+        if (B.ple[il]) {
+            const size_t np = ggml_nbytes(L.ple_state);
+            if (to) copy_bytes(L.ple_state, 0, B.ple[il], (size_t) b * np, np);
+            else copy_bytes(B.ple[il], (size_t) b * np, L.ple_state, 0, np);
+        }
         if (L.recurrent) {
             const size_t nc = ggml_nbytes(L.conv_state), ns = ggml_nbytes(L.ssm_state);
             if (to) {
@@ -9674,6 +9683,10 @@ static void batch_block_copy(Engine & e, BatchBufs & B, int from, int to, int le
     Model & m = e.m;
     for (int il = 0; il < m.n_layer; ++il) {
         Layer & L = m.layers[il];
+        if (B.ple[il]) {
+            const size_t np = ggml_nbytes(L.ple_state);
+            copy_bytes(B.ple[il], (size_t) from * np, B.ple[il], (size_t) to * np, np);
+        }
         if (L.recurrent) {
             const size_t nc = ggml_nbytes(L.conv_state), ns = ggml_nbytes(L.ssm_state);
             copy_bytes(B.conv[il], (size_t) from * nc, B.conv[il], (size_t) to * nc, nc);
@@ -9698,6 +9711,10 @@ static void batch_block_swap(Engine & e, BatchBufs & B, int a, int la, int b, in
     };
     for (int il = 0; il < m.n_layer; ++il) {
         Layer & L = m.layers[il];
+        if (B.ple[il]) {
+            const size_t np = ggml_nbytes(L.ple_state);
+            swap_range(B.ple[il], (size_t) a * np, np, (size_t) b * np, np);
+        }
         if (L.recurrent) {
             const size_t nc = ggml_nbytes(L.conv_state), ns = ggml_nbytes(L.ssm_state);
             swap_range(B.conv[il], (size_t) a * nc, nc, (size_t) b * nc, nc);
@@ -9751,11 +9768,26 @@ static ggml_tensor * batch_delta(Engine & e, ggml_context * c, ggml_cgraph * gf,
     Layer & L = m.layers[il];
     const int hk = m.ssm_state, nk = m.ssm_groups, nv = m.ssm_dt_rank, hv = m.ssm_inner / nv;
     const int conv_ch = m.ssm_inner + 2 * nk * hk;
-    ggml_tensor * qkv0 = ggml_mul_mat(c, L.wqkv, x);                  // [conv_ch, n]
-    ggml_tensor * z = ggml_mul_mat(c, L.wgate, x);
+    ggml_tensor * qkv0, * z, * beta0, * alpha0;
+    if (L.wqkv_gate) {                                       // (qwen4exp: one product, the qkv rows then the gate's)
+        ggml_tensor * qz = ggml_mul_mat(c, L.wqkv_gate, x);
+        qkv0 = ggml_cont(c, ggml_view_2d(c, qz, conv_ch, n, qz->nb[1], 0));
+        z = ggml_cont(c, ggml_view_2d(c, qz, m.ssm_inner, n, qz->nb[1], ggml_row_size(qz->type, conv_ch)));
+    } else {
+        qkv0 = ggml_mul_mat(c, L.wqkv, x);                   // [conv_ch, n]
+        z = ggml_mul_mat(c, L.wgate, x);
+    }
+    if (L.ssm_beta_alpha) {                                  // (the beta rows, then alpha's)
+        ggml_tensor * ba = ggml_mul_mat(c, L.ssm_beta_alpha, x);
+        beta0 = ggml_cont(c, ggml_view_2d(c, ba, nv, n, ba->nb[1], 0));
+        alpha0 = ggml_cont(c, ggml_view_2d(c, ba, nv, n, ba->nb[1], ggml_row_size(ba->type, nv)));
+    } else {
+        beta0 = ggml_mul_mat(c, L.ssm_beta, x);
+        alpha0 = ggml_mul_mat(c, L.ssm_alpha, x);
+    }
     ggml_tensor * qkv = ggml_reshape_3d(c, qkv0, conv_ch, 1, n);       // one token of each of n sequences
-    ggml_tensor * beta = ggml_sigmoid(c, ggml_reshape_4d(c, ggml_mul_mat(c, L.ssm_beta, x), 1, nv, 1, n));
-    ggml_tensor * alpha = ggml_reshape_3d(c, ggml_mul_mat(c, L.ssm_alpha, x), nv, 1, n);
+    ggml_tensor * beta = ggml_sigmoid(c, ggml_reshape_4d(c, beta0, 1, nv, 1, n));
+    ggml_tensor * alpha = ggml_reshape_3d(c, alpha0, nv, 1, n);
     ggml_tensor * g = ggml_mul(c, ggml_softplus(c, ggml_add(c, alpha, L.ssm_dt)), L.ssm_a);
     g = ggml_reshape_4d(c, g, 1, nv, 1, n);
     ggml_tensor * cst = ggml_reshape_3d(c, ggml_view_1d(c, B.conv[il], (int64_t) (m.ssm_conv - 1) * conv_ch * n, 0),
@@ -9779,13 +9811,52 @@ static ggml_tensor * batch_delta(Engine & e, ggml_context * c, ggml_cgraph * gf,
                                      ggml_row_size(r->type, (int64_t) hv * nv), 0);
     ggml_tensor * ns = ggml_view_1d(c, r, D * n, ggml_row_size(r->type, (int64_t) hv * nv * n));
     ggml_build_forward_expand(gf, ggml_cpy(c, ns, sv));              // every sequence's new state, in its place
-    ggml_tensor * o = ggml_mul(c, norm(c, out, L.ssm_norm, m.rms_eps), ggml_silu(c, ggml_reshape_4d(c, z, hv, nv, 1, n)));
+    ggml_tensor * z4 = ggml_reshape_4d(c, z, hv, nv, 1, n);
+    ggml_tensor * o = ggml_mul(c, norm(c, out, L.ssm_norm, m.rms_eps), m.qwen4 ? ggml_sigmoid(c, z4) : ggml_silu(c, z4));
     o = ggml_reshape_2d(c, o, (int64_t) hv * nv, n);
     return ggml_mul_mat(c, L.ssm_out, o);
 }
 
+static ggml_tensor * batch_ple(Engine & e, ggml_context * c, ggml_cgraph * gf, BatchBufs & B, Layer & L, int il,
+                               ggml_tensor * emb, ggml_tensor * hidden, int n) {
+    Model & m = e.m;
+    const int64_t hc_dim = (int64_t) m.hc * m.n_embd;
+    ggml_tensor * key = ggml_mul_mat(c, L.ple_key, emb);
+    ggml_tensor * value = ggml_mul_mat(c, L.ple_value, emb);
+    auto gnorm = [&](ggml_tensor * x, ggml_tensor * w) {
+        return ggml_mul(c, ggml_rms_norm(c, ggml_reshape_3d(c, x, m.n_embd, m.hc, n), m.rms_eps),
+                        ggml_reshape_2d(c, w, m.n_embd, m.hc));
+    };
+    key = gnorm(key, L.ple_norm_key);
+    ggml_tensor * query = gnorm(hidden, L.ple_norm_query);
+    ggml_tensor * sc = ggml_scale(c, ggml_sum_rows(c, ggml_mul(c, key, query)), 1.0f / sqrtf((float) m.n_embd));
+    ggml_tensor * mag = ggml_sqrt(c, ggml_clamp(c, ggml_abs(c, sc), 1e-6f, INFINITY));
+    ggml_tensor * gate = ggml_sigmoid(c, ggml_mul(c, ggml_sgn(c, sc), mag));
+    ggml_tensor * v3 = ggml_repeat_4d(c, ggml_reshape_3d(c, value, m.n_embd, 1, n), m.n_embd, m.hc, n, 1);
+    ggml_tensor * gated = ggml_mul(c, v3, gate);
+    ggml_tensor * nrm = ggml_reshape_2d(c, gnorm(ggml_reshape_2d(c, gated, hc_dim, n), L.ple_norm_conv), hc_dim, n);
+    const int64_t kern = m.ple_kernel, dil = m.ple_ngram, hist = (kern - 1) * dil;
+    ggml_tensor * st = ggml_reshape_3d(c, ggml_view_1d(c, B.ple[il], hist * hc_dim * n, 0), hist, hc_dim, n);
+    ggml_tensor * padded = ggml_concat(c, st, ggml_reshape_3d(c, ggml_cont(c, ggml_transpose(c, nrm)), 1, hc_dim, n), 0);
+    ggml_tensor * tail = ggml_view_3d(c, padded, hist, hc_dim, n, padded->nb[1], padded->nb[2], ggml_row_size(padded->type, 1));
+    ggml_build_forward_expand(gf, ggml_cpy(c, tail, st));
+    ggml_tensor * co = nullptr;
+    for (int64_t k = 0; k < kern; ++k) {                     // each block's one new position
+        const int64_t start = hist - (kern - 1 - k) * dil;
+        ggml_tensor * col = ggml_view_3d(c, padded, 1, hc_dim, n, padded->nb[1], padded->nb[2], ggml_row_size(padded->type, start));
+        ggml_tensor * sh = ggml_reshape_2d(c, ggml_cont(c, col), hc_dim, n);
+        ggml_tensor * wk = ggml_cont(c, ggml_view_2d(c, L.ple_conv1d, 1, hc_dim, L.ple_conv1d->nb[1], k * L.ple_conv1d->nb[0]));
+        wk = ggml_reshape_1d(c, wk, hc_dim);
+        if (wk->type != GGML_TYPE_F32) wk = ggml_cast(c, wk, GGML_TYPE_F32);
+        ggml_tensor * term = ggml_mul(c, sh, wk);
+        co = co ? ggml_add(c, co, term) : term;
+    }
+    co = ggml_reshape_3d(c, ggml_cont(c, ggml_silu(c, co)), m.n_embd, m.hc, n);
+    return ggml_add(c, hidden, ggml_add(c, gated, co));
+}
+
 struct BatchGraph { ggml_context * c = nullptr; ggml_cgraph * gf = nullptr; Inputs in; ggml_tensor * best = nullptr,
-                    * logits = nullptr, * on_cpu = nullptr, * on_gpu = nullptr; int n = 0, n_kv = 0;
+                    * logits = nullptr, * on_cpu = nullptr, * on_gpu = nullptr, * ple_in = nullptr; int n = 0, n_kv = 0;
                     ggml_backend_sched_t sched = nullptr; };   // (its own scheduler: one rewrites the graph it allocates)
 
 static const bool g_batch_kl = getenv("MOMOE_BATCH_KL") != nullptr;   // --bench-batch: each conversation fed its solo
@@ -9831,15 +9902,35 @@ static void batch_build(Engine & e, BatchBufs & B, BatchGraph & G, int n, int n_
         G.on_cpu = x;
         x = G.on_gpu = ggml_scale(c, x, 1.0f);
     }
-    for (int il = 0; il < m.n_layer; ++il) {
-        Layer & L = m.layers[il];
-        ggml_tensor * h = norm(c, x, L.attn_norm, m.rms_eps);
-        h = L.recurrent ? batch_delta(e, c, gf, B, il, h, n) : batch_attn(e, c, gf, B, il, h, in, n, n_kv);
-        x = ggml_add(c, h, x);
-        ggml_tensor * pn = norm(c, x, L.post_norm, m.rms_eps);
-        x = ggml_add(c, moe_layer(e, c, gf, il, pn, n, nullptr, nullptr), x);
+    if (m.qwen4) {                                           // (as build_forward: hc streams, PLE, the final mixer)
+        if (m.ple_layer >= 0) {
+            G.ple_in = ggml_new_tensor_2d(c, GGML_TYPE_F32, (int64_t) m.ple_dim * m.ple_heads, n);
+            ggml_set_input(G.ple_in);
+        }
+        ggml_tensor * res = ggml_repeat_4d(c, ggml_reshape_3d(c, x, m.n_embd, 1, n), m.n_embd, m.hc, n, 1);
+        for (int il = 0; il < m.n_layer; ++il) {
+            Layer & L = m.layers[il];
+            if (il == m.ple_layer) res = batch_ple(e, c, gf, B, L, il, G.ple_in, res, n);
+            ggml_tensor * inject = nullptr;
+            ggml_tensor * h = hc_mix(e, c, res, L.hc_attn_norm, L.hc_attn_down, L.hc_attn_up, L.hc_attn_inject, &inject);
+            h = L.recurrent ? batch_delta(e, c, gf, B, il, h, n) : batch_attn(e, c, gf, B, il, h, in, n, n_kv);
+            res = hc_combine(e, c, res, h, inject);
+            ggml_tensor * f = hc_mix(e, c, res, L.hc_ffn_norm, L.hc_ffn_down, L.hc_ffn_up, L.hc_ffn_inject, &inject);
+            f = moe_layer(e, c, gf, il, f, n, nullptr, nullptr);
+            res = hc_combine(e, c, res, f, inject);
+        }
+        x = hc_mix(e, c, res, m.hc_head_norm, m.hc_head_down, m.hc_head_up, nullptr, nullptr);
+    } else {
+        for (int il = 0; il < m.n_layer; ++il) {
+            Layer & L = m.layers[il];
+            ggml_tensor * h = norm(c, x, L.attn_norm, m.rms_eps);
+            h = L.recurrent ? batch_delta(e, c, gf, B, il, h, n) : batch_attn(e, c, gf, B, il, h, in, n, n_kv);
+            x = ggml_add(c, h, x);
+            ggml_tensor * pn = norm(c, x, L.post_norm, m.rms_eps);
+            x = ggml_add(c, moe_layer(e, c, gf, il, pn, n, nullptr, nullptr), x);
+        }
+        x = norm(c, x, m.out_norm, m.rms_eps);
     }
-    x = norm(c, x, m.out_norm, m.rms_eps);
     G.logits = ggml_mul_mat(c, m.output, x);
     if (logits || g_batch_kl) ggml_set_output(G.logits);
     G.best = ggml_argmax(c, G.logits);                               // [n]: each conversation's next token (greedy)
@@ -9859,8 +9950,19 @@ static void batch_build(Engine & e, BatchBufs & B, BatchGraph & G, int n, int n_
 
 // a step's inputs: block b feeds tok[b] at cell p[b] (its RoPE position cell + rope_delta[b]: pictures before it)
 static void batch_inputs(Engine & e, BatchBufs & B, BatchGraph & G, const std::vector<int32_t> & tok,
-                         const std::vector<int> & p, const std::vector<int> * rope_delta = nullptr) {
+                         const std::vector<int> & p, const std::vector<int> * rope_delta = nullptr,
+                         const std::vector<const std::vector<int32_t> *> * hist = nullptr) {
     const int n = G.n, n_kv = G.n_kv, R = B.R;
+    if (G.ple_in) {                                          // (qwen4exp) each block's token's PLE row, from its own
+        if (!hist) die("batch slots: the PLE rows need each conversation's tokens");   // tokens before it
+        const size_t W = (size_t) e.m.ple_dim * e.m.ple_heads;
+        std::vector<float> rows(W * n), one;
+        for (int b = 0; b < n; ++b) {
+            ple_rows(e, &tok[b], 1, p[b], one, (*hist)[b]);
+            std::copy(one.begin(), one.end(), rows.begin() + (size_t) b * W);
+        }
+        ggml_backend_tensor_set(G.ple_in, rows.data(), 0, rows.size() * sizeof(float));
+    }
     ggml_backend_tensor_set(G.in.tokens, tok.data(), 0, (size_t) n * sizeof(int32_t));
     std::vector<int32_t> pos((size_t) n * 4, 0);
     for (int b = 0; b < n; ++b) {
@@ -10000,6 +10102,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
             live = S.toks;
             kv = live;
             last_h.clear();
+            if (m.ple_layer >= 0) e.tok_at = S.toks;         // (qwen4exp: the PLE rows' token history)
         }
         const int last = n_active - 1;
         if (S.block != last) {                               // the last busy block takes its place; it keeps its own
@@ -10049,14 +10152,16 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
         }
         std::vector<int32_t> tok(n_active);
         std::vector<int> pos(n_active), delta(n_active);
+        std::vector<const std::vector<int32_t> *> hist(n_active);
         for (int b = 0; b < n_active; ++b) {
             const Slot & S = slots[block_slot[b]];
             tok[b] = S.next;
             pos[b] = S.len;
             delta[b] = S.rope_delta;
+            hist[b] = &S.toks;
         }
         const double a = now_s();
-        batch_inputs(e, B, SG, tok, pos, &delta);
+        batch_inputs(e, B, SG, tok, pos, &delta, &hist);
         slot_t_in += now_s() - a;
         if (ggml_backend_sched_graph_compute(SG.sched, SG.gf) != GGML_STATUS_SUCCESS) die("batch slots: a step failed");
         std::vector<int32_t> best(n_active);
@@ -10280,6 +10385,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
                     live = kv = block_toks[kb];
                     last_h.clear();
                 }
+                if (m.ple_layer >= 0) e.tok_at = live;       // (qwen4exp: the PLE rows' token history)
                 block_used[kb] = now_s();
                 fprintf(stderr, "momoe serve: a slot's conversation continues from %zu tokens (%s, copied back in %.1f ms)\n",
                         live.size(), at_ck ? "its turn checkpoint" : "its end", 1000 * (now_s() - tk));
