@@ -1,6 +1,6 @@
 # engine-q4: Qwen4-35B-A3B's engine
 
-This is upstream Strata's engine source from version 0.2.33 (`engine/` at the v0.2.33 tag), copied as it is. It's used for one model: Qwen4-35B-A3B on a separate NVIDIA card. MoMoE's own engine (the top-level `src/`) still runs every other model.
+This is upstream Strata's engine source from version 0.2.44 (`engine/` at the v0.2.44 tag), copied as it is (one change: the GPU code compressed for size, `cmake/backends/cuda.cmake`). It's used for one model: Qwen4-35B-A3B on a separate NVIDIA card. MoMoE's own engine (the top-level `src/`) still runs every other model.
 
 Setup compiles it at Qwen4's model shape (`-DSTRATA_GEOMETRY=q4_lite`) into `engine/momoe-q4`, and only when Qwen4 is installed. It reads Unsloth's GGUF after a one-time conversion: a trunk view of the first file beside the model (12-24 GB, by size), a small pack, an expert profile, and the model's own draft layer packed for drafting (about 0.6 GB). The conversion uses upstream's tools in `tools/`, which use the gguf-py in `third_party/strata-gguf-py`; `data/draft_vocab.bin` is the draft layer's token subset.
 
@@ -8,12 +8,24 @@ Measured on an RTX 4070 Ti (32K context, the server's benchmark; 0.2.29 on 2026-
 
 | Size | Chat | Agent | 4K prompt | 16K prompt |
 |---|---|---|---|---|
+| UD-Q4_K_XL, drafting (0.2.44, 2026-12-27) | 119.9 | 141.1 | 4,516 | 5,377 |
+| UD-Q4_K_XL, drafting (0.2.33, the same day) | 117.4 | 143.3 | 3,977 | 4,626 |
+| UD-Q4_K_XL, no drafting (0.2.44, 2026-12-27) | 96.5 | 101.9 | 4,622 | 5,543 |
+| UD-Q4_K_XL, no drafting (0.2.33, the same day) | 95.1 | 104.3 | 4,038 | 4,713 |
 | UD-Q4_K_XL, drafting (0.2.33, 2026-12-16) | 114.9 | 143.0 | 3,872 | 4,530 |
 | UD-Q4_K_XL, drafting | 117.1 | 137.4 | 3,920 | 4,531 |
 | UD-Q4_K_XL, no drafting | 94.7 | 103.3 | 4,055 | 4,689 |
 | UD-IQ4_XS, drafting | 143.4 | 169.7 | 4,242 | 4,901 |
 | UD-IQ3_XXS, drafting | 158.5 | 178.8 | 4,446 | 5,086 |
 | UD-Q4_K_XL on momoe-cuda | 52.6 | 57 | 1,710 | 1,983 |
+
+0.2.44 does not give 0.2.33's exact results: on the quality text set, with the experts on the CPU (the tool's fixed
+setup), the same top token at 93.2% of 4,995 positions, KL 0.047, perplexity 6.320 against 6.298; with the experts on
+the GPU 94.1%, KL 0.052, 6.350 against 6.357. That is the size of the difference between one build's own CPU and GPU
+expert paths (KL 0.043 in 0.2.33, 0.048 in 0.2.44), so it reads as other arithmetic, not lost quality (no Q8 reference
+was on the machine to say which is closer). Several requests at once (`"parallel": 4`, the engine's `--batch 4`; 4
+clients, no drafting): 105.2 tok/s in all against 82.9 one at a time (0.2.33: 95.2 against 84.9); with the slots set a
+request alone wrote 92.9 tok/s and read a 4K prompt at 2,676 tok/s.
 
 Without drafting, 0.2.33 gives the same results as 0.2.29 (the same top token at all 4,995 positions of the quality text set, KL 0), as 0.2.29 did against 0.2.27; with drafting the two were level on the same day (0.2.29: 113.6 / 143.7 / 3,899 / 4,491). The 0.2.27 copy picked the same top token as llama.cpp in 100% of a code answer's positions and 96.9% of a long one's. Drafting checks every drafted token, so the text is the model's own; as with drafting elsewhere, a near-tie can come out differently than without it.
 
