@@ -11380,10 +11380,10 @@ def options_json(a, ap) -> dict:
         default="cjk" if strata else "en", applies_if={"--draft": ["on"]})
     opt("--parallel", "Requests at once", "int",
         applies=strata or family in INKLING_FAMILIES or (ggml and family in GGML_SLOT_FAMILIES),
-        why="Strata's and Inkling's engines, and the Qwen3.6, Ornith and KAT-Coder families on Momoe's",
+        why="Strata's and Inkling's engines, and the Qwen3.6, Ornith, KAT-Coder, Flash-Next and Qwen4 families on Momoe's",
         min=1, max=4, default=1,
-        note=("each conversation keeps its own cache (on Momoe's engine: ~0.7 GB at 32K; every expert must stay in "
-              "memory)" if ggml else "each slot takes ~0.6 GB of VRAM from the expert cache") + " (docs/BATCHING.md)")
+        note=("each conversation keeps its own cache (on Momoe's engine: ~0.7-1.0 GB at 32K, from the expert pool on "
+              "a Mac)" if ggml else "each slot takes ~0.6 GB of VRAM from the expert cache") + " (docs/BATCHING.md)")
     opt("--replicas", "Model copies (one per card)", "int", applies=strata and two,
         why="Strata's engine with two or more cards", min=1, max=len(cards) or 1, default=1)
     opt("--tail-skip", "Route tail skip", "choice", applies=strata and flash_next, why="Flash-Next on Strata's engine",
@@ -11592,7 +11592,7 @@ def main() -> int:
     ap.add_argument("--parallel", type=int, metavar="N",
                     help="how many requests are answered at the same time (default 1: the others wait their turn). Each "
                          "one takes graphics memory from the expert cache; setup says what it recommends. On a Mac or "
-                         "the DGX Spark: the Qwen3.6, Ornith and KAT-Coder families, when every expert fits")
+                         "the DGX Spark: the Qwen3.6, Ornith, KAT-Coder, Flash-Next and Qwen4 families")
     ap.add_argument("--replicas", type=int, metavar="N",
                     help="with several cards: run N copies of the model, each on its own equal group of cards (2 on 4 "
                          "cards = two 2-card copies), requests shared between them: more requests at once for a model "

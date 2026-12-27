@@ -13,7 +13,7 @@ It is opt-in and changes nothing when the options are absent (#465; the engine p
 engine protocol and the same server): its numbers, what a slot costs and where setup recommends it are in [QWEN36.md](QWEN36.md).
 
 **On a Mac and the DGX Spark** (Momoe's ggml engine, momoe-metal and momoe-cuda) the same `"parallel": N` runs up to N
-requests together for the Qwen3.6, Ornith and KAT-Coder families, when every expert is in memory: see
+requests together for the Qwen3.6, Ornith, KAT-Coder, Flash-Next and Qwen4 families: see
 [below](#on-a-mac-and-the-dgx-spark).
 
 ## Turning it on
@@ -572,44 +572,54 @@ and the aggregate rate.
 Momoe's ggml engine (momoe-metal on a Mac, momoe-cuda on the DGX Spark) has batch slots too, opt-in: `"parallel": N` in
 the model's config (setup: `--parallel N`; the server passes it to the engine as `--parallel N`, because the engine's
 `--slots` is the size of its expert pool and its `--batch` the prompt's chunk size). It runs for the Qwen3.6 architecture
-(Qwen3.6, Ornith-1.5, KAT-Coder), when every expert is in memory; otherwise the engine says
-so in its log and answers one request at a time. It speaks the same engine protocol as Strata's, so the server behaves as
-described above:
+(Qwen3.6, Ornith-1.5, KAT-Coder) and Qwen4's (the Flash-Next families, Swift 1.5, Qwen4-35B, with their sparse
+attention), whether every expert is in memory or not; otherwise the engine says why in its log and answers one
+request at a time. It speaks the same engine protocol as Strata's, so the server behaves as described above:
 
 - A request alone runs as before, with its drafts. When a second one arrives, the first moves into a slot with what it
   has generated (its state is copied, nothing is read again) and the second is read into the next slot.
 - In a slot a request decodes without drafts: one token of every busy slot a step. Drafts inside the slots were
   measured not to pay from three conversations on (below).
+- Experts that are not in memory are read for a step as for a request alone: on a Mac the GPU pauses after each
+  layer's router while every slot's chosen experts are read; on the Spark the engine's callback reads them. (Not yet
+  with `--hybrid`, its mailboxes or a helper card.)
 - A request left alone in a slot goes back to the path with drafts, from the slot's state.
 - While a prompt is read, the slots decode between its chunks for half as long as each chunk took
   (`STRATA_BATCH_DECODE_SHARE`).
 - An ended conversation stays in its slot's memory until the slot is needed again: its next turn continues from it,
   from its end or from its last turn boundary, as the engine's own conversation cache does.
-- Each slot holds a whole conversation's cache at the config's context (Qwen3.6 kinds: ~0.7 GB at 32K) and its recurrent
-  state. On a Mac this comes out of the same memory as the experts: setup writes `"parallel"` only when every expert
-  still fits beside N slots.
+- Each slot holds a whole conversation's cache at the config's context (~0.7 GB at 32K for the Qwen3.6 kinds, ~1 GB for
+  Flash-Next and Qwen4) and its recurrent state. On a Mac this comes out of the same memory as the experts: setup makes
+  the expert pool smaller by what the slots take, and says so.
 
-Measured with Ornith-1.5-35B IQ4_XS through the server, 300-token answers, `temperature` 0, against the same server one
-request at a time on the same day (the total tok/s of all answers, from the first request sent to the last answer):
+Measured through the server, 300-token answers, `temperature` 0, against the same server one request at a time on the
+same day (the total tok/s of all answers, from the first request sent to the last answer):
 
-| requests at once | DGX Spark, one at a time | DGX Spark, 4 slots | M1 Ultra, one at a time | M1 Ultra, 4 slots |
-| --- | --- | --- | --- | --- |
-| 1 | 89.8 | 90.4 | 83.8 | 83.3 |
-| 2 | 97.5 | 111.9 | 99.4 | 112.9 |
-| 4 | 95.0 | 163.6 | 93.3 | 159.5 |
-| 8 | - | 162.6 | - | 158.4 |
+| model, machine | experts in memory | one at a time, 4 requests | 4 slots, 2 requests | 4 slots, 4 requests |
+| --- | --- | ---: | ---: | ---: |
+| Ornith-1.5-35B IQ4_XS, DGX Spark | all | 95.0 | 111.9 | 163.6 |
+| Ornith-1.5-35B IQ4_XS, DGX Spark | half (`--pool-gib 8`) | 38.5 | 39.2 | 51.8 |
+| Flash-Next (Unsloth) UD-IQ4_XS, DGX Spark | all | 27.2 | 40.1 | 52.8 |
+| Ornith-1.5-35B IQ4_XS, M1 Ultra | all | 93.3 | 112.9 | 159.5 |
+| Ornith-1.5-35B IQ4_XS, M1 Ultra | half (`--pool-gib 8`) | 25.2 | 30.1 | 38.8 |
+| Qwen4-35B UD-Q4_K_XL, M1 Ultra | all | 50.2 | 74.3 | 103.1 |
 
-With 4 requests the last answer came after 7.0-7.3 s instead of 12.2-12.5 s. A prompt of 15K tokens read while two
-answers were being written paused them for at most 0.45 s (Spark) and 0.82 s (M1 Ultra).
+One request alone is as fast as before (it takes the solo path). With 4 requests the last answer came after about
+half the time (Ornith on the M1 Ultra with every expert: 7.3 s instead of 12.5 s; with half of them 30.5 s instead of
+47.0 s). A prompt of 15K tokens read while two answers were being written paused them for at most 0.45 s (Spark) and
+0.82 s (M1 Ultra).
+
+Next to llama.cpp's server (the same Ornith file, its default four slots sharing one cache, 32K, all on the GPU; llama.cpp
+of 2026-12-23): 177.4 tok/s for 4 requests on the Spark and 177.8 on the M1 Ultra, 8-10 % ahead of these slots where
+every expert fits; where they do not fit llama.cpp has no expert pool to fall back on.
 
 Drafts inside the slots (each slot checking its MTP draft in the same step), measured on the M1 Ultra with one draft a
 conversation: 124 tok/s in all for 2 conversations against 111 without drafts, but 152 against 163 for 4 and 148
 against 223 for 8, so the slots decode without them.
 
-On CUDA a step of several conversations uses other matrix kernels than one token alone, so a greedy answer can take
-another word at a near tie than it does alone (the probabilities differ by a KL of about 0.01, as much as the engine's
-own draft checks differ from its one-token steps); on the Mac they gave the same tokens.
+A step of several conversations does the same arithmetic as the engine's own draft checks (several tokens in one
+step), not quite that of one token alone: on CUDA the probabilities differ from one token alone by a KL of about 0.01
+(as much as the engine's draft checks do), on the Mac by up to 0.0004 at a 3.4K-token context and not at all for short
+ones. So a greedy answer can take another word at a near tie than it does alone.
 
-Not done yet: other model families (the Flash-Next families' files are Qwen4's architecture, which the slots do not run
-yet), models whose experts do not all fit in memory, and drafts inside the slots.
-
+Not done yet: drafts inside the slots, the slots with `--hybrid` (the CPU's experts), and the other model families.
