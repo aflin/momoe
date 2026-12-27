@@ -10413,7 +10413,8 @@ static void batchw_take(Engine & e, BatchBufs & B, BatchWin & W, int s) {
     }
 }
 
-struct BatchWinGraph { BatchGraph G; ggml_tensor * conv_idx = nullptr, * snap_idx = nullptr; int Tw = 0; };
+struct BatchWinGraph { BatchGraph G; ggml_tensor * conv_idx = nullptr, * snap_idx = nullptr; int Tw = 0;
+                       ggml_backend_sched_t sched = nullptr; };   // (its own: a scheduler rewrites the graph it allocates)
 
 static ggml_tensor * batchw_delta(Engine & e, ggml_context * c, ggml_cgraph * gf, BatchBufs & B, BatchWin & W,
                                   BatchWinGraph & WG, int il, ggml_tensor * x, int Tw) {
@@ -10532,6 +10533,12 @@ static void batchw_build(Engine & e, BatchBufs & B, BatchWin & W, BatchWinGraph 
     ggml_build_forward_expand(gf, WG.G.best);
     WG.G.c = c;
     WG.G.gf = gf;
+    WG.sched = ggml_backend_sched_new(e.sched_backends.data(), nullptr, (int) e.sched_backends.size(), 32768, false, true);
+    if (WG.G.on_cpu) {
+        ggml_backend_sched_set_tensor_backend(WG.sched, WG.G.on_cpu, e.cpu);
+        ggml_backend_sched_set_tensor_backend(WG.sched, WG.G.on_gpu, e.metal);
+    }
+    if (!ggml_backend_sched_alloc_graph(WG.sched, gf)) die("--bench-batch: cannot allocate the graph");
 }
 
 // the drafted comparison: each conversation alone with its MTP drafts (the engine's own loop: drafts recorded at each
@@ -10627,7 +10634,6 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
     }
     // together
     std::vector<BatchWinGraph> graphs(mtp_k + 2);
-    int built_T = 0;
     std::vector<int> p = len, consumed(S, 0);
     std::vector<int32_t> t = first;
     std::vector<std::vector<int32_t>> got(S);
@@ -10669,32 +10675,13 @@ static void bench_batch_drafted(Engine & e, const std::vector<std::vector<int32_
                 for (int r = 0; r < R; ++r) mask[i * R + r] = r <= p[s] + j ? zero : ninf;
             }
         const double a = now_s();
-        if (built_T != Tw) {                                 // (another window length: the graph allocated again)
-            ggml_backend_sched_reset(e.sched);
-            if (WG.G.on_cpu) {
-                ggml_backend_sched_set_tensor_backend(e.sched, WG.G.on_cpu, e.cpu);
-                ggml_backend_sched_set_tensor_backend(e.sched, WG.G.on_gpu, e.metal);
-            }
-            auto check = [&](ggml_cgraph * g, const char * when) {
-                for (int i = 0; i < ggml_graph_n_nodes(g); ++i) {
-                    ggml_tensor * nd = ggml_graph_node(g, i);
-                    if (nd->op == GGML_OP_SET_ROWS && nd->src[1]->type != GGML_TYPE_I64 && nd->src[1]->type != GGML_TYPE_I32)
-                        fprintf(stderr, "CHECK %s Tw %d: node %d set_rows index %s type %d\n", when, Tw, i, nd->src[1]->name,
-                                (int) nd->src[1]->type);
-                }
-            };
-            check(WG.G.gf, "built");
-            if (!ggml_backend_sched_alloc_graph(e.sched, WG.G.gf)) die("--bench-batch: cannot allocate the graph");
-            check(WG.G.gf, "allocated");
-            built_T = Tw;
-        }
         ggml_backend_tensor_set(WG.G.in.tokens, tok.data(), 0, tok.size() * sizeof(int32_t));
         ggml_backend_tensor_set(WG.G.in.pos, pos.data(), 0, pos.size() * sizeof(int32_t));
         ggml_backend_tensor_set(WG.G.in.kv_idx, rows.data(), 0, rows.size() * sizeof(int64_t));
         ggml_backend_tensor_set(WG.G.in.mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
         ggml_backend_tensor_set(WG.conv_idx, conv_idx.data(), 0, conv_idx.size() * sizeof(int32_t));
         ggml_backend_tensor_set(WG.snap_idx, snap_idx.data(), 0, snap_idx.size() * sizeof(int32_t));
-        if (ggml_backend_sched_graph_compute(e.sched, WG.G.gf) != GGML_STATUS_SUCCESS) die("--bench-batch: the graph failed");
+        if (ggml_backend_sched_graph_compute(WG.sched, WG.G.gf) != GGML_STATUS_SUCCESS) die("--bench-batch: the graph failed");
         std::vector<int32_t> best((size_t) Tw * S);
         ggml_backend_tensor_get(WG.G.best, best.data(), 0, best.size() * sizeof(int32_t));
         t_batch += now_s() - a;
