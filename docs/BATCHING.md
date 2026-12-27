@@ -12,6 +12,10 @@ It is opt-in and changes nothing when the options are absent (#465; the engine p
 **Qwen3.6-35B-A3B** has the same option on its own engine path (`"parallel": N`, `--batch N`, `--batch-mtp`, up to 8 slots, the same
 engine protocol and the same server): its numbers, what a slot costs and where setup recommends it are in [QWEN36.md](QWEN36.md).
 
+**On a Mac and the DGX Spark** (Momoe's ggml engine, momoe-metal and momoe-cuda) the same `"parallel": N` runs up to N
+requests together for the Qwen3.6, Ornith, KAT-Coder and Flash-Next families, when every expert is in memory: see
+[below](#on-a-mac-and-the-dgx-spark).
+
 ## Turning it on
 
 One GPU: add `"parallel": 2` to the model's config (`strata-<model>.json`) and restart, or run setup with
@@ -562,3 +566,49 @@ On top of `GEN` / `GENI`:
 
 `tools/batch_test.py` drives the engine directly: the same prompts alone, then together, compared token by token,
 and the aggregate rate.
+
+## On a Mac and the DGX Spark
+
+Momoe's ggml engine (momoe-metal on a Mac, momoe-cuda on the DGX Spark) has batch slots too, opt-in: `"parallel": N` in
+the model's config (setup: `--parallel N`; the server passes it to the engine as `--parallel N`, because the engine's
+`--slots` is the size of its expert pool and its `--batch` the prompt's chunk size). It runs for the Qwen3.6 architecture
+(Qwen3.6, Ornith-1.5, KAT-Coder) and the Flash-Next families, when every expert is in memory; otherwise the engine says
+so in its log and answers one request at a time. It speaks the same engine protocol as Strata's, so the server behaves as
+described above:
+
+- A request alone runs as before, with its drafts. When a second one arrives, the first moves into a slot with what it
+  has generated (its state is copied, nothing is read again) and the second is read into the next slot.
+- In a slot a request decodes without drafts: one token of every busy slot a step. Drafts inside the slots were
+  measured not to pay from three conversations on (below).
+- A request left alone in a slot goes back to the path with drafts, from the slot's state.
+- While a prompt is read, the slots decode between its chunks for half as long as each chunk took
+  (`STRATA_BATCH_DECODE_SHARE`).
+- An ended conversation stays in its slot's memory until the slot is needed again: its next turn continues from it,
+  from its end or from its last turn boundary, as the engine's own conversation cache does.
+- Each slot holds a whole conversation's cache at the config's context (Qwen3.6 kinds: ~0.7 GB at 32K) and its recurrent
+  state. On a Mac this comes out of the same memory as the experts: setup writes `"parallel"` only when every expert
+  still fits beside N slots.
+
+Measured with Ornith-1.5-35B IQ4_XS through the server, 300-token answers, `temperature` 0, against the same server one
+request at a time on the same day (the total tok/s of all answers, from the first request sent to the last answer):
+
+| requests at once | DGX Spark, one at a time | DGX Spark, 4 slots | M1 Ultra, one at a time | M1 Ultra, 4 slots |
+| --- | --- | --- | --- | --- |
+| 1 | 89.8 | 90.4 | 83.8 | 83.3 |
+| 2 | 97.5 | 111.9 | 99.4 | 112.9 |
+| 4 | 95.0 | 163.6 | 93.3 | 159.5 |
+| 8 | - | 162.6 | - | 158.4 |
+
+With 4 requests the last answer came after 7.0-7.3 s instead of 12.2-12.5 s. A prompt of 15K tokens read while two
+answers were being written paused them for at most 0.45 s (Spark) and 0.82 s (M1 Ultra).
+
+Drafts inside the slots (each slot checking its MTP draft in the same step), measured on the M1 Ultra with one draft a
+conversation: 124 tok/s in all for 2 conversations against 111 without drafts, but 152 against 163 for 4 and 148
+against 223 for 8, so the slots decode without them.
+
+On CUDA a step of several conversations uses other matrix kernels than one token alone, so a greedy answer can take
+another word at a near tie than it does alone (the probabilities differ by a KL of about 0.01, as much as the engine's
+own draft checks differ from its one-token steps); on the Mac they gave the same tokens.
+
+Not done yet: other model families, models whose experts do not all fit in memory, and drafts inside the slots.
+
