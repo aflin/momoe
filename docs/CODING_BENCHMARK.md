@@ -105,7 +105,7 @@ repeated for 80K tokens): too slow for what it showed.
 `1st` / `2nd`: passed on the first or second try; tokens written over both tries.
 
 <details>
-<summary>50 exercises x 15 runs</summary>
+<summary>50 exercises x 17 runs</summary>
 
 | Exercise | Qwen3.8-Flash-Next | Hy4-flash Maya-XS | DeepSeek-V4.1-Flash | Swift 1.5 | Hy4-flash Maya-M | Ornith-1.5-122B-A10B | NemoChonk Nano 95B-A7B | Ornith-1.5-35B-A3B | Qwen3.6-35B-A3B | Qwen4-35B-A3B (high) | Qwen4-35B-A3B (xhigh) | Gemma 4 26B-A4B | KAT-Coder-V2.5-Dev | Flint-40B-A2.5B | Inkling-2-Mini | GigaChat4-37B-A4B | Nemotron 3.5 Lightning |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

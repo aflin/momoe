@@ -71,6 +71,9 @@ for lang in LANGS:
     print(f"| {LANG_NAMES[lang]} ({n}) | " + " | ".join(cells) + " |")
 
 print()
+# (the caption of the folded table is printed here too, so its counts come from the same data as the table)
+print(f"<summary>{len({r['ex'] for r in rows})} exercises x {len(MODELS)} runs</summary>")
+print()
 print("| Exercise | " + " | ".join(name for _, name, *_ in MODELS) + " |")
 print("| --- |" + " --- |" * len(MODELS))
 index = {(r["model"], r["ex"]): r for r in rows}
