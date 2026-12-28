@@ -102,7 +102,9 @@ HF_REVISIONS = {
     "unsloth/Inkling-2-Mini-GGUF": "8078d149286eec7193795413b9e0643da6d11fa1",                       # 2026-11-23 (every GGUF re-uploaded)
     "strata-engine/Inkling-2-Mini-Strata": "5623ceb47d7a01db827460ce1c23e7818a75661b",               # 2026-11-26 (upstream's picture reader file)
     "incoai/Inkling-2-Mini-DFlash2": "4f9088ea66c21f2b99ed657d1941c306b03e84d2",                     # its DFlash 2 drafter
-    "ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF": "cb02422c900df489cea5833e8a92171224059b3c",    # 2026-10-24 (the final 1.75 / 2.00 / 2.25 sets)
+    # 2026-12-27: the repository's history was rewritten that day; 2026-10-24's cb02422c (the four-shard sets) is gone.
+    # What it holds is the six-shard layout of 2026-10-27 (DSV41_ISTA6_FILES, every file the same) and the converted Engram
+    "ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF": "5e042f7dedce05f1e0acc940ada7a72e4d100ea9",
 }
 
 
@@ -8845,6 +8847,8 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
     tag = fam["tag"] + size_of(q)
     own = getattr(a, "gguf_dir", None)                 # --gguf-dir: GGUF files you already have, never downloaded
     folder = Path(own).resolve() if own else Path(a.models_dir) / tag
+    if family == "deepseek41":                         # (the four-shard set where it is already here)
+        files = dsv41_ggml_files(q, folder, files)
     paths = [folder / f[1] for f in files]
     known = sum(f[2] or 0 for f in files)
     step(3, f"{'checking' if own else 'downloading'} {fam['title']} {size_of(q)}"
@@ -8892,7 +8896,7 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
         elif not (f.exists() and done(f)):
             download((hf(EXTRA_FILES[name][0]) if name in EXTRA_FILES else dsv41_hf(name) if name in DSV41_ALL_FILES
                       else fam["hf"]) + name, f, pin=(size, sha))
-        verify_sha256(f, size, sha, own=bool(own) and f.parent != Path(a.models_dir) / sub)
+        verify_sha256(f, size, sha, own=bool(own) and f.parent != Path(a.models_dir) / sub, also=DSV41_SHA_ALSO.get(name, ()))
         ok(f"{name}: {f.parent}")
         return f
 
@@ -9556,8 +9560,11 @@ DSV41_ISTA6_FILES = {
 # The Engram of that commit: the same name and size as the pinned one, converted in place (one tensor, split 6 of 6), so a new SHA-256.  Either file is
 # the Engram of either layout (the pack reads the tables from both); the pin stays the old one, this hash is accepted beside it.
 DSV41_ENGRAM_CONVERTED = (110595290816, "3dac4c54893ad7aa89103c0028500eadc78e74112cef3a2930a97e67dc9fb4f3")
-DSV41_SHA_ALSO = {DSV41_ISTA_ENGRAM: (DSV41_ENGRAM_CONVERTED[1],)}
 DSV41_ALL_FILES = {**DSV41_FILES, **DSV41_ISTA_FILES, **DSV41_ISTA6_FILES}
+# Since 2026-12-27 the Hub has only the converted Engram (the repository's history was rewritten): it is the pinned
+# file (downloads are checked against it), and the older one, already on many disks, is accepted beside it
+DSV41_SHA_ALSO = {DSV41_ISTA_ENGRAM: (DSV41_ISTA_FILES[DSV41_ISTA_ENGRAM][1],)}
+DSV41_ALL_FILES[DSV41_ISTA_ENGRAM] = DSV41_ENGRAM_CONVERTED
 # ISTA re-published the first shard of each set on 2026-10-26 with a larger chat template (images in tool results; their PATCHING.md, and what their
 # patch_chat_template.py makes of a shard 1 already downloaded).  setup downloads the pinned revision, so DSV41_ISTA_FILES stays the older file; a
 # newer shard 1 "already here" (--gguf-dir) is the same weights with the newer template and is accepted by its own size and SHA-256, never fetched.
@@ -9628,8 +9635,9 @@ GGML_FAMILIES["deepseek41"] = {
     "about": "40 layers of 384 experts, 6 a word, and an n-gram table read from the SSD: a 249-266 GB download; on a "
              "Mac the experts that do not fit are read from the SSD",
     "hf": hf(DSV41_ISTA_REPO), "tag": "deepseek-v4.1-flash-", "name": "deepseek-v4.1-flash",
-    "parts": {m: [(n, *DSV41_ISTA_FILES[n]) for n in MULTI_FILE_FAMILIES["deepseek41"]["models"][m]["shards"]]
-              for m in ("IST-DAS-2.00bpw", "IST-DAS-2.25bpw", "IST-DAS-1.75bpw")},
+    "parts": {m: [(n, *DSV41_ISTA6_FILES[n]) for n in MULTI_FILE_FAMILIES["deepseek41"]["models"][m]["shards6"]]
+              for m in ("IST-DAS-2.00bpw", "IST-DAS-2.25bpw", "IST-DAS-1.75bpw")},   # (dsv41_ggml_files: the four-shard set
+                                                                                    # where it is already here)
     "extra": [(DSV41_ISTA_ENGRAM, "deepseek-v4.1-flash-shared", "--engram")],   # (the file, its folder, its flag)
     # its DSpark drafter (8 GB; 7.6 GiB in memory): on by default on a GPU that shares the system's memory (the Spark:
     # chat 16.0 -> 19.2 tok/s), off on a Mac (the 64 GB M1 Ultra: +5-11% writing, -4-5% prompts); --draft / asked
@@ -9654,11 +9662,20 @@ GGML_FAMILIES["deepseek41"] = {
 
 def dsv41_hf(name: str) -> str:
     """Where a DeepSeek file is downloaded from (its repository's folder at the pinned revision)."""
-    if name in DSV41_ISTA_FILES:
+    if name in DSV41_ISTA_FILES or name in DSV41_ISTA6_FILES:
         return hf(DSV41_ISTA_REPO)
     if name == DSV41_DSPARK:
         return hf(DSV41_REPO)
     return hf(DSV41_REPO) + "UD-Q8_K_XL/"
+
+
+def dsv41_ggml_files(q: str, folder: Path, files: list) -> list:
+    """DeepSeek on Momoe's ggml engine: the size's six-shard files (`files`, the Hub's only layout since 2026-12-27), or
+    the four-shard set of 2026-10-24 where it is already in `folder`."""
+    md = MULTI_FILE_FAMILIES["deepseek41"]["models"][q]
+    if md.get("recipe") != "ista" or dsv41_layout_of(md, lambda n: (folder / n).exists()) != "four":
+        return files
+    return [(dsv41_hf(n) + n, n, *DSV41_ISTA_FILES[n]) for n in md["shards"]]
 
 
 def dsv41_folder(a, fam: dict, model: str) -> Path:
@@ -9679,7 +9696,9 @@ def dsv41_layout_of(md: dict, present) -> str:
     while the six are): a folder holding both whole sets is used as the pinned four-shard one."""
     four = [bool(present(n)) for n in md["shards"]]
     six = [bool(present(n)) for n in md.get("shards6") or []]
-    return "six" if six and any(six) and (not any(four) or (all(six) and not all(four))) else "four"
+    if not any(four):                                # (nothing of the four-shard set here: the six-shard one, the only
+        return "six"                                 # layout the Hub has since 2026-12-27)
+    return "six" if six and any(six) and all(six) and not all(four) else "four"
 
 
 def dsv41_pack_layout(pack: Path) -> str | None:
@@ -9839,10 +9858,12 @@ def install_dsv41(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
     tag = fam["tag"] + model
     ctx = a.context or DSV41_CONTEXT
     folder = dsv41_folder(a, fam, model)
-    layout = dsv41_layout_of(md, lambda n: (folder / n).exists()) if (ista and a.gguf_dir) else "four"
+    layout = dsv41_layout_of(md, lambda n: (folder / n).exists()) if ista else "four"
     shards = [folder / n for n in (md["shards6"] if layout == "six" else md["shards"])]
-    if layout == "six":
+    if layout == "six" and a.gguf_dir:
         say(f"  {folder} holds ISTA-DASLab's six-shard files of 2026-10-27 ({len(shards)} files and the Engram as the sixth): they are used where they are.")
+    elif layout == "four" and not a.gguf_dir:
+        say(f"  {folder} holds the four-shard files of 2026-10-24 (no longer on the Hub): they are used where they are.")
     shared_dir = dsv41_shared_dir(a, fam)
     shared = [dsv41_find_shared(a, n, folder, shared_dir) for n in md["shared"]]
     own_files = {f: bool(a.gguf_dir) or f.parent != shared_dir for f in shared}   # found outside setup's folder: the person's

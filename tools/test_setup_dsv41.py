@@ -156,7 +156,7 @@ class SixShard(unittest.TestCase):
         self.assertEqual(setup.dsv41_layout_of(md, lambda n: n in four | six), "four")          # both whole: the pinned one
         part4 = set(list(four)[:2])
         self.assertEqual(setup.dsv41_layout_of(md, lambda n: n in six | part4), "six")          # six whole, four not
-        self.assertEqual(setup.dsv41_layout_of(md, lambda n: False), "four")
+        self.assertEqual(setup.dsv41_layout_of(md, lambda n: False), "six")     # nothing here: the Hub's only layout
 
     def test_pack_layout(self):
         import tempfile
@@ -172,7 +172,13 @@ class SixShard(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             f = Path(d) / setup.DSV41_ISTA_ENGRAM
             f.write_bytes(b"x")
+            # the converted Engram is the pinned file now (the Hub's only one since 2026-12-27); the older one is accepted
+            self.assertEqual(FAM["sha256"][f.name], setup.DSV41_ENGRAM_CONVERTED)
             f.with_name(f.name + ".done").write_text(f"sha256 {setup.DSV41_ENGRAM_CONVERTED[1]}")
+            with mock.patch.object(setup, "fail", side_effect=AssertionError("refused")):
+                setup.verify_sha256(f, *FAM["sha256"][f.name], own=True)
+            old = setup.DSV41_ISTA_FILES[f.name][1]
+            f.with_name(f.name + ".done").write_text(f"sha256 {old}")
             with mock.patch.object(setup, "fail", side_effect=AssertionError("refused")):
                 setup.verify_sha256(f, *FAM["sha256"][f.name], own=True, also=setup.DSV41_SHA_ALSO[f.name])
                 with self.assertRaises(AssertionError):
@@ -236,9 +242,23 @@ class MacFamily(unittest.TestCase):
     G = setup.GGML_FAMILIES["deepseek41"]
 
     def test_the_same_pinned_shards(self):
+        # (the six-shard files: the Hub's only layout since 2026-12-27)
         for m, parts in self.G["parts"].items():
-            self.assertEqual([p[0] for p in parts], FAM["models"][m]["shards"])
-            self.assertEqual([(p[1], p[2]) for p in parts], [FAM["sha256"][n] for n in FAM["models"][m]["shards"]])
+            self.assertEqual([p[0] for p in parts], FAM["models"][m]["shards6"])
+            self.assertEqual([(p[1], p[2]) for p in parts], [FAM["sha256"][n] for n in FAM["models"][m]["shards6"]])
+            self.assertTrue(all(setup.DSV41_ISTA_REPO in setup.dsv41_hf(n) for n in FAM["models"][m]["shards6"]))
+
+    def test_a_four_shard_set_already_here_is_kept(self):
+        import tempfile
+        md = FAM["models"]["IST-DAS-2.00bpw"]
+        six = setup.momoe_files("deepseek41", "IST-DAS-2.00bpw")
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(setup.dsv41_ggml_files("IST-DAS-2.00bpw", Path(d), six), six)       # nothing here: six
+            for n in md["shards"]:
+                (Path(d) / n).write_bytes(b"")
+            four = setup.dsv41_ggml_files("IST-DAS-2.00bpw", Path(d), six)
+            self.assertEqual([f[1] for f in four], md["shards"])
+            self.assertEqual([(f[2], f[3]) for f in four], [setup.DSV41_ISTA_FILES[n] for n in md["shards"]])
         self.assertEqual(self.G["extra"], [(setup.DSV41_ISTA_ENGRAM, "deepseek-v4.1-flash-shared", "--engram")])
         self.assertEqual(self.G["drafter"][:3], (setup.DSV41_DSPARK, "deepseek-v4.1-flash-shared", "--dspark"))
         self.assertIn("unsloth/DeepSeek-V4.1-Flash-1017-GGUF", setup.dsv41_hf(setup.DSV41_DSPARK))   # (Unsloth's repo)
