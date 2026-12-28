@@ -2891,6 +2891,11 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
             const bool as_f32 = (bf16_f32 || (m.ds41 && (r == "engram_q.weight" || r == "engram_k.weight"))) &&
                                 src->type == GGML_TYPE_BF16;
             ggml_tensor * t = as_f32 ? ggml_new_tensor(tctx, GGML_TYPE_F32, ggml_n_dims(src), src->ne) : ggml_dup_tensor(tctx, src);
+            if (m.ds41 && r == "attn_output_a.weight" && ggml_n_dims(src) == 2) {   // (llama.cpp's files: the groups flat,
+                if (src->ne[1] != (int64_t) m.o_lora * m.o_groups)                    // the same bytes)
+                    die("deepseek41: %s is not o_lora x o_groups rows", name);
+                t = ggml_new_tensor_3d(tctx, src->type, src->ne[0], m.o_lora, m.o_groups);
+            }
             ggml_set_name(t, name);
             to_read.push_back({t, fd, off, as_f32});
             if (il < 0) {
@@ -2985,8 +2990,9 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
                 {"ffn_routed_norm.weight", &L.routed_norm}, {"indexer.q_norm.bias", &L.idx_q_norm_b},
                 {"ssm_a.weight", &L.ssm_a}};
             auto it = slot.find(r);
-            if (it == slot.end()) fprintf(stderr, "momoe-metal: tensor %s not used\n", name);
-            else *it->second = t;
+            if (it != slot.end()) *it->second = t;
+            else if (!(m.ds41 && r == "exp_probs_b_vl.bias"))      // (deepseek41: the image tokens' gate bias; no images here)
+                fprintf(stderr, "momoe-metal: tensor %s not used\n", name);
         }
     }
     if (!m.output) m.output = m.tok_embd;
