@@ -2442,6 +2442,9 @@ class OutputParser:
                         rest = rest[1:]
                     self.sval_started = True
                     self.svstart = self.sp
+                if self.svstart < 0 and PARAM_END in rest:   # the value's start was compacted away (a value past 4,096
+                    self._restore_scan_body()                # characters): the walk needs it; restoring moves sp with the
+                                                             # text, so `rest` stays the same text
                 # the walk starts at the value (a quoted call's opener counts); only a close in the new text can end it
                 end = param_end(self.buf[self.svstart:], self._final, name=self.spname) if PARAM_END in rest else -1
                 end = end - (self.sp - self.svstart) if end >= 0 else end
