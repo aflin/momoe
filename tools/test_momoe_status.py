@@ -86,6 +86,39 @@ class StatusJson(unittest.TestCase):
         info = json.loads(self.status("--json")[1])
         self.assertEqual((info["version"], info["release"]), (None, False))
 
+    def version(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = momoe.main(list(args))
+        return rc, out.getvalue()
+
+    def test_version_of_a_release(self):
+        (self.t / "RELEASE.json").write_text(json.dumps({"version": "0.1.8", "commit": "abcdef1234567", "build":
+                                                           "linux-x86_64-cu13", "cuda": "13.0"}))
+        for flag in ("--version", "version", "-V"):
+            rc, out = self.version(flag)
+            self.assertEqual(rc, 0)
+            self.assertEqual(out.strip(), "MoMoE 0.1.8 (linux-x86_64-cu13, CUDA 13.0, commit abcdef123)")
+        rc, out = self.version("--version", "--json")
+        v = json.loads(out)
+        self.assertEqual((v["version"], v["build"], v["release"], v["schema"]), ("0.1.8", "linux-x86_64-cu13", True, 1))
+
+    def test_version_unknown_outside_a_release_or_checkout(self):
+        rc, out = self.version("--version")              # (the temp folder: no RELEASE.json, no .git)
+        self.assertEqual(rc, 0)
+        self.assertIn("version unknown", out)
+        v = json.loads(self.version("version", "--json")[1])
+        self.assertEqual((v["version"], v["release"]), (None, False))
+
+    def test_version_of_a_source_checkout(self):
+        with mock.patch.object(momoe, "ROOT", ROOT):     # this repository: git describe of the momoe-* tags
+            v = momoe.version_info()
+        if not (ROOT / ".git").exists():
+            self.skipTest("not a git checkout")
+        self.assertFalse(v["release"])
+        self.assertEqual(v["build"], "source")
+        self.assertTrue(v["commit"] and len(v["commit"]) == 40)
+
     def test_text_form_unchanged_and_bad_option(self):
         self.serve()
         rc, out = self.status(health={"max_context": 32768})

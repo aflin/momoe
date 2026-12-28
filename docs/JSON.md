@@ -77,6 +77,14 @@ nvidia-smi lists the GPU's memory under the engine, not the server), `vram_mib` 
 the URLs (`base_url`, `openai_url`, `anthropic_url`, `health_url`), `max_context`, `images`, `api_key_required` and
 `log`. Exit 0 while it runs, 3 when it does not. The API key itself is never in it.
 
+## Version: `momoe --version --json`
+
+`version`, `commit`, `build`, `cuda`, `release` (also `momoe version`; `-V`). A release reads its `RELEASE.json`
+(`build` such as `linux-x86_64-cu13` or `macos12-arm64`, `release` true); a source checkout gives `git describe` of
+the `momoe-*` tags (`0.1.8`, or `0.1.8-3-g1234abcd` past it, `-dirty` with local changes), `build` `source` and
+`release` false; anything else `version` null. `momoe status --json`'s `version` is the same (before 0.1.8 it was null
+in a source checkout). Without `--json`: one line, `MoMoE 0.1.8 (linux-x86_64-cu13, CUDA 13.0, commit 1234abcd5)`.
+
 ## Remove: `momoe remove NAME --yes --json`
 
 The config, its logs, its pack and what setup made for it (Qwen4's trunk view, a draft layer in the pack, the finish

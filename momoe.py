@@ -6,6 +6,8 @@
                                          --draft-vocab, --vram-reserve-mib apply to this start, --save keeps them
     momoe stop                           stop it
     momoe status [--json]                is it running, which model, where (--json: as one JSON object)
+    momoe --version [--json]             this install's version (also: momoe version): a release's RELEASE.json, or
+                                         the git tag and commit of a source checkout
     momoe list                           the configs in config/
     momoe models [--json] [--family F] [--all]
                                          the models setup offers on this machine (--json: with their files)
@@ -336,13 +338,51 @@ def terminate(pid, hard=False):
         pass
 
 
+def version_info() -> dict:
+    """This install's version: a release's RELEASE.json (version, commit, build, cuda), else a source checkout's
+    `git describe` of the momoe-* tags (0.1.7, or 0.1.7-3-g1234abcd past it, -dirty with local changes), else None."""
+    rel = read_json(ROOT / "RELEASE.json") or {}
+    if rel.get("version"):
+        return {"version": rel.get("version"), "commit": rel.get("commit"), "build": rel.get("build"),
+                "cuda": rel.get("cuda"), "release": True}
+    info = {"version": None, "commit": None, "build": "source", "cuda": None, "release": False}
+    if not (ROOT / ".git").exists():                 # (a copy that is neither a release nor a checkout)
+        return info
+    try:
+        run = lambda *a: subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, timeout=10)
+        d = run("describe", "--tags", "--match", "momoe-*", "--dirty")
+        if d.returncode == 0 and d.stdout.strip():
+            info["version"] = d.stdout.strip().removeprefix("momoe-")
+        c = run("rev-parse", "HEAD")
+        if c.returncode == 0:
+            info["commit"] = c.stdout.strip() or None
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return info
+
+
+def cmd_version(args) -> int:
+    """`momoe --version` / `momoe version` [--json]."""
+    v = version_info()
+    if JSON_OUT:
+        json_out(v)
+        return 0
+    if not v["version"]:
+        say("MoMoE, version unknown (no RELEASE.json, and not a git checkout with its momoe-* tags)")
+        return 0
+    commit = (v["commit"] or "")[:9]
+    where = (f"{v['build']}, CUDA {v['cuda']}" if v.get("cuda") else v["build"]) if v["release"] else "source checkout"
+    say(f"MoMoE {v['version']} ({where}{', commit ' + commit if commit else ''})")
+    return 0
+
+
 def status_info(s, h) -> dict:
     """`momoe status --json`: the running server (s: its state, h: its /health or None), or none, as one object for a
     program to read (an app that starts and watches Momoe).  The API key itself is never in it."""
-    rel = read_json(ROOT / "RELEASE.json") or {}
+    ver = version_info()
     info = {"schema": SCHEMA, "running": s is not None, "ready": bool(h),
             "state": "stopped" if s is None else "ready" if h else "starting",
-            "version": rel.get("version"), "release": bool(rel)}
+            "version": ver["version"], "release": ver["release"]}
     if s is None:
         last = state_last()
         info["last_config"] = last if last and Path(last).is_file() else (str(configs()[0]) if configs() else None)
@@ -1383,10 +1423,11 @@ def main(argv) -> int:
         say(__doc__.strip())
         return 0
     cmds = {"setup": cmd_setup, "start": cmd_start, "stop": cmd_stop, "status": cmd_status, "list": cmd_list,
+            "version": cmd_version, "--version": cmd_version, "-V": cmd_version,
             "models": cmd_models, "inspect": cmd_inspect, "options": cmd_options,
             "log": cmd_log, "run": cmd_run, "remove": cmd_remove, "delete": cmd_remove}
     if argv[0] not in cmds:
-        die(f"unknown command {argv[0]!r}: momoe " + "|".join(cmds) + " (momoe help)")
+        die(f"unknown command {argv[0]!r}: momoe " + "|".join(c for c in cmds if not c.startswith("-")) + " (momoe help)")
     global JSON_OUT
     JSON_OUT = "--json" in argv[1:]
     return cmds[argv[0]](argv[1:])
