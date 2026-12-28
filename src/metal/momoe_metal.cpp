@@ -424,6 +424,9 @@ struct Model {
     int64_t eg_pad = 0;
     std::vector<int32_t> eg_map;
     std::vector<uint64_t> eg_mult, eg_primes, eg_offs;
+    // deepseek41 in llama.cpp's layout (ISTA-DASLab's six-shard sets): the ple.* keys, eg_offs counted across one merged
+    // table (per_layer_token_embd, the Engram file; it is the split's last file), the gate q * k folded (engram_gate)
+    bool eg_merged = false;
     std::vector<int> eg_fd;
     std::vector<size_t> eg_off, eg_row;
     std::vector<int64_t> eg_rows;
@@ -2157,7 +2160,40 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
             m.eg_off.assign(el.size(), 0);
             m.eg_row.assign(el.size(), 0);
             m.eg_rows.assign(el.size(), 0);
-        } else if (has("ple.layers")) die("deepseek41: llama.cpp's Engram keys (ple.*) are not read yet: use the IST-DAS files");
+        } else if (has("ple.layers")) {                      // llama.cpp's keys: one table, offsets counted across it
+            const std::vector<uint64_t> el = gguf_uarr(g, k("ple.layers"));
+            for (size_t j = 0; j < el.size(); ++j) {
+                if ((int) el[j] >= m.n_layer || (j && el[j] <= el[j - 1])) die("deepseek41: the Engram blocks are out of order");
+                m.layers[el[j]].eg = (int) j;
+            }
+            m.eg_merged = true;
+            m.eg_ngram = gguf_int(g, k("ple.ngram_size"));
+            m.eg_per = gguf_int(g, k("ple.heads_per_ngram"));
+            m.eg_dim = gguf_int(g, k("embedding_length_per_layer_input"));
+            m.eg_pad = gguf_int(g, k("engram.pad_token_id"));
+            m.eg_heads = (m.eg_ngram - 1) * m.eg_per;
+            m.eg_mult = gguf_uarr(g, k("ple.layer_multipliers"));
+            m.eg_offs = gguf_uarr(g, k("ple.head_offsets"));
+            m.eg_primes = gguf_uarr(g, k("ple.head_vocab_sizes"));
+            for (uint64_t v : gguf_uarr(g, k("engram.token_map"))) m.eg_map.push_back((int32_t) v);
+            // the Engram file is the split's last one (shared by every set, under its own name): --engram FILE, else
+            // the split's own name for it beside the model, else setup's shared folder
+            const int n_split = gguf_find_key(g, "split.count") >= 0 ? gguf_int(g, "split.count") : 1;
+            if (e.engram.empty() && n_split > 1) {
+                const std::string last = shard_paths(path, n_split).back();
+                std::string dir = path;
+                dir = dir.find('/') == std::string::npos ? "." : dir.substr(0, dir.rfind('/'));
+                for (const std::string & f : {last, dir + "/../deepseek-v4.1-flash-shared/DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf"}) {
+                    struct stat st;
+                    if (stat(f.c_str(), &st) == 0) { e.engram = f; break; }
+                }
+            }
+            if (e.engram.empty()) die("deepseek41: the Engram file (the split's last file) is not beside the model: --engram FILE");
+            m.eg_fd.assign(el.size(), -1);
+            m.eg_off.assign(el.size(), 0);
+            m.eg_row.assign(el.size(), 0);
+            m.eg_rows.assign(el.size(), 0);
+        }
         m.full_attn_interval = 0;
         for (int j = 0; j < 4; ++j) m.sections[j] = 0;
     } else if (m.glm5) {                                     // llama.cpp's glm5-next.cpp load_arch_hparams
@@ -2690,7 +2726,8 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
 
     // the dense weights: every tensor but the routed experts, the MTP layer and the PLE table, in one Metal buffer
     const int n_split = gguf_find_key(g, "split.count") >= 0 ? gguf_int(g, "split.count") : 1;
-    const std::vector<std::string> paths = shard_paths(path, n_split);
+    std::vector<std::string> paths = shard_paths(path, n_split);
+    if (m.ds41 && m.eg_merged && n_split > 1) paths.pop_back();   // (the Engram file: read on the CPU, see below)
     const int64_t head_bytes = n_split > 1 ? shard_tensor_bytes(paths, "output.weight")
                              : gguf_find_tensor(g, "output.weight") >= 0 ? (int64_t) gguf_get_tensor_size(g, gguf_find_tensor(g, "output.weight")) : -1;
     assign_cards(e, std::max<int64_t>(0, head_bytes));
@@ -3034,7 +3071,7 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         for (int il = 0; il < m.n_layer; ++il) {
             const int j = m.layers[il].eg;
             if (j < 0) continue;
-            const std::string name = "blk." + std::to_string(il) + ".engram_embd.weight";
+            const std::string name = m.eg_merged ? "per_layer_token_embd.weight" : "blk." + std::to_string(il) + ".engram_embd.weight";
             const int64_t ti = gguf_find_tensor(eg, name.c_str());
             if (ti < 0) die("deepseek41: the Engram file has no %s", name.c_str());
             const ggml_tensor * t = ggml_get_tensor(em, name.c_str());
@@ -3054,13 +3091,15 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     }
     if (m.ds41) {
         for (int il = 0; il < m.n_layer; ++il) {
-            const Layer & L = m.layers[il];
+            Layer & L = m.layers[il];
             if (!L.wkv_a || !L.kv_a_norm || !L.wo_a || !L.wo || !L.sinks || !L.wq_a || !L.wq_b || !L.hc_attn_fn || !L.hc_ffn_fn)
                 die("deepseek41: block %s's attention or mHC tensors are missing", std::to_string(il).c_str());
             if (L.kv_src == il && (!L.comp_kv || !L.comp_norm || !L.idx_k || !L.idx_k_norm || (L.ratio > 1 && !L.comp_gate)))
                 die("deepseek41: block %s's compressor is missing", std::to_string(il).c_str());
             if (L.topk_src == il && (!L.idx_q || !L.idx_proj)) die("deepseek41: block %s's indexer is missing", std::to_string(il).c_str());
-            if (L.eg >= 0 && (!L.eg_q || !L.eg_k || !L.eg_wkv)) die("deepseek41: block %s's Engram tensors are missing", std::to_string(il).c_str());
+            if (L.eg >= 0 && !L.eg_wkv && L.eg_kv) std::swap(L.eg_wkv, L.eg_kv);   // (llama.cpp's name: engram_kv)
+            if (L.eg >= 0 && (!(L.eg_gate || (L.eg_q && L.eg_k)) || !L.eg_wkv))
+                die("deepseek41: block %s's Engram tensors are missing", std::to_string(il).c_str());
         }
     }
     if (m.ple_layer >= 0) {
@@ -6705,7 +6744,7 @@ static ggml_tensor * ds_engram(Engine & e, ggml_context * c, Layer & L, ggml_ten
     ggml_tensor * val = ggml_cont(c, ggml_view_3d(c, kv, d, 1, T, ggml_row_size(kv->type, d), kv->nb[1],
                                                   ggml_row_size(kv->type, hc * d)));
     ggml_tensor * dot = ggml_mul(c, ggml_mul(c, ggml_rms_norm(c, x, m.rms_eps), ggml_rms_norm(c, key, m.rms_eps)),
-                                 ggml_mul(c, L.eg_q, L.eg_k));
+                                 L.eg_gate ? L.eg_gate : ggml_mul(c, L.eg_q, L.eg_k));   // (llama.cpp's files: folded)
     dot = ggml_scale(c, ggml_sum_rows(c, dot), 1.0f / sqrtf((float) d));                  // [1, hc, T]
     ggml_tensor * mag = ggml_sqrt(c, ggml_clamp(c, ggml_abs(c, dot), 1e-6f, INFINITY));
     ggml_tensor * sign = ggml_scale_bias(c, ggml_step(c, ggml_neg(c, dot)), -2.0f, 1.0f);
