@@ -11074,10 +11074,12 @@ def family_entry(family: str, pc: dict) -> dict:
                 files = [url_file(u, "model", nm, sz, sh) for u, nm, sz, sh in momoe_files(family, q)]
         if mm:
             files.append(url_file(mm[0], "mmproj", mm[1], mm[2], mm[3]))
-        if drafter and drafter[0] in EXTRA_FILES:
-            repo, size, sha = EXTRA_FILES[drafter[0]]
+        if drafter and (drafter[0] in EXTRA_FILES or drafter[0] in DSV41_ALL_FILES):   # (DeepSeek's DSpark drafter: its
+            url, size, sha = ((hf(EXTRA_FILES[drafter[0]][0]) + drafter[0], *EXTRA_FILES[drafter[0]][1:])   # own pin)
+                              if drafter[0] in EXTRA_FILES else
+                              (dsv41_hf(drafter[0]) + drafter[0], *DSV41_ALL_FILES[drafter[0]][:2]))
             dr = family_drafting(family, fam, pc)
-            files.append(url_file(hf(repo) + drafter[0], "draft", Path(drafter[0]).name, size, sha, kind=dr["kind"],
+            files.append(url_file(url, "draft", Path(drafter[0]).name, size, sha, kind=dr["kind"],
                                   used_here=dr.get("file") == drafter[0] and dr["default_here"] == "on",
                                   used_with=None if dr.get("file") == drafter[0] else "a GPU sharing the memory (the DGX Spark)"))
         for name, sub, flag in fam.get("extra", ()):     # (DeepSeek's Engram table)

@@ -3074,10 +3074,29 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
         const int fd = open(e.engram.c_str(), O_RDONLY);
         if (fd < 0) die("cannot open %s", e.engram.c_str());
         e.fds.push_back(fd);
+        // the Engram file's own layout decides the tables (either file goes with either set of model files: the same
+        // rows): llama.cpp's one merged table (per_layer_token_embd), or one table per block (blk.N.engram_embd).  The
+        // hash offsets are moved to that file's rows: the model files' ple.* offsets count across the merged table, the
+        // IST-DAS keys' within each block's own
+        const bool file_merged = gguf_find_tensor(eg, "per_layer_token_embd.weight") >= 0;
+        if (file_merged != m.eg_merged) {
+            uint64_t start = 0;                              // (a block's table start in the merged table)
+            for (size_t j = 0; j < ne; ++j) {
+                uint64_t * o = m.eg_offs.data() + j * m.eg_heads;
+                const uint64_t * p = m.eg_primes.data() + j * m.eg_heads;
+                uint64_t lo = UINT64_MAX, hi = 0;
+                for (int h = 0; h < m.eg_heads; ++h) lo = std::min(lo, o[h]), hi = std::max(hi, o[h] + p[h]);
+                if (!m.eg_merged && lo != 0) die("deepseek41: a block's Engram offsets do not start at its table's first row");
+                for (int h = 0; h < m.eg_heads; ++h) o[h] = file_merged ? o[h] + start : o[h] - lo;
+                start += hi - lo;
+            }
+            fprintf(stderr, "momoe-metal: Engram: the %s tables of %s read with the %s model files\n",
+                    file_merged ? "merged" : "per-block", e.engram.c_str(), m.eg_merged ? "six-shard (llama.cpp)" : "IST-DAS");
+        }
         for (int il = 0; il < m.n_layer; ++il) {
             const int j = m.layers[il].eg;
             if (j < 0) continue;
-            const std::string name = m.eg_merged ? "per_layer_token_embd.weight" : "blk." + std::to_string(il) + ".engram_embd.weight";
+            const std::string name = file_merged ? "per_layer_token_embd.weight" : "blk." + std::to_string(il) + ".engram_embd.weight";
             const int64_t ti = gguf_find_tensor(eg, name.c_str());
             if (ti < 0) die("deepseek41: the Engram file has no %s", name.c_str());
             const ggml_tensor * t = ggml_get_tensor(em, name.c_str());
