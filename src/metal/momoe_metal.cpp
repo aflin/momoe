@@ -2024,9 +2024,10 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
             if (!strcmp(s, "<|im_start|>")) m.im_start = (int32_t) i;
             else if (!strcmp(s, "<|image_pad|>")) m.img_pad = (int32_t) i;
             else if (!strcmp(s, "<image>") && m.nemo) m.img_pad = (int32_t) i;   // (nemo: <img> <image>.. </img>)
-            else if (!strcmp(s, "<|image|>") && (m.gemma4 || m.glm5)) m.img_pad = (int32_t) i;
-            else if (!strcmp(s, "<｜deepseek_image｜>") && m.ds41) m.img_pad = (int32_t) i;   // (1214: a row each)   // (gemma4: <|image>
+            else if (!strcmp(s, "<|image|>") && (m.gemma4 || m.glm5)) m.img_pad = (int32_t) i;   // (gemma4: <|image>
                                                              // <|image|>.. <image|>; glm5: <|begin_of_image|> ..)
+            // (deepseek41, 1214: a row each; the full-width bars as UTF-8 bytes - MSVC writes a literal in its code page)
+            else if (!strcmp(s, "<\xEF\xBD\x9C" "deepseek_image" "\xEF\xBD\x9C>") && m.ds41) m.img_pad = (int32_t) i;
             else if (!strcmp(s, "<|im_end|>") || !strcmp(s, "<|endoftext|>")) m.eos_ids.push_back((int32_t) i);
             // GLM-5: a reply ends where the next turn would start (its eos_token_id list); the checkpoint goes in
             // front of the reply's own <|assistant|> as before <|im_start|>
@@ -2741,7 +2742,8 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     std::vector<std::string> paths = shard_paths(path, n_split);
     // (1017's six-shard sets count the Engram file as the split's last one, under another name: read on the CPU, see
     // below.  1214's sets count only their own five files: the last one is the model's)
-    if (m.ds41 && m.eg_merged && n_split > 1 && access(paths.back().c_str(), F_OK) != 0) paths.pop_back();
+    struct stat last_st;
+    if (m.ds41 && m.eg_merged && n_split > 1 && stat(paths.back().c_str(), &last_st) != 0) paths.pop_back();
     const int64_t head_bytes = n_split > 1 ? shard_tensor_bytes(paths, "output.weight")
                              : gguf_find_tensor(g, "output.weight") >= 0 ? (int64_t) gguf_get_tensor_size(g, gguf_find_tensor(g, "output.weight")) : -1;
     assign_cards(e, std::max<int64_t>(0, head_bytes));
