@@ -44,7 +44,22 @@ thinking off, the second of two runs), tok/s:
 | M1 Ultra (64 GB) | `momoe-metal`, a 28 GiB pool | 7.8 | 6.8 | 9.0 |
 
 On a PC (`strata-dsv41`, an RTX 4070 Ti) it answered the same questions right; its speed is not measured yet (the files
-were on a hard disk). 1214's pictures (it has an image encoder) are not in this version.
+were on a hard disk).
+
+### Pictures (1214)
+
+`--vision yes` adds 1214's image encoder (ISTA-DASLab's `mmproj-DeepSeek-V4.1-Flash-1214-Q8_0.gguf`, 0.5 GB). A picture
+becomes up to 1,024 tokens: the start, a row of tokens for each band of the picture (14-pixel patches merged 3 by 3, a
+newline after each row) and the end; a 672 x 672 picture takes 274.
+
+- **A PC:** `strata-dsv41` runs the encoder itself (its vision tower, from the pack): the server resizes the picture and
+  hands the engine its pixels (a DSI1 file on the GENI line).
+- **A Mac and the DGX Spark:** the picture reader (llama.cpp's `deepseek41v` encoder, on the GPU) writes the picture's
+  rows; the engine routes those tokens by the image tokens' own expert bias and gives them no Engram rows, as llama.cpp
+  does.
+
+Checked on 2026-12-30 with IQ2_XXS and two drawn test pictures (a red square and a blue circle, and the same stretched to
+1000 x 600): the right shapes, colors and places on all three (the PC, the Spark, the M1 Ultra).
 
 ## Two engines
 
@@ -131,6 +146,6 @@ same speed.
 
 ## Not in this version
 
-- Pictures (1017 has none; 1214's image encoder is not read yet).
+- Pictures for 1017 (it has no image encoder).
 - AMD cards (upstream's engine supports the Radeon AI PRO R9700; MoMoE's setup offers NVIDIA only for now).
 - More than one card with upstream's engine (not tried here).
