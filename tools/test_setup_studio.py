@@ -278,6 +278,21 @@ class Catalog(unittest.TestCase):
         draft = next(x for x in q4["files"] if x["role"] == "draft")
         self.assertFalse(draft["used_here"])                                     # the Spark's file, not the PC's
 
+    def test_deepseek_lists_its_drafter_and_engram(self):
+        # (its DSpark drafter was only named under "drafting", so a downloader working from "files" missed it)
+        for pc, on in ((PC, False), (SPARK, True)):
+            f = self.doc(pc, family="deepseek41")["families"][0]
+            for z in f["sizes"]:
+                draft = [x for x in z["files"] if x["role"] == "draft"]
+                self.assertEqual([x["name"] for x in draft], [setup.DSV41_DSPARK])
+                self.assertEqual((draft[0]["repo"], draft[0]["bytes"], draft[0]["sha256"]),
+                                 ("unsloth/DeepSeek-V4.1-Flash-1017-GGUF", *setup.DSV41_ALL_FILES[setup.DSV41_DSPARK]))
+                self.assertEqual(draft[0]["used_here"], on)
+                table = [x for x in z["files"] if x["role"] == "table"]
+                self.assertEqual([(x["name"], x["sha256"], x["flag"]) for x in table],
+                                 [(setup.DSV41_ISTA_ENGRAM, setup.DSV41_ENGRAM_CONVERTED[1], "--engram")])
+                self.assertEqual(len([x for x in z["files"] if x["role"] == "model"]), 5)
+
     def test_qwen4_with_pictures_runs_momoe_cuda_on_a_pc(self):
         f = self.doc(family="qwen4")["families"][0]
         self.assertEqual((f["engine"], f["engine_with_images"]), ("strata-q4", "momoe-cuda"))
