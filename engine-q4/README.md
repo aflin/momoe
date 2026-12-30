@@ -19,6 +19,25 @@ Measured on an RTX 4070 Ti (32K context, the server's benchmark; 0.2.29 on 2026-
 | UD-IQ3_XXS, drafting | 158.5 | 178.8 | 4,446 | 5,086 |
 | UD-Q4_K_XL on momoe-cuda | 52.6 | 57 | 1,710 | 1,983 |
 
+Unsloth's files of 2026-12-28 (Dynamic v3.5, a retrained MTP layer), measured against the files of 2026-12-04 on the
+RTX 4070 Ti on 2026-12-30, the same build, the server's benchmark with drafting, runs alternated (tok/s), and on the
+quality text set against Unsloth's Q8_0 (the same top token at 4,995 positions, KL):
+
+| Size | Chat | Agent | 4K prompt | 16K prompt | Same top token | KL |
+|---|---|---|---|---|---|---|
+| UD-Q4_K_XL, 2026-12-28 files (3 runs) | 111.9 / 108.9 / 119.0 | 144.1 / 138.5 / 139.5 | 4,415 / 4,537 / 4,404 | 5,326 / 5,275 / 4,959 | 91.57% | 0.0760 |
+| UD-Q4_K_XL, 2026-12-04 files (3 runs) | 122.7 / 111.2 / 112.5 | 145.3 / 141.6 / 131.8 | 4,523 / 4,035 / 4,469 | 5,397 / 5,175 / 5,292 | 91.79% | 0.0718 |
+| UD-IQ4_XS, 2026-12-28 files (2 runs) | 108.0 / 143.1 | 150.7 / 167.1 | 4,916 / 4,782 | 5,680 / 5,647 | 90.13% | 0.0837 |
+| UD-IQ4_XS, 2026-12-04 files (2 runs) | 147.9 / 142.0 | 155.5 / 159.8 | 4,804 / 4,828 | 5,575 / 5,652 | 90.13% | 0.0837 |
+| UD-IQ3_XXS, 2026-12-28 files (2 runs) | 175.6 / 169.9 | 191.8 / 183.4 | 4,890 / 4,879 | 5,757 / 5,650 | 88.91% | 0.0970 |
+| UD-IQ3_XXS, 2026-12-04 files (2 runs) | 158.1 / 168.1 | 175.7 / 170.4 | 5,247 / 5,276 | 6,129 / 6,233 | 88.19% | 0.1083 |
+
+UD-IQ4_XS's new file has the old one's weights (only its 30 MTP tensors differ), so its quality is the same to the last
+digit and its speed differences are run to run. UD-Q4_K_XL's new file is level within the runs' spread; UD-IQ3_XXS's
+is closer to the Q8_0 and writes faster, and reads prompts 7-9% slower (its embedding and output now Q8_0). On this
+card the retrained MTP layer is accepted as often as the old one (66-73% of drafts). Setup downloads the new files; one
+of the earlier files already on a disk is used as it is.
+
 0.2.44 does not give 0.2.33's exact results: on the quality text set, with the experts on the CPU (the tool's fixed
 setup), the same top token at 93.2% of 4,995 positions, KL 0.047, perplexity 6.320 against 6.298; with the experts on
 the GPU 94.1%, KL 0.052, 6.350 against 6.357. That is the size of the difference between one build's own CPU and GPU

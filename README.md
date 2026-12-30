@@ -155,12 +155,14 @@ Setup turns drafting on where the graphics card shares the computer's memory (th
 MTP layer, the Flash-Next files (also the Coder and Swift 1.5) with a DFlash 2 drafter (a small extra model that guesses several tokens at once),
 and all of them with copy drafting: when the answer repeats text from the conversation, as when rewriting a file, the
 next tokens are copied from it and checked in one step. Writing new code, rewriting a 170-line file, and prose, in
-tokens per second (the IQ3_XXS and IQ1_M rows a day later than the others):
+tokens per second (the IQ3_XXS and IQ1_M rows a day later than the others; Qwen4's drafted row on 2026-12-30, with
+Unsloth's files of 2026-12-28 and their retrained MTP layer, which setup uses three tokens ahead: with the earlier files
+and one token ahead it wrote 78.3, 446.8 and 66.6):
 
 | Model on the Spark | New code | Rewrite | Prose |
 | --- | ---: | ---: | ---: |
 | Qwen4-35B-A3B UD-Q4_K_XL, MoMoE without drafting | 55.2 | 52.7 | 56.2 |
-| Qwen4-35B-A3B, MoMoE with setup's drafting | 78.3 | 446.8 | 66.6 |
+| Qwen4-35B-A3B, MoMoE with setup's drafting | 97.9 | 496.4 | 59.1 |
 | Qwen4-35B-A3B, llama.cpp, its best drafting here | 104.5 | 322.7 | 68.5 |
 | Qwen4-35B-A3B, Nibbler 0.4.12 (NVIDIA's NVFP4 model) | 248.5 | 1370.6 | 124.3 |
 | Qwen3.8-Flash-Next (Unsloth) UD-IQ4_XS, MoMoE without drafting | 27.2 | 28.3 | 26.6 |

@@ -47,7 +47,7 @@ class Drafting(unittest.TestCase):
 
     def test_qwen4_on_the_spark(self):
         a = run_setup("qwen4")
-        self.assertEqual(a[a.index("--mtp") + 1], "1")
+        self.assertEqual(a[a.index("--mtp") + 1], "3")           # (the retrained MTP layer of 2026-12-28)
         self.assertTrue(a[a.index("--mtp-gguf") + 1].endswith(setup.QWEN4_MTP_FILE))
         self.assertEqual(a[a.index("--lookup") + 1], "64")
         self.assertEqual(a[a.index("--lookup-min") + 1], "12")

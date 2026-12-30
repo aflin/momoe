@@ -13,6 +13,9 @@ that answer's experts already in the pool). How the M1 Ultra and Spark rows were
   11.4\*, Unsloth's Flash-Next 6.1\*, Qwen3.6 Unsloth 56.5\* and bartowski 60.2\*, Ornith-1.5-35B 49.3\*, KAT-Coder
   41.1\*; in the llama.cpp comparison Qwen3.6 60.8\* and Ornith 49.3\*.
 
+- **Spark**: Qwen4-35B-A3B UD-Q4_K_XL 73.2\* (measured with --mtp 1 and the 2026-12-04 files; setup now uses the
+  2026-12-28 files and --mtp 3, three tasks on 2026-12-30: new code 97.9, prose 59.1 against 77.8 and 66.4).
+
 Done: the M1 Ultra (2026-12-23, Ling Sante 2026-12-24), the Spark and the PC (2026-12-24), in `benchmark-notes.md`.
 
 ## Other

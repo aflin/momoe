@@ -78,7 +78,7 @@ HF_REVISIONS = {
     "ahtx/AH-Ornith-1.5-35B-A3B-Q3K-GGUF": "0518e1206903c6619b696daa87a250460f012d80",        # 2026-12-02
     "unsloth/Ornith-1.5-122B-GGUF": "3842d003341507c216295c6f28dfcd30349925c6",
     "unsloth/flint-GGUF": "9167d02e3b32c8592d94d17e2316f0be8d7caab8",
-    "unsloth/Qwen4-35B-A3B-GGUF": "85a51187d937d87d799be9a10fa30732ee31432c",
+    "unsloth/Qwen4-35B-A3B-GGUF": "e1bd2361e113c6445bcacb4f1f9c8b99e46a2dda",   # 2026-12-28: Unsloth Dynamic v3.5 and the updated MTP layer
     "incoai/Qwen3.8-Flash-Next-DFlash2-GGUF": "4f5a39be8f0a9e9a573ac9824251830a8f4096d9",            # 2026-12-23
     "unsloth/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-GGUF": "f2d3fe3694501008786e81e5f20360cbf715496a",   # 2026-10-21
     "unsloth/gemma-4-26B-A4B-it-GGUF": "c099eb48e663fd284577b04978a94ffccb261841",                     # 2026-10-21
@@ -810,7 +810,7 @@ HY4_MTP_FILE = "Hy4-flash-Q4_K_M_MTP_Q8_0-00001-of-00002.gguf"
 EXTRA_FILES = {HY4_MTP_FILE: ("AngelSlim/Hy4-flash-GGUF", 101480367104,
                               "7885e381b4b226e2bd7e709e3fd49685d24202f0836df83f5d0c43fd879cf4b0"),
                QWEN4_MTP_FILE: ("unsloth/Qwen4-35B-A3B-GGUF", 2006805984,
-                                "397b01d27efe1fc0f3f53bafb33f9d4f065cb1c22d7e4b5d042823e03b571f89"),
+                                "09ee7bbed8eb6e8108c4d5eadbfb34f24e899a74ebae65a6675e7b0d660d7cf6"),
                FN_DFLASH_FILE: ("incoai/Qwen3.8-Flash-Next-DFlash2-GGUF", 362124704,
                                 "2f174e593998c77df0eb7ca13961915a26f25f7944d784a1838e1856e857ff0d")}
 # Flint (Recursive, 40B-A2.5B, for coding agents; Unsloth's GGUFs): GQA attention with sinks (35 sliding-window blocks,
@@ -822,9 +822,36 @@ QWEN4_TABLE = ("Qwen4-35B-A3B-{q}-00002-of-00002.gguf", 11520258240,
 QWEN4_FILES = {q: [(f"{q}/Qwen4-35B-A3B-{q}-00001-of-00002.gguf", n, h),
                    (f"{q}/" + QWEN4_TABLE[0].format(q=q), QWEN4_TABLE[1], QWEN4_TABLE[2])]
                for q, n, h in (
-                   ("UD-IQ3_XXS", 17214963808, "5dd9d1b30830d9573649aa1d2d2e5a6533e2f6c8eba27bd6e042c6a2adb50ecb"),
-                   ("UD-IQ4_XS", 20516282464, "513d029c8c267ee07c9d6742dd9958629bb73d4046604524ce3a6734b813120c"),
-                   ("UD-Q4_K_XL", 24719106144, "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8"))}
+                   ("UD-IQ3_XXS", 17301864544, "0a55bfdb706aef740d138c4d1c4c0ac19ca4d715eaf5c37523bb0a028edc20e4"),
+                   ("UD-IQ4_XS", 20516282464, "9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832"),
+                   ("UD-Q4_K_XL", 25096552544, "a890a0e126b81d9718d67d35f848c6e92d63d25e34984d4d2d663cedb40fd9ce"))}
+# Files a newer pin replaced, still accepted where they are already on a disk: {local name: [(bytes, SHA-256, why)]}.
+# Qwen4-35B-A3B: Unsloth's Dynamic v3.5 quants and the retrained MTP layer (2026-12-28, pin e1bd2361) replaced the files
+# of the 2026-12-04 pin (85a51187).  A model file of the old pin is used as it is (measured on the RTX 4070 Ti against
+# the Q8_0, the same top token at 4,995 positions: UD-Q4_K_XL 91.79% old / 91.57% new, UD-IQ3_XXS 88.19% / 88.91%).
+# The old MTP file is replaced where setup downloaded it (2 GB: the retrained layer is what --mtp 3 needs) and used
+# with --mtp 1 in a folder of the person's own (--gguf-dir, which setup never changes): QWEN4_OLD_MTP.
+PREVIOUS_FILES = {
+    "Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf": [(17214963808, "5dd9d1b30830d9573649aa1d2d2e5a6533e2f6c8eba27bd6e042c6a2adb50ecb", "Unsloth's 2026-12-04 file")],
+    "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf": [(20516282464, "513d029c8c267ee07c9d6742dd9958629bb73d4046604524ce3a6734b813120c", "Unsloth's 2026-12-04 file")],
+    "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf": [(24719106144, "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8", "Unsloth's 2026-12-04 file")],
+    "mtp-Qwen4-35B-A3B-Q8_0.gguf": [(2006805984, "397b01d27efe1fc0f3f53bafb33f9d4f065cb1c22d7e4b5d042823e03b571f89", "Unsloth's 2026-12-04 MTP layer")],
+}
+REPLACE_PREVIOUS = {"mtp-Qwen4-35B-A3B-Q8_0.gguf"}
+QWEN4_OLD_MTP = "1"                                    # (the old layer's own drafts: --mtp 2 and 3 measured no faster)    # (downloaded again where setup downloaded it)
+
+
+def previous_version(f: Path) -> tuple | None:
+    """The PREVIOUS_FILES entry a file's finish mark names (a file already checked once), else None."""
+    if f.name not in PREVIOUS_FILES:
+        return None
+    try:
+        text = mark_file(f).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return next((p for p in PREVIOUS_FILES[f.name] if f"sha256 {p[1]}" in text), None)
+
+
 FLINT_FILES = {
     "flint-UD-IQ3_XXS.gguf": (14535427520, "7a0a095dde1d931063a5d571e19497d997edbc783eb1ed6b86529bfab9d94804"),
     "flint-UD-Q4_K_XL.gguf": (25054688704, "63c2ecc461ca545134b670c660e76fa20f47240f8d39b6510bfd21c4dd6e072f"),
@@ -1126,7 +1153,10 @@ GGML_FAMILIES = {
     # -> 79, rewriting a file 53 -> 448, prose 56 -> 67.  On a Mac when asked (the M1 Ultra: chat 59 -> 73, agent 56 -> 53)
     "qwen4": {"title": "Qwen4-35B-A3B", "by": "Qwen; Unsloth's GGUFs", "arch": "qwen4exp",
               "drafter": (QWEN4_MTP_FILE, "qwen4-35b-mtp", "--mtp-gguf", 2.0),
-              "draft_args": ["--mtp", "1", "--lookup", "64", "--lookup-min", "12"],
+              # --mtp 3 with the retrained MTP layer of 2026-12-28 (three tasks, tok/s, new code / file rewrite / prose,
+              # against --mtp 1 with the 2026-12-04 layer: the Spark 77.8 / 460.8 / 66.4 -> 97.9 / 496.4 / 59.1, the M1
+              # Ultra 78.2 / 210.1 / 62.6 -> 96.7 / 225.1 / 54.8: code faster, prose slower); the old layer: QWEN4_OLD_MTP
+              "draft_args": ["--mtp", "3", "--lookup", "64", "--lookup-min", "12"],
               "drafter_unified_only": True, "drafter_mac": True,
               "about": "Qwen4's 35B mixture of experts (3B active, 256 experts) with Flash-Next's architecture and a "
                        "20B n-gram table; 29-36 GB",
@@ -3846,6 +3876,23 @@ def verify_sha256(s: Path, size: int, sha: str, own: bool = False, repair=None, 
     m = mark_file(s)
     if m.exists() and any(f"sha256 {x}" in m.read_text(encoding="utf-8", errors="replace") for x in (sha, *also)):
         return
+    prev = PREVIOUS_FILES.get(s.name, ())
+    if previous_version(s) and (own or s.name not in REPLACE_PREVIOUS):
+        return                                         # (a file of an earlier pin, checked before: used as it is)
+    have = s.stat().st_size if s.exists() else -1
+    older = [p for p in prev if p[0] == have and have != size]
+    if older:                                          # an earlier pin's file (another size): it is checked as that
+        say(f"  checking {s.name} (SHA-256, {have / 1e9:.1f} GB) ...")
+        digest = _hash_file(s, have)
+        p = next((p for p in older if p[1] == digest), None)
+        if p and (own or s.name not in REPLACE_PREVIOUS):
+            say(f"  {s.name} is {p[2]}: it is used as it is (the current one is {size:,} bytes)")
+            mark(s, f"sha256 {digest}")
+            return
+        if p:
+            s.unlink(missing_ok=True)
+            m.unlink(missing_ok=True)
+            fail(f"{s.name} is {p[2]}, replaced by a newer one: deleted", "run setup again to download the current one")
     have = s.stat().st_size if s.exists() else -1
     if sha is None and own and have == size:           # --gguf: a file of the person's own, with no published SHA-256
         return
@@ -3866,6 +3913,11 @@ def verify_sha256(s: Path, size: int, sha: str, own: bool = False, repair=None, 
             say("  The damaged parts could not be found this way.")
     if digest != sha and digest in also:
         say(f"  {s.name} is the converted version ISTA-DASLab published on 2026-10-27 (the same tables in one tensor); it is used as it is")
+        mark(s, f"sha256 {digest}")
+        return
+    p = next((p for p in prev if p[1] == digest and p[0] == size), None)   # (an earlier pin's file of the same size)
+    if digest != sha and p and (own or s.name not in REPLACE_PREVIOUS):
+        say(f"  {s.name} is {p[2]}: it is used as it is")
         mark(s, f"sha256 {digest}")
         return
     if digest != sha:
@@ -8861,6 +8913,9 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
             if sha:
                 verify_sha256(f, *dsv41_pin(f, size, sha, own), own=True)
             continue
+        if f.exists() and not done(f) and f.stat().st_size in [x[0] for x in PREVIOUS_FILES.get(f.name, ())]:
+            verify_sha256(f, size, sha)                # (an earlier pin's whole file, not a download to continue)
+            continue
         if not (f.exists() and done(f)):
             # the original Flash-Next's shard 2 is the same file for all its sizes and the Coder's: one already here
             other = [p for p in Path(a.models_dir).glob("*/Qwen3.8-Flash-Next-GSQ-RCO-*-00002-of-00002.gguf") if done(p)]
@@ -8893,7 +8948,11 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
             if not mine and not f.exists():
                 fail(f"{name} is missing", f"put it beside the model's files ({folder}), or drop --gguf-dir to download it")
             f = mine[0] if mine else f
-        elif not (f.exists() and done(f)):
+        elif f.exists() and f.name in REPLACE_PREVIOUS and previous_version(f):
+            say(f"  {f.name} is {previous_version(f)[2]}; downloading the current one")
+            f.unlink()
+            mark_file(f).unlink(missing_ok=True)
+        if not own and not (f.exists() and done(f)):
             download((hf(EXTRA_FILES[name][0]) if name in EXTRA_FILES else dsv41_hf(name) if name in DSV41_ALL_FILES
                       else fam["hf"]) + name, f, pin=(size, sha))
         verify_sha256(f, size, sha, own=bool(own) and f.parent != Path(a.models_dir) / sub, also=DSV41_SHA_ALSO.get(name, ()))
@@ -9035,6 +9094,8 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
         # -> 33.2 tok/s, the M1 Ultra with a 36 of 38.8 GiB pool 16.4 -> 19.8); from the SSD (the M4 Air, 11 GiB) or
         # with the CPU computing the experts (a 12 GB card) it is slower: 4.1-4.5 -> 4.0, 19.1 -> 12.5
         args += fam["mac_draft_args"] if mac and fam.get("mac_draft_args") else fam["draft_args"]
+        if family == "qwen4" and any(previous_version(Path(x)) for x, flag in extras if flag == "--mtp-gguf"):
+            args[args.index("--mtp") + 1] = QWEN4_OLD_MTP      # (the 2026-12-04 MTP layer of a folder of your own)
     eargs = list(fam.get("engine_args", [])) + (list(fam.get("mac_args", [])) if mac else [])
     if (use_draft is False or use_draft is None and fam.get("card_no_draft") and not mac and not unified) and "--mtp" in eargs:
         # --draft off (or the answer), or a family whose own drafting does not pay on separate cards: left out
@@ -11099,6 +11160,10 @@ def family_entry(family: str, pc: dict) -> dict:
         for f in files:
             if f["role"] == "model" and f.get("sha256") is None:
                 f["checked_by"] = "its own tensor directory (setup pins no size or SHA-256 for it)"
+            if f["name"] in PREVIOUS_FILES:                # (a file of an earlier pin already on a disk: see PREVIOUS_FILES)
+                f["previous"] = [{"bytes": n, "sha256": h, "about": why,
+                                  "kept": f["name"] not in REPLACE_PREVIOUS}
+                                 for n, h, why in PREVIOUS_FILES[f["name"]]]
     with_images = engine_here(family, pc, images=True)[0]
     return {"id": family, "title": fam.get("title"), "by": fam.get("by"), "about": fam.get("about"),
             **({"engine_with_images": with_images, "engine_note": QWEN4_ENGINE_NOTE}

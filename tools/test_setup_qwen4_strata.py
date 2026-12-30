@@ -252,5 +252,59 @@ class PreparedStamps(unittest.TestCase):
         self.assertTrue((self.pack / ".prepared-pack.json").exists())             # stamped now
 
 
+class PreviousPin(unittest.TestCase):
+    """Unsloth's Dynamic v3.5 files (pin e1bd2361) replaced the 2026-12-04 ones: an old model file already on a disk is
+    used as it is; the old MTP file is downloaded again where setup downloaded it, and kept (with --mtp 1) in a folder
+    of your own."""
+
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+        self.t = Path(self.d.name)
+        self.fail_ = mock.patch.object(setup, "fail", side_effect=AssertionError("refused"))
+        self.fail_.start()
+        self.addCleanup(self.fail_.stop)
+
+    def file(self, name, data: bytes, entries):
+        f = self.t / name
+        f.write_bytes(data)
+        return f, mock.patch.dict(setup.PREVIOUS_FILES, {name: entries})
+
+    def test_old_model_file_kept(self):
+        import hashlib
+        name = "Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf"
+        f, prev = self.file(name, b"old file", [(8, hashlib.sha256(b"old file").hexdigest(), "the old one")])
+        with prev, mock.patch.object(setup, "say"):
+            setup.verify_sha256(f, 9, "0" * 64)                     # (the current file: 9 bytes, another hash)
+            self.assertTrue(f.exists())
+            self.assertIsNotNone(setup.previous_version(f))
+            setup.verify_sha256(f, 9, "0" * 64)                     # (checked once: the mark says so)
+
+    def test_a_wrong_file_is_still_refused(self):
+        f, prev = self.file("Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf", b"damaged!", [(8, "1" * 64, "the old one")])
+        with prev, mock.patch.object(setup, "say"), self.assertRaises(AssertionError):
+            setup.verify_sha256(f, 9, "0" * 64)                     # (the wrong size: refused, as any such file)
+        self.assertIsNone(setup.previous_version(f))
+
+    def test_old_mtp_replaced_where_setup_downloaded_it_kept_in_your_folder(self):
+        import hashlib
+        h = hashlib.sha256(b"old mtp!").hexdigest()
+        f, prev = self.file("mtp-Qwen4-35B-A3B-Q8_0.gguf", b"old mtp!", [(8, h, "the old layer")])
+        with prev, mock.patch.object(setup, "say"):
+            setup.verify_sha256(f, 8, "0" * 64, own=True)           # your own folder: used as it is
+            self.assertTrue(f.exists())
+            with self.assertRaises(AssertionError):
+                setup.verify_sha256(f, 8, "0" * 64)                  # setup's own folder: replaced
+            self.assertFalse(f.exists())
+
+    def test_the_catalog_lists_them(self):
+        z = next(z for z in setup.catalog_json("qwen4", False)["families"][0]["sizes"] if z["key"] == "UD-Q4_K_XL")
+        model = next(x for x in z["files"] if x["name"].endswith("-00001-of-00002.gguf"))
+        self.assertEqual([(p["bytes"], p["kept"]) for p in model["previous"]], [(24719106144, True)])
+        draft = next(x for x in z["files"] if x["role"] == "draft")
+        self.assertFalse(draft["previous"][0]["kept"])
+        self.assertEqual(setup.GGML_FAMILIES["qwen4"]["draft_args"][:2], ["--mtp", "3"])
+
+
 if __name__ == "__main__":
     unittest.main()

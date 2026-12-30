@@ -27,7 +27,12 @@ offers on this machine (`--all`: also those it does not, with `runs_here: false`
   `no` for this RAM), `recommended` (setup's choice here), `in_menu` (false: a size setup takes but does not list), and
   `files`. Each file has `role` (`model`, `mmproj`, `draft`, `table`), `repo`, `revision`, `path`, `bytes` and
   `sha256`, the way setup downloads it. A drafter file says whether it is `used_here`. The GSQ-RCO files have no pinned
-  size or SHA-256: setup checks them against their own tensor directories (`checked_by`).
+  size or SHA-256: setup checks them against their own tensor directories (`checked_by`). A file a newer pin replaced
+  lists the earlier versions under `previous` (`bytes`, `sha256`, `about`, `kept`): one already on a disk with `kept`
+  true is used as it is, so keep it rather than download the new one; with `kept` false setup downloads the current one
+  in its own folders and uses the earlier one only in a folder of your own (`--gguf-dir`). So far: Qwen4-35B-A3B's
+  model files of 2026-12-04 (kept) and its MTP file of that date (not kept: the retrained layer drafts three tokens
+  ahead, the old one one).
 
 Download a size's files by repository, revision and path, then set it up with `momoe setup --gguf` on its first model
 file. A listed model's files are recognised by their names and sizes, and set up with that model's own settings.
