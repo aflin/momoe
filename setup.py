@@ -206,7 +206,11 @@ LLAMA_CPP_ZIP = f"https://github.com/ggml-org/llama.cpp/archive/{LLAMA_CPP_COMMI
 # Pictures on Momoe's ggml engine (opt-in): the image encoder (tools/vision, llama.cpp's mtmd) from a newer llama.cpp than
 # the one above, whose mtmd also reads GLM-5's (glm5v) and Nemotron 3.5's (nemotron_omni) image encoders.  Checked on the
 # RTX 4070 Ti with Qwen3.6, Ornith-1.5 (35B and 122B), KAT-Coder, Flash-Next, Gemma 4 and Nemotron 3.5 Bolt
-VISION_LLAMA_COMMIT = "7182ef71e6d5dd0c8ea76486fac134fcd25025d4"   # 2026-10-16
+# 2026-10-25 "model: DSV4.1 flash" (#31086): llama.cpp's deepseek41v encoder (DeepSeek-V4.1-Flash-1214's pictures),
+# the last mtmd before its 2026-11-08 reorganization (clip.h folded into mtmd).  Was 7182ef71 (2026-10-16)
+VISION_LLAMA_COMMIT = "74bca3950054eed1795f525cb9cf06bfe796492d"
+LLAMA_FOLDER_COMMITS = {"llama.cpp": "3cf03257f219afbe7334045ff7c6a06ac68c627d",   # what a folder unpacked before its
+                        "llama.cpp-vision": "7182ef71e6d5dd0c8ea76486fac134fcd25025d4"}   # .commit mark holds
 # The Qwen3.6 architecture's families (qwen35moe): a picture of at least 1,024 tokens (llama.cpp's encoder warns that
 # Qwen-VL needs it).  At 300, Qwen3.6, Ornith-1.5 (35B and 122B) and KAT-Coder misread a 2x2 grid of words (so did
 # llama.cpp with the same files); at 1,024 all read it, on the RTX 4070 Ti (CPU encoder: ~9 s a picture against 1-2),
@@ -4116,7 +4120,9 @@ def get_llama_cpp(commit: str = LLAMA_CPP_COMMIT, folder: str = "llama.cpp"):
     """llama.cpp at the pinned commit (ggml for the build, gguf-py for the tools, mtmd for images), as a zip: no git.
     (commit, folder: another llama.cpp beside it - the ggml engine's image encoder, VISION_LLAMA_COMMIT)"""
     llama = ROOT / "third_party" / folder
-    if (llama / "ggml" / "CMakeLists.txt").exists() and (llama / "gguf-py").is_dir():
+    mark_ = llama / ".commit"                          # (the commit unpacked there: a new pin unpacks its own)
+    held = mark_.read_text(encoding="utf-8").strip() if mark_.is_file() else LLAMA_FOLDER_COMMITS.get(folder, commit)
+    if (llama / "ggml" / "CMakeLists.txt").exists() and (llama / "gguf-py").is_dir() and held == commit:
         return llama
     z = ROOT / "third_party" / f"llama.cpp-{commit[:7]}.zip"
     download(LLAMA_CPP_ZIP if commit == LLAMA_CPP_COMMIT else f"https://github.com/ggml-org/llama.cpp/archive/{commit}.zip",
@@ -4152,6 +4158,7 @@ def get_llama_cpp(commit: str = LLAMA_CPP_COMMIT, folder: str = "llama.cpp"):
     shutil.rmtree(tmp, ignore_errors=True)
     z.unlink(missing_ok=True)
     z.with_name(z.name + ".done").unlink(missing_ok=True)
+    (llama / ".commit").write_text(commit + "\n", encoding="utf-8")
     return llama
 
 
@@ -9796,6 +9803,8 @@ GGML_FAMILIES["deepseek41-1214"] = {
                "IQ1_S": {"about": "1.50 bpw, 104 GB + the n-gram table; not measured here yet", "ram_gb": 42}},
     "default": "IQ2_XXS",
     "license": "MIT: https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    # its image encoder (--vision yes), read by the picture reader (llama.cpp's deepseek41v, VISION_LLAMA_COMMIT)
+    "mmproj": (DSV41B_MMPROJ, *DSV41B_FILES[DSV41B_MMPROJ]),
 }
 DSV41_FAMILIES = ("deepseek41", "deepseek41-1214")
 

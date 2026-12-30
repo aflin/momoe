@@ -187,6 +187,7 @@ struct Layer {
     int n_exp = 0;                                           // this layer's routed experts (Bolt: 240..496 per layer)
     ggml_tensor *ssm_in = nullptr, *conv1d_b = nullptr, *ssm_d = nullptr;               // Mamba-2
     ggml_tensor *exp_probs_b = nullptr, *latent_down = nullptr, *latent_up = nullptr;    // latent MoE, sigmoid router
+    ggml_tensor *exp_probs_b_vl = nullptr;                   // deepseek41: the image tokens' router bias (1214's pictures)
     ggml_tensor *cpu_dn = nullptr;                           // --hybrid: [latent, k, HYB_MAX_T] the CPU's experts' output
     // both kinds
     ggml_tensor *attn_norm = nullptr, *post_norm = nullptr;
@@ -1222,6 +1223,7 @@ struct Engine {
     std::vector<Image> imgs;
     std::vector<float> img_data;
     bool img_now = false;                                    // this graph's tokens include image cells
+    ggml_tensor * img_keep_g = nullptr;                      // and their mask while it is built (1 on text, 0 on cells)
 };
 
 // the backend of card d (one card, and Metal: the GPU backend)
@@ -2022,7 +2024,8 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
             if (!strcmp(s, "<|im_start|>")) m.im_start = (int32_t) i;
             else if (!strcmp(s, "<|image_pad|>")) m.img_pad = (int32_t) i;
             else if (!strcmp(s, "<image>") && m.nemo) m.img_pad = (int32_t) i;   // (nemo: <img> <image>.. </img>)
-            else if (!strcmp(s, "<|image|>") && (m.gemma4 || m.glm5)) m.img_pad = (int32_t) i;   // (gemma4: <|image>
+            else if (!strcmp(s, "<|image|>") && (m.gemma4 || m.glm5)) m.img_pad = (int32_t) i;
+            else if (!strcmp(s, "<｜deepseek_image｜>") && m.ds41) m.img_pad = (int32_t) i;   // (1214: a row each)   // (gemma4: <|image>
                                                              // <|image|>.. <image|>; glm5: <|begin_of_image|> ..)
             else if (!strcmp(s, "<|im_end|>") || !strcmp(s, "<|endoftext|>")) m.eos_ids.push_back((int32_t) i);
             // GLM-5: a reply ends where the next turn would start (its eos_token_id list); the checkpoint goes in
@@ -3002,8 +3005,8 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
                 {"ssm_a.weight", &L.ssm_a}};
             auto it = slot.find(r);
             if (it != slot.end()) *it->second = t;
-            else if (!(m.ds41 && r == "exp_probs_b_vl.bias"))      // (deepseek41: the image tokens' gate bias; no images here)
-                fprintf(stderr, "momoe-metal: tensor %s not used\n", name);
+            else if (m.ds41 && r == "exp_probs_b_vl.bias") L.exp_probs_b_vl = t;   // (the image tokens' router bias)
+            else fprintf(stderr, "momoe-metal: tensor %s not used\n", name);
         }
     }
     if (!m.output) m.output = m.tok_embd;
@@ -6315,7 +6318,12 @@ static ggml_tensor * glm_moe_layer(Engine & e, ggml_context * c, ggml_cgraph * g
     };
     ggml_tensor * probs = score(lg);                                                      // [n_expert, T]
     // llama.cpp's order (the routing's nodes in a row: CUDA's topk-moe kernel): the choice and its weights first
-    ggml_tensor * chosen = ggml_argsort_top_k(c, group_select(m, c, ggml_add(c, probs, L.exp_probs_b)), k);   // [k, T]
+    ggml_tensor * biased = ggml_add(c, probs, L.exp_probs_b);
+    if (m.ds41 && L.exp_probs_b_vl && e.img_keep_g) {        // (picture cells choose by the image bias: llama.cpp's and
+        biased = ggml_add(c, ggml_add(c, probs, L.exp_probs_b_vl),   // upstream's for DeepSeek-V4.1; text rows by the other)
+                          ggml_mul(c, ggml_repeat(c, ggml_sub(c, L.exp_probs_b, L.exp_probs_b_vl), probs), e.img_keep_g));
+    }
+    ggml_tensor * chosen = ggml_argsort_top_k(c, group_select(m, c, biased), k);   // [k, T]
     ggml_tensor * w = ggml_reshape_2d(c, ggml_get_rows(c, ggml_reshape_3d(c, probs, 1, m.n_expert, T), chosen), k, T);
     w = ggml_div(c, w, ggml_clamp(c, ggml_sum_rows(c, w), 6.103515625e-5f, INFINITY));
     w = ggml_scale(c, ggml_reshape_3d(c, w, 1, k, T), m.exp_scale);
@@ -6922,9 +6930,17 @@ static void ds_engram_rows(Engine & e, int j, const int32_t * toks, int T, int p
     const uint64_t * mult = m.eg_mult.data() + (size_t) j * n;
     const uint64_t * primes = m.eg_primes.data() + (size_t) j * H, * offs = m.eg_offs.data() + (size_t) j * H;
     const int64_t pad = m.eg_map[m.eg_pad];
-    auto cid = [&](int64_t t) -> int64_t { return t < 0 || t >= (int64_t) m.eg_map.size() ? -1 : m.eg_map[t]; };
+    // (an image cell, 1214's pictures, is dead in every n-gram and reads no rows: no Engram on it, as llama.cpp's and
+    // upstream's - zeros give it none, x + val * gate with val = 0)
+    auto cid = [&](int64_t t) -> int64_t {
+        return t < 0 || t >= (int64_t) m.eg_map.size() || (m.img_pad >= 0 && t == m.img_pad) ? -1 : m.eg_map[t];
+    };
     std::vector<uint64_t> g(n);
     for (int i = 0; i < T; ++i) {
+        if (m.img_pad >= 0 && toks[i] == m.img_pad) {
+            std::fill(out.begin() + (size_t) i * H * m.eg_dim, out.begin() + (size_t) (i + 1) * H * m.eg_dim, 0.0f);
+            continue;
+        }
         int64_t c0 = cid(toks[i]);
         bool blocked = c0 < 0;
         g[0] = (uint64_t) (blocked ? pad : c0);
@@ -7651,6 +7667,7 @@ static void build_forward(Engine & e, int T, int p0, int n_kv, Out * out, Built 
         ggml_set_input(in.img_keep);
         x = ggml_add(c, ggml_mul(c, x, in.img_keep), in.img);
     }
+    e.img_keep_g = e.img_now ? in.img_keep : nullptr;
     kpool_new(e, c, in, p0, T);
     if (m.hy4) hy4_new(e, c, in, p0, T);
     if (m.ds41) {
