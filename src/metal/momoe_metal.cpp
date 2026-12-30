@@ -2176,19 +2176,27 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
             m.eg_offs = gguf_uarr(g, k("ple.head_offsets"));
             m.eg_primes = gguf_uarr(g, k("ple.head_vocab_sizes"));
             for (uint64_t v : gguf_uarr(g, k("engram.token_map"))) m.eg_map.push_back((int32_t) v);
-            // the Engram file is the split's last one (shared by every set, under its own name): --engram FILE, else
-            // the split's own name for it beside the model, else setup's shared folder
+            // the Engram file: --engram FILE, else by the release's name (each release's tables are its own: 1017's
+            // DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf, 1214's DeepSeek-V4.1-Flash-1214-Engram-IQ4_NL.gguf) beside the
+            // model, one folder up or in setup's shared folders; 1017's six-shard split also names it as its last file
             const int n_split = gguf_find_key(g, "split.count") >= 0 ? gguf_int(g, "split.count") : 1;
-            if (e.engram.empty() && n_split > 1) {
-                const std::string last = shard_paths(path, n_split).back();
+            if (e.engram.empty()) {
+                const int64_t bk = gguf_find_key(g, "general.basename");
+                const std::string base = bk >= 0 ? gguf_get_val_str(g, bk) : "";
+                const std::string name = base.empty() || base.find("1017") != std::string::npos
+                                       ? "DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf" : base + "-Engram-IQ4_NL.gguf";
                 std::string dir = path;
                 dir = dir.find('/') == std::string::npos ? "." : dir.substr(0, dir.rfind('/'));
-                for (const std::string & f : {last, dir + "/../deepseek-v4.1-flash-shared/DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf"}) {
+                std::vector<std::string> look = {dir + "/" + name, dir + "/../" + name,
+                                                 dir + "/../deepseek-v4.1-flash-shared/" + name,
+                                                 dir + "/../deepseek-v4.1-flash-1214-shared/" + name};
+                if (n_split > 1 && name.find("1214") == std::string::npos) look.push_back(shard_paths(path, n_split).back());
+                for (const std::string & f : look) {
                     struct stat st;
                     if (stat(f.c_str(), &st) == 0) { e.engram = f; break; }
                 }
             }
-            if (e.engram.empty()) die("deepseek41: the Engram file (the split's last file) is not beside the model: --engram FILE");
+            if (e.engram.empty()) die("deepseek41: the model's Engram file is not beside it: --engram FILE");
             m.eg_fd.assign(el.size(), -1);
             m.eg_off.assign(el.size(), 0);
             m.eg_row.assign(el.size(), 0);
@@ -2727,7 +2735,9 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     // the dense weights: every tensor but the routed experts, the MTP layer and the PLE table, in one Metal buffer
     const int n_split = gguf_find_key(g, "split.count") >= 0 ? gguf_int(g, "split.count") : 1;
     std::vector<std::string> paths = shard_paths(path, n_split);
-    if (m.ds41 && m.eg_merged && n_split > 1) paths.pop_back();   // (the Engram file: read on the CPU, see below)
+    // (1017's six-shard sets count the Engram file as the split's last one, under another name: read on the CPU, see
+    // below.  1214's sets count only their own five files: the last one is the model's)
+    if (m.ds41 && m.eg_merged && n_split > 1 && access(paths.back().c_str(), F_OK) != 0) paths.pop_back();
     const int64_t head_bytes = n_split > 1 ? shard_tensor_bytes(paths, "output.weight")
                              : gguf_find_tensor(g, "output.weight") >= 0 ? (int64_t) gguf_get_tensor_size(g, gguf_find_tensor(g, "output.weight")) : -1;
     assign_cards(e, std::max<int64_t>(0, head_bytes));

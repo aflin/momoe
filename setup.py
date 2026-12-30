@@ -105,6 +105,7 @@ HF_REVISIONS = {
     # 2026-12-27: the repository's history was rewritten that day; 2026-10-24's cb02422c (the four-shard sets) is gone.
     # What it holds is the six-shard layout of 2026-10-27 (DSV41_ISTA6_FILES, every file the same) and the converted Engram
     "ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF": "5e042f7dedce05f1e0acc940ada7a72e4d100ea9",
+    "ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF": "02631ea947c2548e52b520d72a8fe63d43804bf5",    # 2026-12-22 (the first and only commit with the sets)
 }
 
 
@@ -8331,7 +8332,7 @@ def momoe_title(family: str) -> str:
 MOMOE_MENU = ("ornith", "qwen36", "qwen36-bartowski", "kat-coder", "qwen", "swift", "coder", "unsloth", "bolt",
               "ornith122", "glm53", "ling32air", "ling3", "ling3sante", "minimax31", "mimo26", "mimo25", "flint", "lightning", "gemma4",
               "qwen4", "gigachat4", "hy4flash", "nemochonk", "lfm25", "lfm25-8b",
-              "deepseek41")
+              "deepseek41-1214", "deepseek41")
 
 
 def momoe_menu(a, ram: float) -> str:
@@ -8659,7 +8660,7 @@ def draft_choice(a, fam: dict, family: str, mac: bool, unified: bool, gpu, ram: 
         return None if prior not in ("on", "off") else prior == "on"
     what, dgib = has
     experts, rest = weights_gib(paths)
-    if family == "deepseek41":
+    if family in DSV41_FAMILIES:
         rest += staging_gib(paths)
     if mac:                                            # what the pool holds without and with the drafter (as below)
         def held(extra):
@@ -8697,7 +8698,7 @@ def draft_choice(a, fam: dict, family: str, mac: bool, unified: bool, gpu, ram: 
     say(f"  The model: {experts:.0f} GiB of experts and {rest:.1f} GiB of other weights; {room}.")
     say(f"  Without drafting its memory holds about {h0:.0f} GiB of the experts ({100 * h0 / experts:.0f}%)" +
         (f", with the drafter's {dgib:.1f} GiB {h1:.0f} GiB ({100 * h1 / experts:.0f}%)." if dgib else ", the same with it."))
-    if family == "deepseek41":
+    if family in DSV41_FAMILIES:
         say("  Measured: on the DGX Spark (77 GiB of experts with it) chat 16.0 -> 19.2 tok/s; on a 64 GB Mac (20 GiB) "
             "+5-11% writing, 4-5% slower prompts.")
     return ask("  Use drafting? (y / n)", ["y", "n"], "y" if suggest else "n", False) == "y"
@@ -8899,8 +8900,8 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
     tag = fam["tag"] + size_of(q)
     own = getattr(a, "gguf_dir", None)                 # --gguf-dir: GGUF files you already have, never downloaded
     folder = Path(own).resolve() if own else Path(a.models_dir) / tag
-    if family == "deepseek41":                         # (the four-shard set where it is already here)
-        files = dsv41_ggml_files(q, folder, files)
+    if family in DSV41_FAMILIES:                       # (the four-shard set where it is already here)
+        files = dsv41_ggml_files(q, folder, files, family)
     paths = [folder / f[1] for f in files]
     known = sum(f[2] or 0 for f in files)
     step(3, f"{'checking' if own else 'downloading'} {fam['title']} {size_of(q)}"
@@ -9026,7 +9027,7 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
                                                                # held with the other weights)
     if mac:
         avail = mac_available_gib()
-        if family == "deepseek41":                     # its prompt's staging copy (one layer's 384 experts, 3.7 GiB at
+        if family in DSV41_FAMILIES:                     # its prompt's staging copy (one layer's 384 experts, 3.7 GiB at
             w = (w[0], w[1] + staging_gib(paths))      # 2.00 bpw) with them: on a 64 GB Mac a pool that left it out
                                                        # froze the machine (46 GiB of Metal memory, 2026-10-26)
         if vision and vision.get("gpu"):                # the image encoder on the GPU: held beside them too.  Measured on
@@ -9621,7 +9622,34 @@ DSV41_ISTA6_FILES = {
 # The Engram of that commit: the same name and size as the pinned one, converted in place (one tensor, split 6 of 6), so a new SHA-256.  Either file is
 # the Engram of either layout (the pack reads the tables from both); the pin stays the old one, this hash is accepted beside it.
 DSV41_ENGRAM_CONVERTED = (110595290816, "3dac4c54893ad7aa89103c0028500eadc78e74112cef3a2930a97e67dc9fb4f3")
-DSV41_ALL_FILES = {**DSV41_FILES, **DSV41_ISTA_FILES, **DSV41_ISTA6_FILES}
+# DeepSeek-V4.1-Flash-1214 (DeepSeek's release of 2026-12-14; ISTA-DASLab's GSQ-RCO sets of 2026-12-22): the same model
+# shape and keys as 1017's six-shard files (llama.cpp's layout), its own Engram (other tables than 1017's) and DSpark
+# drafter (MXFP4), a newer chat template (parallel tool calls).  Five files a set, the first only metadata; the Engram
+# is not counted in the split (split.count 5).  Its own family (deepseek41-1214): 1017's installs stay as they are.
+DSV41B_REPO = "ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF"
+DSV41B_SHARD = "DeepSeek-V4.1-Flash-1214-GSQ-RCO-{quant}-{i:05d}-of-00005.gguf"
+DSV41B_ENGRAM = "DeepSeek-V4.1-Flash-1214-Engram-IQ4_NL.gguf"
+DSV41B_DSPARK = "dspark-DeepSeek-V4.1-Flash-1214-MXFP4.gguf"
+DSV41B_FILES = {
+    "DeepSeek-V4.1-Flash-1214-Engram-IQ4_NL.gguf": (110595290720, "ddac0174e07f396ddf1933e651b6e595681cadee1bb8719179ccae79fd3c214a"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_M-00001-of-00005.gguf": (5779749, "d382675d3c36746e39bc332d8917df124b4f27c8383c4ae3700cf436d4dcbf60"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_M-00002-of-00005.gguf": (39906244064, "733b153bb47ba1e4e988f0ce4e293a2181c76379cdd8987342ef5aa204dc43e8"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_M-00003-of-00005.gguf": (39052700384, "d1847b0e7cffc0fca110de5107ecb17055c06dcce3140e84b30e28ad301291ca"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_M-00004-of-00005.gguf": (39715165312, "ce383262780b36df5e2ab1f0395b4c0eb0f95d37d1c722dfd5b543ab71f34665"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_M-00005-of-00005.gguf": (2359809152, "9d989b9513fee606692b72cbcd64ea443d99fec89cd634074c1beaa5f35fa105"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_S-00001-of-00005.gguf": (5779749, "ff517301221edbf118db71da53ac416d99e2b0de1222eab9d75d633e1b44e3f2"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_S-00002-of-00005.gguf": (20674880256, "57b587cdfea6fcb396cd8935a9accc7d696a062d7cf8c90e1861d28b364a806e"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_S-00003-of-00005.gguf": (19119145088, "5579211f9f7efe8cbdeac62a7ddf322b614a2600f0dffb8a740be216036e30fe"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_S-00004-of-00005.gguf": (39443632000, "888a290b3c3462187c3bd5ea44bc19c90c54f9e8decd8ebe8dad27ce1ec2e564"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_S-00005-of-00005.gguf": (24596993728, "d7b32ac2e780d6fe4ccd9785c41d380df6c7b003d7d737f4f72c301152a15db8"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00001-of-00005.gguf": (5779751, "821a0a6fed78fd0e20cddb78a2fca1b48279dc68041f0d7d15b6b25dad69cbbf"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00002-of-00005.gguf": (39822993184, "735a420392c1d334efeeb51d6e419aae7ddd8ed72489c8d2f9f35293933db723"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00003-of-00005.gguf": (39185697280, "d1e2283185acfb61d0829f524f5397dbbdbdffaadd0491705c7b8415847099d7"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00004-of-00005.gguf": (38856356416, "440ee858b909d66a2e1cb09a39dbda60901ad2a25ce2d919e777ff4249988735"),
+    "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00005-of-00005.gguf": (20934862400, "d94ab5ae0c9d0ec6807d1c47b485c1afd6af512b7202835c7ac459b63b4f4f5d"),
+    "dspark-DeepSeek-V4.1-Flash-1214-MXFP4.gguf": (8506280032, "f8ce47f0f921eadd18993bfbbefb90d8382b47fc18e2379a487473035adb9bdd"),
+}
+DSV41_ALL_FILES = {**DSV41_FILES, **DSV41_ISTA_FILES, **DSV41_ISTA6_FILES, **DSV41B_FILES}
 # Since 2026-12-27 the Hub has only the converted Engram (the repository's history was rewritten): it is the pinned
 # file (downloads are checked against it), and the older one, already on many disks, is accepted beside it
 DSV41_SHA_ALSO = {DSV41_ISTA_ENGRAM: (DSV41_ISTA_FILES[DSV41_ISTA_ENGRAM][1],)}
@@ -9687,6 +9715,33 @@ MULTI_FILE_FAMILIES = {
 }
 
 
+def _dsv41b_set(label, about, ram_gb, quant):
+    return {"label": label, "about": about, "ram_gb": ram_gb, "recipe": "ista", "profile": None, "release": "1214",
+            "shards": [], "shards6": [DSV41B_SHARD.format(quant=quant, i=i) for i in range(1, 6)],
+            "shared": [DSV41B_ENGRAM, DSV41B_DSPARK]}
+
+
+# DeepSeek-V4.1-Flash-1214: quality from IST-DAS's model card (against the original 1214: AIME25, GPQA-Diamond,
+# LiveCodeBench v6 at reasoning effort 50, task average 93.8); RAM from 1017's measured sets, scaled by the experts' size.
+# No expert profile of its own yet (1017's are not used: another checkpoint)
+MULTI_FILE_FAMILIES["deepseek41-1214"] = {
+    "title": "DeepSeek-V4.1-Flash-1214", "by": "DeepSeek; the GSQ-RCO GGUFs by IST-DAS", "arch": "deepseek41",
+    "about": "DeepSeek's December release of V4.1-Flash (much stronger at agent work and tool calls than 1017) for a 12 GB "
+             "card and 30-64 GB of RAM: 223-258 GB of disk; its own engine",
+    "tag": "deepseek-v4.1-flash-1214-", "name": "deepseek-v4.1-flash-1214",
+    "license": "MIT: https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "sha256": DSV41_ALL_FILES,
+    "models": {
+        "IQ2_XXS": _dsv41b_set("1214 IQ2_XXS (2.00 bpw)", "139 GB of model + 111 GB n-gram table + 8.5 GB drafter (258 GB of "
+                               "disk); level with the original model in IST-DAS's tests (93.5 against 93.8)", 40, "IQ2_XXS"),
+        "IQ1_M": _dsv41b_set("1214 IQ1_M (1.75 bpw)", "121 GB of model + 111 GB n-gram table + 8.5 GB drafter (241 GB of "
+                             "disk); level with the original model in IST-DAS's tests (94.0 against 93.8)", 34, "IQ1_M"),
+        "IQ1_S": _dsv41b_set("1214 IQ1_S (1.50 bpw)", "104 GB of model + 111 GB n-gram table + 8.5 GB drafter (223 GB of "
+                             "disk); 98.9% of the original model in IST-DAS's tests", 30, "IQ1_S"),
+    },
+}
+
+
 # Momoe's ggml engine runs DeepSeek-V4.1-Flash too (src/metal: deepseek41): on a Mac (momoe-metal) and on a GPU that
 # shares the system's memory (momoe-cuda), installed by momoe_setup; a PC with its own NVIDIA card keeps upstream's
 # strata-dsv41 (install_dsv41).  The same pinned IST-DAS shards; the Engram table in the shared folder ("extra"); the
@@ -9721,19 +9776,43 @@ GGML_FAMILIES["deepseek41"] = {
 }
 
 
+# 1214 on the ggml engine: 1017's settings (the same model shape), its own files
+GGML_FAMILIES["deepseek41-1214"] = {
+    **GGML_FAMILIES["deepseek41"],
+    "title": "DeepSeek-V4.1-Flash-1214", "by": "DeepSeek; the GSQ-RCO GGUFs by IST-DAS",
+    "about": "DeepSeek's December release of V4.1-Flash: 40 layers of 384 experts, 6 a word, and an n-gram table read from "
+             "the SSD: a 223-258 GB download; on a Mac the experts that do not fit are read from the SSD",
+    "hf": hf(DSV41B_REPO), "tag": "deepseek-v4.1-flash-1214-", "name": "deepseek-v4.1-flash-1214",
+    "parts": {m: [(n, *DSV41B_FILES[n]) for n in d["shards6"]]
+              for m, d in MULTI_FILE_FAMILIES["deepseek41-1214"]["models"].items()},
+    "extra": [(DSV41B_ENGRAM, "deepseek-v4.1-flash-1214-shared", "--engram")],
+    "drafter": (DSV41B_DSPARK, "deepseek-v4.1-flash-1214-shared", "--dspark", 8.0),
+    "models": {"IQ2_XXS": {"about": "2.00 bpw, 139 GB + the 111 GB n-gram table; not measured here yet", "ram_gb": 64},
+               "IQ1_M": {"about": "1.75 bpw, 121 GB + the n-gram table; not measured here yet", "ram_gb": 48},
+               "IQ1_S": {"about": "1.50 bpw, 104 GB + the n-gram table; not measured here yet", "ram_gb": 42}},
+    "default": "IQ2_XXS",
+    "license": "MIT: https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+}
+DSV41_FAMILIES = ("deepseek41", "deepseek41-1214")
+
+
 def dsv41_hf(name: str) -> str:
     """Where a DeepSeek file is downloaded from (its repository's folder at the pinned revision)."""
     if name in DSV41_ISTA_FILES or name in DSV41_ISTA6_FILES:
         return hf(DSV41_ISTA_REPO)
+    if name in DSV41B_FILES:
+        return hf(DSV41B_REPO)
     if name == DSV41_DSPARK:
         return hf(DSV41_REPO)
     return hf(DSV41_REPO) + "UD-Q8_K_XL/"
 
 
-def dsv41_ggml_files(q: str, folder: Path, files: list) -> list:
+def dsv41_ggml_files(q: str, folder: Path, files: list, family: str = "deepseek41") -> list:
     """DeepSeek on Momoe's ggml engine: the size's six-shard files (`files`, the Hub's only layout since 2026-12-27), or
-    the four-shard set of 2026-10-24 where it is already in `folder`."""
-    md = MULTI_FILE_FAMILIES["deepseek41"]["models"][q]
+    the four-shard set of 2026-10-24 where it is already in `folder` (1017 only)."""
+    md = MULTI_FILE_FAMILIES[family]["models"][q]
+    if not md["shards"]:
+        return files
     if md.get("recipe") != "ista" or dsv41_layout_of(md, lambda n: (folder / n).exists()) != "four":
         return files
     return [(dsv41_hf(n) + n, n, *DSV41_ISTA_FILES[n]) for n in md["shards"]]
@@ -9908,7 +9987,7 @@ def install_dsv41(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
             room = free_gb(Path(a.models_dir) if Path(a.models_dir).exists() else Path(a.models_dir).parent)
         except Exception:                                    # noqa: BLE001 - the disk is only a hint here
             room = None
-        rec = dsv41_fit.recommend(ram, room)                 # the best version this computer's memory and disk suit
+        rec = dsv41_fit.recommend(ram, room, fam["models"][names[0]].get("release", "1017"))   # what memory and disk suit
         for i, m in enumerate(names, 1):
             say(f"  {i}) {fam['models'][m]['label']}: {fam['models'][m]['about']}" + ("   (recommended)" if m == rec else ""))
         model = names[int(ask("Which version?", [str(i) for i in range(1, len(names) + 1)], str(names.index(rec) + 1),
@@ -10002,11 +10081,12 @@ def install_dsv41(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
         shutil.rmtree(pack, ignore_errors=True)
         have_pack = False
     if not have_pack:
-        run(dsv41_pack_cmd(folder, shards, *shared, pack) if ista else
+        engram, *meta, dspark = shared                 # (1214: no metadata shard of Unsloth's; its own first file has the keys)
+        run(dsv41_pack_cmd(folder, shards, engram, meta[0] if meta else shards[0], dspark, pack) if ista else
             [sys.executable, str(ROOT / "tools" / "dsv41" / "pack_gguf.py"), "--model", str(folder), "--out", str(pack)])
     if ista:
-        prof = DSV41_PROFILES / md["profile"]          # which experts are used most: the RAM store starts with them
-        if prof.is_file() and not (pack / "expert-profile.bin").exists():
+        prof = DSV41_PROFILES / (md["profile"] or "-")  # which experts are used most: the RAM store starts with them
+        if md["profile"] and prof.is_file() and not (pack / "expert-profile.bin").exists():
             shutil.copyfile(prof, pack / "expert-profile.bin")
         good, why = dsv41_pack_info(exe, pack, lib_dirs)
         if not good:

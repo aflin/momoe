@@ -72,6 +72,22 @@ ISTA_SETS = {
                         "quality": "about 7.3% above the original model's perplexity (code and agent work about 2-3% above), "
                                    "the better of the two, 17 GB more disk"},
 }
+# DeepSeek-V4.1-Flash-1214 (ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF, 2026-12-22): 5 files a set (the first only
+# metadata), its own Engram (110.6 GB, other tables than 1017's) and DSpark drafter (MXFP4, 8.5 GB); no metadata shard of
+# Unsloth's.  Quality: ISTA-DASLab's own measurements against the original 1214 (AIME25, GPQA-Diamond, LiveCodeBench v6
+# at reasoning effort 50; their model card).  RAM classes: 1017's measured 40 GB for 2.00 bpw, scaled by the experts' size
+# (not measured with 1214).
+ISTA_SETS.update({
+    "IQ2_XXS": {"title": "1214 IQ2_XXS (2.00 bpw)", "set_bytes": 138_805_689_031, "experts_gb": 132.65, "release": "1214",
+                "ram_ok_gb": 40.0, "ram_great_gb": 160.0, "disk_total": 258.0, "dspark_bytes": 8_506_280_032,
+                "quality": "level with the original model in IST-DAS's tests (task average 93.5 against 93.8: math, science, code)"},
+    "IQ1_M": {"title": "1214 IQ1_M (1.75 bpw)", "set_bytes": 121_039_698_661, "experts_gb": 114.88, "release": "1214",
+              "ram_ok_gb": 34.0, "disk_total": 241.0, "dspark_bytes": 8_506_280_032,
+              "quality": "level with the original model in IST-DAS's tests (task average 94.0 against 93.8)"},
+    "IQ1_S": {"title": "1214 IQ1_S (1.50 bpw)", "set_bytes": 103_840_430_821, "experts_gb": 97.68, "release": "1214",
+              "ram_ok_gb": 30.0, "disk_total": 223.0, "dspark_bytes": 8_506_280_032,
+              "quality": "98.9% of the original model in IST-DAS's tests (task average 92.8 against 93.8): the smallest"},
+})
 ISTA_DENSE_GB = 6.16                  # the dense weights in the shards (attention, router, shared experts, the head; the embedding stays on the CPU)
 ISTA_DENSE_ON_GPU_GB = 4.5            # what a card holds of them with a 12 GB card (measured on the 5070 / 3060: the engine places the rest itself)
 ISTA_MEASURED = ("an RTX 5070 (12 GB) with 64 GB of RAM and a 3.6 GB/s NVMe drive: answers about 4.7 tokens a second, a 4,000-token prompt "
@@ -92,13 +108,14 @@ def variant_key(model: str | None) -> str | None:
 
 def ista_download_bytes(model: str, have_engram: bool = False) -> int:
     v = variant(model)
-    return v["set_bytes"] + ISTA_DSPARK_BYTES + ISTA_META_BYTES + (0 if have_engram else ISTA_ENGRAM_BYTES)
+    extra = v["dspark_bytes"] if v.get("release") == "1214" else ISTA_DSPARK_BYTES + ISTA_META_BYTES
+    return v["set_bytes"] + extra + (0 if have_engram else ISTA_ENGRAM_BYTES)
 
 
-def recommend(ram_gb: float | None, disk_free_gb: float | None = None) -> str:
+def recommend(ram_gb: float | None, disk_free_gb: float | None = None, release: str = "1017") -> str:
     """The official set that suits this computer: 2.00 bpw, unless its memory (under the measured 40 GB of RAM) or its disk (under 2.00's need but
     enough for the smaller one) make the 1.75 bpw set the better start.  Only a recommendation: every set can still be chosen."""
-    big, small = "IST-DAS-2.00bpw", "IST-DAS-1.75bpw"
+    big, small = ("IQ2_XXS", "IQ1_M") if release == "1214" else ("IST-DAS-2.00bpw", "IST-DAS-1.75bpw")
     if ram_gb is not None and float(ram_gb) < ISTA_SETS[big]["ram_ok_gb"]:
         return small
     if disk_free_gb is not None:
@@ -181,7 +198,7 @@ def _plan_ista(model: str, cards: list[dict] | None, ram_gb: float | None, disk_
     out["disk_ok"] = None if disk_free_gb is None else disk_free_gb >= need_disk
     lines, warns = out["lines"], out["warnings"]
     lines.append(f"DeepSeek-V4.1-Flash, {v['title']}: a {download:.0f} GB download ({set_gb:.0f} GB of model, {ISTA_ENGRAM_BYTES / GB:.0f} GB "
-                 f"n-gram table, {ISTA_DSPARK_BYTES / GB:.0f} GB drafter). Quality: {v['quality']}.")
+                 f"n-gram table, {v.get('dspark_bytes', ISTA_DSPARK_BYTES) / GB:.0f} GB drafter). Quality: {v['quality']}.")
     lines.append("The n-gram table stays on the SSD and is read a few rows for each word: use an NVMe drive for the model files (a slow "
                  "disk makes every word slower). The same table serves every IST-DAS set, so installing another one downloads it once.")
     if n == 0:
@@ -222,11 +239,12 @@ def _plan_ista(model: str, cards: list[dict] | None, ram_gb: float | None, disk_
             elif float(ram_gb) >= v["ram_ok_gb"]:
                 out["verdict"] = "tight"
                 lines.append(f"This computer has {ram_gb:.0f} GB of RAM: Momoe keeps the experts you use most in RAM (it sizes this itself) and "
-                             "reads the rest from the SSD. Measured: about 4.7 tokens a second on 64 GB of RAM and a 12 GB card, about 7 on "
+                             "reads the rest from the SSD. " + ("1017 (the same size of model) measured" if v.get("release") == "1214" else "Measured")
+                             + ": about 4.7 tokens a second on 64 GB of RAM and a 12 GB card, about 7 on "
                              "46 GB with a faster drive. More RAM or a faster NVMe drive makes it quicker.")
             else:
                 out["verdict"] = "spills"
-                warns.append(f"This computer has {ram_gb:.0f} GB of RAM and this model was measured with 46 GB and 64 GB. With less, most "
+                warns.append(f"This computer has {ram_gb:.0f} GB of RAM and " + ("1017, the same size of model," if v.get("release") == "1214" else "this model") + " was measured with 46 GB and 64 GB. With less, most "
                              "experts come from the SSD while it answers: it works but is slow (a word can take seconds). More RAM fixes "
                              "it. It is still allowed.")
         else:
@@ -237,7 +255,8 @@ def _plan_ista(model: str, cards: list[dict] | None, ram_gb: float | None, disk_
                          f"({float(short[0].get('vram_gb') or 0):.0f} GB) has hardly that: the engine may stop at the start. It is still allowed.")
         if ignored:
             lines.append("Not used: " + "; ".join(f"{c.get('name') or 'a card'} ({c.get('why_ignored')})" for c in ignored) + ".")
-        lines.append("Measured on " + ISTA_MEASURED + ". Other computers are slower or faster by what their cards, RAM and drive can do.")
+        lines.append(("Not measured with 1214 yet; the 1017 release (the same size of model) was measured on " if v.get("release") == "1214"
+                      else "Measured on ") + ISTA_MEASURED + ". Other computers are slower or faster by what their cards, RAM and drive can do.")
     if disk_free_gb is not None and disk_free_gb < need_disk:
         warns.append(f"The download needs about {need_disk:.0f} GB of free disk space and {disk_free_gb:.0f} GB are free where the files go. "
                      "Use --models-dir on a bigger drive, or --gguf-dir for files you already have.")
