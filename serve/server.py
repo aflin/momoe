@@ -68,6 +68,7 @@ from serve.frontend import (THINK_END, THINK_START, ChatTemplate, Event, OutputP
                             unmark_think_literals)
 from serve.mcp import McpCancelled, hub_from_config  # noqa: E402
 from serve import runconfig  # noqa: E402
+from serve import ds_pictures  # noqa: E402
 from serve import logit_bias as bias_api  # noqa: E402
 from serve.winjob import contain  # noqa: E402
 from serve.structured import StructuredOutputError, prepare_format, validated_json  # noqa: E402
@@ -4900,6 +4901,10 @@ class Service:
             return GEMMA_IMAGE, one(GEMMA_IMAGE), None, ([one("<|image>")], [one("<image|>")] + self.tok.encode("\n\n"))
         if self.glm:
             return GEMMA_IMAGE, one(GEMMA_IMAGE), one("<|begin_of_image|>"), ([], [])
+        if self.family == "deepseek41":
+            # DeepSeek-V4.1-Flash-1214 on Momoe's ggml engines: one <｜deepseek_image｜> a row; the reader's rows are the
+            # whole block (its start, its rows each ending in a newline row, its end: llama.cpp's deepseek41v)
+            return ds_pictures.IMAGE_TOKEN, one(ds_pictures.IMAGE_TOKEN), None, ([], [])
         if "'<image>'" in src and "<|image_pad|>" not in src:
             return "<image>", one("<image>"), None, ([one("<img>")], [one("</img>")])
         return IMAGE_PAD, one(IMAGE_PAD), one(VISION_START), ([], [])
@@ -4942,6 +4947,20 @@ class Service:
                         print(f"[momoe] {note}", flush=True)
                 return data
             self.embeddings.inkling = inkling_kind.write_images(images, load, picture, cancel)
+            images = []
+        ds_pics = None
+        if images and isinstance(self.vision, ds_pictures.DsPictures):
+            # DeepSeek-V4.1-Flash-1214 on strata-dsv41: the engine encodes the pictures itself (INFO vision=ds4); the
+            # prompt gets each picture's span of image tokens now (the context checks below see its length), the DSI1
+            # file of pixels once nothing refuses the request
+            def load_ds(src):
+                if cancel is not None and cancel.is_set():
+                    raise ClientGone()
+                if src in fetched:
+                    return fetched[src]
+                return Vision.download(src) if src.startswith(("http://", "https://")) else Vision.load(src)
+            ds_pics, ds_ids = [load_ds(src) for src in images], ids
+            ids, _ = self.vision.build(ds_ids, ds_pics, count_only=True)
             images = []
         if images:
             if self.vision is None:
@@ -5038,12 +5057,14 @@ class Service:
             # (an encoder restart, the cache's eviction) with other bits still matches its checkpoints
             self.embeddings.keys = [Path(p).stem[:16] for p, _ in encoded]
             write_temporary(combined, [p for p, _ in encoded])
-        if self.family == "deepseek41" and req is not None and req.get("strata_prefix") is None and not images:
+        if ds_pics:                                     # (run() deletes it; drop_embeddings() if run() never starts)
+            ids, self.embeddings.path = self.vision.build(ds_ids, ds_pics)
+        if self.family == "deepseek41" and req is not None and req.get("strata_prefix") is None and not images and not ds_pics:
             lead = self.deepseek_shared_start(messages)
             if lead:
                 req["strata_prefix"] = {"messages": lead}
         if req is not None and req.get("strata_prefix") is not None:
-            req["strata_prefix"] = self.resolve_prefix(req["strata_prefix"], messages, tools, kwargs, ids, bool(images))
+            req["strata_prefix"] = self.resolve_prefix(req["strata_prefix"], messages, tools, kwargs, ids, bool(images or ds_pics))
         if self.family == inkling_kind.ARCH and req is not None:      # Inkling: its level, for its default thinking budget
             word = inkling_dialect.effort_of(kwargs)[0]
             req["strata_effort"] = word if isinstance(word, str) else next(
@@ -8544,6 +8565,13 @@ def main() -> int:
     if a.engine == "strata":                            # the model card's sampling when nothing else is said (see MODEL_CARD_SAMPLING)
         svc.model_arch = cfg.get("arch") or "qwen4exp"
         svc.set_family(svc.model_arch if svc.model_arch in ("deepseek41", inkling_kind.ARCH, "gigachat4", "hy_v4_flash") else None)
+        if svc.model_arch == "deepseek41" and svc.vision is None and cfg.get("ui_vision_enabled") is not False:
+            # strata-dsv41 with a vision tower in its pack (INFO vision=ds4): pictures through the engine itself
+            svc.vision = ds_pictures.DsPictures.from_info(getattr(engine, "info", None) or {},
+                                                          tmp_dir=os.environ.get("STRATA_DS_PICTURES_DIR") or None)
+            if svc.vision is not None:
+                print(f"[momoe] pictures: the engine reads them itself (DeepSeek's vision tower, up to "
+                      f"{svc.vision.max_tokens} image tokens a picture)", flush=True)
         if svc.model_arch == inkling_kind.ARCH:
             try:
                 svc.inkling_image_max_px = inkling_kind.image_cap_pixels(cfg)

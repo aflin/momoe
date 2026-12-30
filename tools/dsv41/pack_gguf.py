@@ -795,7 +795,8 @@ def main() -> int:
         print("DSpark drafter from %s: %d blocks" % (ds_path.name, nb))
     # the vision tower from unsloth's mmproj GGUF (clip, projector deepseek41v): llama.cpp's names -> the checkpoint's;
     # the F32 norms / biases / marker rows are read as BF16 by the engine; mlp.w1 is the file's gate and up
-    mm_path = pathlib.Path(a.mmproj).expanduser().resolve() if a.mmproj else find_mmproj(model)
+    # (--mmproj none: no tower, whatever is beside the model - setup's choice when pictures are not asked for)
+    mm_path = None if a.mmproj == "none" else pathlib.Path(a.mmproj).expanduser().resolve() if a.mmproj else find_mmproj(model)
     mm_geo = {}
     if mm_path is not None:
         if not mm_path.is_file():

@@ -6212,12 +6212,35 @@ struct Model::Impl {
     std::string vision_err;              // why the tower did not load (pictures off), or empty
     std::vector<uint16_t> img_mark[3];   // image_start, image_newline, image_end: BF16 [dim]
     std::vector<Image> imgs;             // the pictures of the prompt being fed, by start
-    // a BF16 (or, rounded to nearest even, F32) tensor of n values into dst
+    // a BF16 (or, rounded to nearest even, F32 or Q8_0) tensor of n values into dst (Q8_0: the mmproj of
+    // DeepSeek-V4.1-Flash-1214's own release, ISTA-DASLab's mmproj-...-Q8_0.gguf; dequantised as upstream's newer engine does)
     bool read_bf16(const Tensor& t, size_t n, void* dst) {
         if (t.dtype == "BF16") return t.bytes == n * 2 && pk.read(t, dst);
-        if (t.dtype != "F32" || t.bytes != n * 4) return false;
         std::vector<float> f(n);
-        if (!pk.read(t, f.data())) return false;
+        if (t.dtype == "Q8_0") {
+            if (n % 32 || t.bytes != n / 32 * 34) return false;
+            std::vector<uint8_t> q(t.bytes);
+            if (!pk.read(t, q.data())) return false;
+            for (size_t b = 0; b < n / 32; ++b) {
+                const uint8_t* blk = q.data() + b * 34;
+                uint16_t h;
+                std::memcpy(&h, blk, 2);
+                // (an IEEE half on the host: no device header needed, CUDA and HIP builds alike)
+                const uint32_t sgn = (uint32_t) (h & 0x8000u) << 16, ex = (h >> 10) & 0x1Fu, man = h & 0x3FFu;
+                float d;
+                if (ex == 0) d = std::ldexp((float) man, -24);                         // subnormal (or zero)
+                else if (ex == 31) d = man ? NAN : INFINITY;
+                else {
+                    const uint32_t u = ((ex + 112u) << 23) | (man << 13);
+                    std::memcpy(&d, &u, 4);
+                }
+                if (sgn) d = -d;
+                for (int i = 0; i < 32; ++i) f[b * 32 + i] = d * (float) (int8_t) blk[2 + i];
+            }
+        } else {
+            if (t.dtype != "F32" || t.bytes != n * 4) return false;
+            if (!pk.read(t, f.data())) return false;
+        }
         uint16_t* o = (uint16_t*) dst;
         for (size_t i = 0; i < n; ++i) {
             uint32_t u;

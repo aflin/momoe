@@ -9649,6 +9649,10 @@ DSV41B_FILES = {
     "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00005-of-00005.gguf": (20934862400, "d94ab5ae0c9d0ec6807d1c47b485c1afd6af512b7202835c7ac459b63b4f4f5d"),
     "dspark-DeepSeek-V4.1-Flash-1214-MXFP4.gguf": (8506280032, "f8ce47f0f921eadd18993bfbbefb90d8382b47fc18e2379a487473035adb9bdd"),
 }
+# 1214's image encoder (llama.cpp's clip GGUF, projector deepseek41v): the PC's pack takes it (its vision.* tensors, read by
+# strata-dsv41's own tower), Momoe's ggml engines' picture reader reads it as it is.  Q8_0: half the BF16 file's 0.97 GB
+DSV41B_MMPROJ = "mmproj-DeepSeek-V4.1-Flash-1214-Q8_0.gguf"
+DSV41B_FILES[DSV41B_MMPROJ] = (518043616, "56150486a6f469ffc780d11fe75a2f6b506e632889c1b46176823ba7bcf3091d")
 DSV41_ALL_FILES = {**DSV41_FILES, **DSV41_ISTA_FILES, **DSV41_ISTA6_FILES, **DSV41B_FILES}
 # Since 2026-12-27 the Hub has only the converted Engram (the repository's history was rewritten): it is the pinned
 # file (downloads are checked against it), and the older one, already on many disks, is accepted beside it
@@ -9876,14 +9880,27 @@ def dsv41_find_shared(a, name: str, folder: Path, shared: Path) -> Path:
     return shared / name
 
 
-def dsv41_pack_cmd(folder: Path, shards: list, engram: Path, meta: Path, dspark: Path, pack: Path) -> list:
+def dsv41_pack_vision(pack: Path) -> bool:
+    """Whether a pack holds a vision tower (its ds4.txt's vision.num_hidden_layers)."""
+    try:
+        for line in (pack / "ds4.txt").read_text(encoding="utf-8", errors="replace").splitlines():
+            k, _, v = line.partition(" ")
+            if k == "vision.num_hidden_layers":
+                return int(float(v or 0)) > 0
+    except (OSError, ValueError):
+        pass
+    return False
+
+
+def dsv41_pack_cmd(folder: Path, shards: list, engram: Path, meta: Path, dspark: Path, pack: Path, mmproj=None) -> list:
     """Upstream's pack recipe for an official IST-DAS set, this and nothing else: --skip-tensors / --dense-override pack
     without an error and give garbage text.  The drafter's noise token (128799) and markov rank (256) are stated: the
     IST-DAS GGUFs do not carry them.  --shards names the four files, so an Engram or another set in the same folder is not
     read as part of the model."""
     return [sys.executable, str(ROOT / "tools" / "dsv41" / "pack_gguf.py"), "--model", str(folder), "--shards",
             *[Path(n).name for n in shards], "--engram", str(engram), "--engram-meta", str(meta), "--dspark-gguf", str(dspark),
-            "--dspark-noise-token", "128799", "--dspark-markov-rank", "256", "--out", str(pack)]
+            "--dspark-noise-token", "128799", "--dspark-markov-rank", "256", "--mmproj", str(mmproj) if mmproj else "none",
+            "--out", str(pack)]
 
 
 def dsv41_engine_env(lib_dirs) -> dict:
@@ -10038,8 +10055,11 @@ def install_dsv41(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
              "answers), or --gguf-dir for files you already have")
     if ctx > 65536:
         warn(f"{ctx // 1024}K tokens of context: the engine was checked at 4K and 8K; longer is kept as you chose, but untested")
-    if a.vision in ("yes", "gpu", "cpu"):
-        warn(f"{fam['title']} cannot read pictures in this version: images off")
+    pictures = a.vision in ("yes", "gpu", "cpu")
+    if pictures and md.get("release") != "1214":
+        warn(f"{fam['title']} cannot read pictures (1017 has no image encoder; 1214 does): images off")
+        pictures = False
+    mmproj = dsv41_find_shared(a, DSV41B_MMPROJ, folder, shared_dir) if pictures else None
     if a.check:
         say(f"\nThis PC can run {fam['title']} {model} as said above. Run it again without --check to install.")
         return 0
@@ -10060,6 +10080,9 @@ def install_dsv41(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
             if not a.gguf_dir:
                 download(dsv41_hf(f.name) + f.name, f)
         verify_sha256(f, *dsv41_pin(f, *fam["sha256"][f.name], a.gguf_dir), own=bool(a.gguf_dir))
+    if mmproj is not None:                            # (1214's image encoder, with --vision yes: beside the Engram)
+        own_files[mmproj] = bool(a.gguf_dir) or mmproj.parent != shared_dir
+        shared = [*shared, mmproj]
     for f in shared:                                  # the Engram, the drafter, the metadata shard: once for every official set
         if f.exists() and (done(f) or own_files[f]):
             ok(f"{f.name} already here ({f.parent})")
@@ -10071,6 +10094,10 @@ def install_dsv41(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
     step(6, "preparing the model for Momoe")
     pack = data / "packs" / tag.lower()            # the engine's map of the shards, the tokenizer: a few MB
     have_pack = (pack / "tokenizer" / "vocab.json").exists() and (pack / "tensors.txt").exists()
+    if have_pack and ista and dsv41_pack_vision(pack) != bool(mmproj):   # (pictures asked for now, or no longer)
+        say(f"  the pack from an earlier run was made {'without' if mmproj else 'with'} the image encoder: building it again")
+        shutil.rmtree(pack, ignore_errors=True)
+        have_pack = False
     if have_pack and ista and dsv41_pack_layout(pack) not in (None, layout):
         warn(f"the pack from an earlier run was made from the {'four' if layout == 'six' else 'six'}-shard files of this set; these are the "
              f"{layout}-shard files: building it again")
@@ -10081,8 +10108,8 @@ def install_dsv41(a, data: Path, family, gpu, hip, cards, port, ram) -> int:
         shutil.rmtree(pack, ignore_errors=True)
         have_pack = False
     if not have_pack:
-        engram, *meta, dspark = shared                 # (1214: no metadata shard of Unsloth's; its own first file has the keys)
-        run(dsv41_pack_cmd(folder, shards, engram, meta[0] if meta else shards[0], dspark, pack) if ista else
+        engram, *meta, dspark = [f for f in shared if f != mmproj]   # (1214: no metadata shard; its own first file has the keys)
+        run(dsv41_pack_cmd(folder, shards, engram, meta[0] if meta else shards[0], dspark, pack, mmproj) if ista else
             [sys.executable, str(ROOT / "tools" / "dsv41" / "pack_gguf.py"), "--model", str(folder), "--out", str(pack)])
     if ista:
         prof = DSV41_PROFILES / (md["profile"] or "-")  # which experts are used most: the RAM store starts with them
