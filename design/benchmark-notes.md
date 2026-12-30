@@ -298,3 +298,10 @@ families (the drafter is Flash-Next's; Swift is a fine-tune of it). The Coder IQ
 same way that night: the table's prompt 33.7 -> 74.4, the three tasks 33.6 / 32.2 / 33.6 -> 83.8 / 313.5 / 40.4 (84
 -> 81 GB left); its default too.
 
+**DeepSeek-V4.1-Flash-1214 (2026-12-30):** IQ2_XXS (2.00 bpw), set up by `momoe setup` on each machine (pictures off,
+setup's default), the speed table's prompt through the server (the model's chat template and thinking default, greedy,
+300 tokens), the server's own decode rate. Its pool holds only part of the experts, so after a warm-up on another coding
+question, the table's prompt once. The Spark (momoe-cuda, the DSpark drafter): 28.0 (the warm-up 19.7); the M1 Ultra
+(momoe-metal, a 28 GiB pool, no drafter): 8.1 (the warm-up 7.7). 1017's Spark row (27.8) was measured the same way
+(2026-12-24); its M1 Ultra row (7.4) is the server benchmark's chat (docs/DEEPSEEK41.md), not the table's prompt. The
+PC is not measured yet (the files were on a hard disk there).

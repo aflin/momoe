@@ -138,6 +138,7 @@ ahead and checks them in one step). "-" = not tried.
 | LFM2.5-24B-A2B | 75.9 (UD-Q4_K_XL) | 134.0 | 6.9 | 104.3 | 59.0 |
 | LFM2.5-8B-A1B UD-Q4_K_XL | 305.5 | 161.7 | 16.6 | 185.3 | 43.1 |
 | DeepSeek-V4.1-Flash IST-DAS 2.00 bpw | 3.8 | 27.8* | - | 7.4 | - |
+| DeepSeek-V4.1-Flash-1214 IQ2_XXS | - | 28.0* | - | 8.1 | - |
 | Inkling-2-Mini UD-IQ4_XS | 46.4 | 51.5 | - | 41.6 | 14.8 |
 | GigaChat4 37B-A4B Q4_K_M | 58.4 | 68.2 | - | 68.2 | 18.2 |
 | Hy4-flash Maya-XS (IQ2_XXS) | 20.8 (two cards: 22.3) | 33.6* | - | 13.3 | 3.8 |
