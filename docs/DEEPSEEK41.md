@@ -15,6 +15,37 @@ The n-gram table is one file shared by the three sets (`models/deepseek-v4.1-fla
 original model, upstream's measurement (4,995 positions): perplexity +15.5% at 2.00 bpw (code +8.6%, agent work +5.3%),
 +7.3% at 2.25, +21% at 1.75 (weaker on plain prose).
 
+## DeepSeek-V4.1-Flash-1214
+
+DeepSeek's December release (2026-12-14) is a family of its own in setup, beside 1017: the same model shape, a newer
+checkpoint (much stronger at agent work in DeepSeek's own tests) and a newer chat template (several tool calls in one
+turn, a numeric reasoning effort, 75 by default). IST-DAS's sets (ISTA-DASLab/DeepSeek-V4.1-Flash-1214-GSQ-RCO-GGUF,
+2026-12-22) are five files each, with their own n-gram table and drafter (`models/deepseek-v4.1-flash-1214-shared`;
+1017's table does not serve 1214, its rows are other numbers). Quality: IST-DAS's measurement against the original
+1214 (AIME25, GPQA-Diamond, LiveCodeBench v6 at reasoning effort 50, a task average of 93.8):
+
+| Set | Model files | + n-gram table + drafter | Disk | Task average (IST-DAS) |
+| --- | ---: | ---: | ---: | ---: |
+| IQ2_XXS (2.00 bpw), the default | 139 GB | 111 + 8.5 GB | 258 GB | 93.5 |
+| IQ1_M (1.75 bpw) | 121 GB | 111 + 8.5 GB | 241 GB | 94.0 |
+| IQ1_S (1.50 bpw) | 104 GB | 111 + 8.5 GB | 223 GB | 92.8 |
+
+```
+./setup.sh --family deepseek41-1214 --model IQ2_XXS
+```
+
+Checked on 2026-12-30 with IQ2_XXS, set up by setup on each machine, through the server: a short answer, one tool call
+and two tool calls in one turn were right on all three. The three tasks (new code / a 170-line file rewritten / prose,
+thinking off, the second of two runs), tok/s:
+
+| Machine | Engine | New code | Rewrite | Prose |
+| --- | --- | ---: | ---: | ---: |
+| DGX Spark | `momoe-cuda`, with the DSpark drafter (setup's default there) | 33.4 | 36.1 | 16.7 |
+| M1 Ultra (64 GB) | `momoe-metal`, a 28 GiB pool | 7.8 | 6.8 | 9.0 |
+
+On a PC (`strata-dsv41`, an RTX 4070 Ti) it answered the same questions right; its speed is not measured yet (the files
+were on a hard disk). 1214's pictures (it has an image encoder) are not in this version.
+
 ## Two engines
 
 - **A PC with an NVIDIA card:** upstream Strata's DeepSeek engine, `strata-dsv41` (`src/dsv41`, ported by upstream
@@ -100,6 +131,6 @@ same speed.
 
 ## Not in this version
 
-- Pictures.
+- Pictures (1017 has none; 1214's image encoder is not read yet).
 - AMD cards (upstream's engine supports the Radeon AI PRO R9700; MoMoE's setup offers NVIDIA only for now).
 - More than one card with upstream's engine (not tried here).
