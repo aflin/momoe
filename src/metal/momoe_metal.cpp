@@ -1598,7 +1598,8 @@ static void load_dspark(Engine & e) {
         ggml_tensor * t = s->type == GGML_TYPE_BF16 ? ggml_new_tensor(cw, GGML_TYPE_F32, ggml_n_dims(s), s->ne) : ggml_dup_tensor(cw, s);
         if (strstr(name, "attn_output_a.weight") && ggml_n_dims(s) == 2) {   // (stored [d, rank * groups]: the model's
             if (s->ne[1] % m.o_lora) die("--dspark: attn_output_a's rows are not whole groups");   // [d, rank, groups])
-            t = ggml_new_tensor_3d(cw, s->type, s->ne[0], m.o_lora, s->ne[1] / m.o_lora);
+            t = ggml_new_tensor_3d(cw, t->type, s->ne[0], m.o_lora, s->ne[1] / m.o_lora);   // (t's type: BF16 is read as F32;
+                                                                                           // 1214's drafter has BF16 here)
         }
         ggml_set_name(t, (std::string("dspark.") + name).c_str());
         int il = -1;
@@ -2904,7 +2905,7 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
             if (m.ds41 && r == "attn_output_a.weight" && ggml_n_dims(src) == 2) {   // (llama.cpp's files: the groups flat,
                 if (src->ne[1] != (int64_t) m.o_lora * m.o_groups)                    // the same bytes)
                     die("deepseek41: %s is not o_lora x o_groups rows", name);
-                t = ggml_new_tensor_3d(tctx, src->type, src->ne[0], m.o_lora, m.o_groups);
+                t = ggml_new_tensor_3d(tctx, t->type, src->ne[0], m.o_lora, m.o_groups);   // (t's: BF16 read as F32)
             }
             ggml_set_name(t, name);
             to_read.push_back({t, fd, off, as_f32});
