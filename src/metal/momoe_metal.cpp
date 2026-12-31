@@ -2033,7 +2033,7 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
             // front of the reply's own <|assistant|> as before <|im_start|>
             else if (!strcmp(s, "<|user|>") || !strcmp(s, "<|observation|>")) glm_ends.push_back((int32_t) i);
             else if (!strcmp(s, "<|assistant|>")) glm_asst = (int32_t) i;
-            else if (!strcmp(s, "<\uff5cAssistant\uff5c>") && m.ds41) m.im_start = (int32_t) i;   // (deepseek41: the
+            else if (!strcmp(s, "<\xEF\xBD\x9C" "Assistant" "\xEF\xBD\x9C>") && m.ds41) m.im_start = (int32_t) i;   // (deepseek41: the
                                                              // checkpoint in front of the reply's own <|Assistant|>)
             else if (!strcmp(s, "]~b]") && m.mm3) m.im_start = (int32_t) i;   // (minimax-m3: a turn starts there,
                                                              // ]~b]ai; it ends at [e~[, the file's eos)
