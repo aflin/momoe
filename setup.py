@@ -8566,6 +8566,36 @@ def model_context_limit(files: list) -> int:
     return int(md.get(f"{md.get('general.architecture', '')}.context_length") or 0)
 
 
+# Each family's trained context (its GGUF's <arch>.context_length), for the options list when no file is given
+# (momoe options --family F; with --gguf FILE the file's own).  Read from the files on 2026-12-31; a family not here
+# is taken as 256K.  tools/test_setup_context.py checks them against the files where they are.
+TRAINED_CONTEXT = {
+    "qwen4": 1048576, "glm53": 1048576, "gigachat4": 1048576, "nemochonk": 1048576, "hy4flash": 1048576,
+    "minimax31": 1048576, "mimo26": 1048576, "lightning": 1048576, "deepseek41": 1048576, "deepseek41-1214": 1048576,
+    "lfm25": 131072,
+    "bolt": 262144, "ornith122": 262144, "ling3": 262144, "ling3sante": 262144, "ling32air": 262144, "flint": 262144,
+    "gemma4": 262144, "qwen": 262144, "swift": 262144, "coder": 262144, "qwen36": 262144, "ornith": 262144,
+    "qwen36-bartowski": 262144, "kat-coder": 262144,
+}
+# the engines a family was run on past 256K (a long prompt read and answered); others are offered there as untested.
+# qwen4 on momoe-cuda: the DGX Spark, UD-Q4_K_XL at --ctx 1048576 (57 GB of GPU memory), a fact 397K tokens back found
+# (prompts of 26K, 198K and 397K read at 1271, 982 and 649 tok/s; writing at 397K ~22 tok/s), 2026-12-31
+LONG_CONTEXT_TESTED: dict = {"qwen4": ("momoe-cuda",)}
+
+
+def trained_context(family: str, gguf: str | None = None) -> int:
+    """The context a model was trained for: its file's (a local --gguf), else the family's (TRAINED_CONTEXT), else
+    256K."""
+    if gguf and Path(gguf).is_file():
+        try:
+            n = model_context_limit([Path(gguf)])
+            if n:
+                return n
+        except Exception:                              # (a file the reader cannot parse: the family's figure)
+            pass
+    return TRAINED_CONTEXT.get(family, 262144)
+
+
 def ggml_context_choices(limit: int, rec: int) -> list:
     """The sizes offered for Momoe's ggml engine: setup's usual ones up to the model's limit, the limit itself last, and
     the recommended size (a family's own value can be another number)."""
@@ -11709,10 +11739,26 @@ def options_json(a, ap) -> dict:
                     **({"why": why} if not applies and why else {}), **kw, "help": helps.get(dest)})
 
     default_ctx = fam.get("context") or 32768
-    opt("--context", "Context length", "choice",
-        choices=[{"value": c, "label": f"{c // 1024}K", **({"recommended": True} if c == default_ctx else {}),
-                  **({"experimental": True, "note": "past the trained 256K: adds rope scaling"} if c > 262144 else {})}
-                 for c in CONTEXTS if c <= 262144 or strata], default=default_ctx, affects=["vram", "ram"])
+    if strata:                                         # (Flash-Next's 256K, past it by rope scaling)
+        ctx_choices = [{"value": c, "label": f"{c // 1024}K", **({"recommended": True} if c == default_ctx else {}),
+                        **({"experimental": True, "note": "past the trained 256K: adds rope scaling"} if c > 262144 else {})}
+                       for c in CONTEXTS]
+    else:                                              # every other engine: up to the model's own trained length
+        limit = trained_context(family, getattr(a, "gguf", None))
+        tested = LONG_CONTEXT_TESTED.get(family, ())
+
+        def ctx_note(c):
+            if c == limit and c > 262144:
+                return {"note": "the model's trained length" + ("" if engine in tested else
+                                                                ": not tested past 256K on this engine"),
+                        **({} if engine in tested else {"experimental": True})}
+            if c > 262144 and engine not in tested:
+                return {"experimental": True, "note": "not tested past 256K on this engine"}
+            return {"note": "the model's trained length"} if c == limit else {}
+        ctx_choices = [{"value": c, "label": f"{c // 1048576}M" if c % 1048576 == 0 else f"{c // 1024}K" if c % 1024 == 0 else f"{c:,}",
+                        **({"recommended": True} if c == default_ctx else {}), **ctx_note(c)}
+                       for c in ggml_context_choices(limit, default_ctx)]
+    opt("--context", "Context length", "choice", choices=ctx_choices, default=default_ctx, affects=["vram", "ram"])
     opt("--kv", "KV cache", "choice", applies=strata, why="Strata's engine only (the ggml engines keep 16-bit keys and values)",
         choices=[{"value": "int8", "recommended": True}, {"value": "q4_0"}, {"value": "k8v4"}], default="int8",
         affects=["vram"])
