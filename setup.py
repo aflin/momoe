@@ -846,6 +846,26 @@ REPLACE_PREVIOUS = {"mtp-Qwen4-35B-A3B-Q8_0.gguf"}
 QWEN4_OLD_MTP = "1"                                    # (the old layer's own drafts: --mtp 2 and 3 measured no faster)    # (downloaded again where setup downloaded it)
 
 
+def previous_by_hash(f: Path) -> tuple | None:
+    """previous_version, else - a file of an earlier pin's size that no mark speaks for (--draft FILE: used where it is,
+    not checked) - its SHA-256 against PREVIOUS_FILES, kept in its mark."""
+    p = previous_version(f)
+    if p is not None or f.name not in PREVIOUS_FILES or not f.is_file():
+        return p
+    m = mark_file(f)
+    if m.exists():
+        return None                                    # (checked before: not an earlier version)
+    sizes = [x for x in PREVIOUS_FILES[f.name] if x[0] == f.stat().st_size]
+    if not sizes:
+        return None
+    digest = _hash_file(f, sizes[0][0])
+    try:
+        mark(f, f"sha256 {digest}")
+    except OSError:
+        pass
+    return next((x for x in sizes if x[1] == digest), None)
+
+
 def previous_version(f: Path) -> tuple | None:
     """The PREVIOUS_FILES entry a file's finish mark names (a file already checked once), else None."""
     if f.name not in PREVIOUS_FILES:
@@ -9102,7 +9122,7 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
         # -> 33.2 tok/s, the M1 Ultra with a 36 of 38.8 GiB pool 16.4 -> 19.8); from the SSD (the M4 Air, 11 GiB) or
         # with the CPU computing the experts (a 12 GB card) it is slower: 4.1-4.5 -> 4.0, 19.1 -> 12.5
         args += fam["mac_draft_args"] if mac and fam.get("mac_draft_args") else fam["draft_args"]
-        if family == "qwen4" and any(previous_version(Path(x)) for x, flag in extras if flag == "--mtp-gguf"):
+        if family == "qwen4" and any(previous_by_hash(Path(x)) for x, flag in extras if flag == "--mtp-gguf"):
             args[args.index("--mtp") + 1] = QWEN4_OLD_MTP      # (the 2026-12-04 MTP layer of a folder of your own)
     eargs = list(fam.get("engine_args", [])) + (list(fam.get("mac_args", [])) if mac else [])
     if (use_draft is False or use_draft is None and fam.get("card_no_draft") and not mac and not unified) and "--mtp" in eargs:
@@ -11325,7 +11345,10 @@ def listed_match(names: list, sizes: list):
             except (KeyError, SystemExit):
                 continue
             got = [(nm, sz) for _u, nm, sz, _sh in files]
-            if len(got) == len(want) and all(n == gn and (gs is None or gs == s) for (n, s), (gn, gs) in zip(want, got)):
+            # (a size of an earlier pin's file that is kept, PREVIOUS_FILES: Studio's Qwen4 of 2026-12-04, 0.1.9)
+            if len(got) == len(want) and all(n == gn and (gs is None or gs == s or (n not in REPLACE_PREVIOUS and s in
+                                             [p[0] for p in PREVIOUS_FILES.get(n, ())]))
+                                             for (n, s), (gn, gs) in zip(want, got)):
                 return family, q
     for q in INKLING_FAMILIES["inkling2"]["models"]:
         n = inkling_file(q)

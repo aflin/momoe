@@ -297,6 +297,27 @@ class PreviousPin(unittest.TestCase):
                 setup.verify_sha256(f, 8, "0" * 64)                  # setup's own folder: replaced
             self.assertFalse(f.exists())
 
+    def test_an_old_file_given_by_path_is_still_the_listed_model(self):
+        # Studio's --gguf FILE of the 2026-12-04 pin (0.1.9: setup took it for an unknown qwen4exp GGUF and refused it
+        # on a Mac)
+        names = ["Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf", "Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf"]
+        self.assertEqual(setup.listed_match(names, [17214963808, 11520258240]), ("qwen4", "UD-IQ3_XXS"))
+        self.assertEqual(setup.listed_match(names, [17301864544, 11520258240]), ("qwen4", "UD-IQ3_XXS"))
+        self.assertIsNone(setup.listed_match(names, [17214963807, 11520258240]))
+
+    def test_an_unmarked_old_mtp_file_is_told_by_its_hash(self):
+        import hashlib
+        h = hashlib.sha256(b"old mtp!").hexdigest()
+        f, prev = self.file("mtp-Qwen4-35B-A3B-Q8_0.gguf", b"old mtp!", [(8, h, "the old layer")])
+        with prev, mock.patch.object(setup, "say"):
+            self.assertEqual(setup.previous_by_hash(f)[1], h)
+            self.assertEqual(setup.previous_by_hash(f)[1], h)               # (the second time from its mark)
+        (self.t / "other").mkdir()
+        g = self.t / "other" / "mtp-Qwen4-35B-A3B-Q8_0.gguf"                # (another folder: no mark of the first)
+        g.write_bytes(b"new mtp!")
+        with mock.patch.dict(setup.PREVIOUS_FILES, {g.name: [(8, h, "the old layer")]}), mock.patch.object(setup, "say"):
+            self.assertIsNone(setup.previous_by_hash(g))
+
     def test_the_catalog_lists_them(self):
         z = next(z for z in setup.catalog_json("qwen4", False)["families"][0]["sizes"] if z["key"] == "UD-Q4_K_XL")
         model = next(x for x in z["files"] if x["name"].endswith("-00001-of-00002.gguf"))
