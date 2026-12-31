@@ -181,8 +181,11 @@ class SixShard(unittest.TestCase):
             f.with_name(f.name + ".done").write_text(f"sha256 {old}")
             with mock.patch.object(setup, "fail", side_effect=AssertionError("refused")):
                 setup.verify_sha256(f, *FAM["sha256"][f.name], own=True, also=setup.DSV41_SHA_ALSO[f.name])
-                with self.assertRaises(AssertionError):
-                    setup.verify_sha256(f, *FAM["sha256"][f.name], own=True)
+                # (and without it: an earlier version of the file, data/released_files.json - upgrades keep it)
+                setup.verify_sha256(f, *FAM["sha256"][f.name], own=True)
+            f.with_name(f.name + ".done").write_text(f"sha256 {'1' * 64}")
+            with mock.patch.object(setup, "fail", side_effect=AssertionError("refused")), self.assertRaises(AssertionError):
+                setup.verify_sha256(f, *FAM["sha256"][f.name], own=True)      # (a file of no version: still refused)
 
     def test_install_packs_the_six_files(self):
         md = FAM["models"]["IST-DAS-2.00bpw"]

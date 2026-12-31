@@ -1,0 +1,4355 @@
+{
+ "schema": 1,
+ "about": "every file a MoMoE commit has pinned (tools/released_files.py)",
+ "files": {
+  "AH-Ornith-1.5-35B-A3B-Q3K-imat.gguf": [
+   {
+    "bytes": 15961769568,
+    "sha256": "55ef445303e3baebdecc5bc888ca30809178578115917d7135d39b9123d58cdc",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00001-of-00004.gguf": [
+   {
+    "bytes": 39358830464,
+    "sha256": "6e3f0d5ff53d00428ec32c079db9e8255cb410ccaa435e5342aaa8a47fe1339d",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 39358841536,
+    "sha256": "a7be0d5a48e4d1c13c5535f9123d9131ab8964e5acf8a0c01d14970e4b7f4df9",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00001-of-00006.gguf": [
+   {
+    "bytes": 5780704,
+    "sha256": "3e8ddd11441edd4bc19bacaef5dbe38818af2cbdf0820fb70f1d2d851fcc192a",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00002-of-00004.gguf": [
+   {
+    "bytes": 39176113248,
+    "sha256": "34d68c99fdae9948f9f0af0dafe308e805ce0a78d2c48641b24cc57242fdc0af",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00002-of-00006.gguf": [
+   {
+    "bytes": 39340012896,
+    "sha256": "be4ceb1caf1bed28e886860cf6a52adc8f5ca9eb0d2098ade39bb4179d48b323",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00003-of-00004.gguf": [
+   {
+    "bytes": 39997334720,
+    "sha256": "a08468c83955e0c4d3a9eb3f7b86c45b7bbac55d99c4640039a296a8a4b327ea",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00003-of-00006.gguf": [
+   {
+    "bytes": 38698805888,
+    "sha256": "758c66ba65236e8ce0820c21a7b6f9b2947681df8cc509f672a77722e8191b9a",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00004-of-00004.gguf": [
+   {
+    "bytes": 2188841824,
+    "sha256": "b05f26a92325aa6845cebcb3ec1f93d2e65ebf89bdc3f805695960d2f0681832",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00004-of-00006.gguf": [
+   {
+    "bytes": 39707055008,
+    "sha256": "04a5bea2b38eb576f49efc19c0a677768d6e2a8ea5772d72fb6cb79e1733a212",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00005-of-00006.gguf": [
+   {
+    "bytes": 2969539840,
+    "sha256": "7c8dbee99890f05dbc420eba6f44393f5228d06248fe61e1ae8ed002449c7549",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00001-of-00004.gguf": [
+   {
+    "bytes": 39535776992,
+    "sha256": "4c65307992ab586c527ca1f6f64062aa96a33b23c02b7fed103f45f75e854798",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 39535788064,
+    "sha256": "d9b949d55e27242b8afc7c2928749b888372d4c39682f9a131670d1c2555155e",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00001-of-00006.gguf": [
+   {
+    "bytes": 5780704,
+    "sha256": "0182a2a1f42d319a0dbc6e34aa82a063880c069fe3aafbbea86018f386e64e5f",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00002-of-00004.gguf": [
+   {
+    "bytes": 39494617536,
+    "sha256": "933461a974fcccee741bf2f9798201e72ab4aa3f8a952be56f849896ca6ea30e",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00002-of-00006.gguf": [
+   {
+    "bytes": 39581533600,
+    "sha256": "5c88039fa640460a9fc3465a6dfcd162a4083dd738d55e5b52e025be14555a08",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00003-of-00004.gguf": [
+   {
+    "bytes": 39423838496,
+    "sha256": "bbf91fa346a85ebaf32dd4fd5c456b534d780d381e54f46ac90783a481373240",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00003-of-00006.gguf": [
+   {
+    "bytes": 39417972640,
+    "sha256": "0fddebfd05f0a36cfd107ba5dfd2547e64df61adbab39560a5a5f5521ca099a5",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00004-of-00004.gguf": [
+   {
+    "bytes": 36771591232,
+    "sha256": "e5b2f8781fab688cd4bc3bc7a69651b5dbb90ed94965657c6bead8bb4774f3cf",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00004-of-00006.gguf": [
+   {
+    "bytes": 39079187648,
+    "sha256": "c577a43c6e6e615838a1655a0b162541edeac6f36542f08c4a9593a70dcaf500",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00005-of-00006.gguf": [
+   {
+    "bytes": 37141423776,
+    "sha256": "851d8605bf504962054d17ea8a0d9e2e0a228d085d396bd865a4de9f16d90fbd",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00004.gguf": [
+   {
+    "bytes": 39075714624,
+    "sha256": "d46efb67ccffd8fb5d7f18b423896381b9e06d8491e161c370ddf3b05b07e050",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 39075725728,
+    "sha256": "2dfe9711eac1f7814aa59154d11e8f27739f8b96875dc1e667eac9f8c756e1fe",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00006.gguf": [
+   {
+    "bytes": 5780704,
+    "sha256": "f356f198561f56df36f7ab92d7238a926646d76de992c34f15bcb939a5f529b9",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00002-of-00004.gguf": [
+   {
+    "bytes": 39388449504,
+    "sha256": "cec1b2c3da429dc768b8bb9bc4dc4403d81f74d34db660a6a34ee3e555bf2c70",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00002-of-00006.gguf": [
+   {
+    "bytes": 39535781184,
+    "sha256": "25af3785ccf925f54137e1ead4c481a8952315dc0b1af6519a99407f67bce8f3",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00003-of-00004.gguf": [
+   {
+    "bytes": 39246891616,
+    "sha256": "9d9c2140fcb134a0b9a74dedd0e5167e68077af6d08ce7f856bce112f0a35dd3",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00003-of-00006.gguf": [
+   {
+    "bytes": 39736712000,
+    "sha256": "8168d0998fc494def2e1952d83c131425a108660aae9d29190f5a8670ab62b48",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00004-of-00004.gguf": [
+   {
+    "bytes": 20527837312,
+    "sha256": "9b790a2297ed3cdede379fc984f4a52bb95f3b23724c797af11d1fa6a69db059",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00004-of-00006.gguf": [
+   {
+    "bytes": 39036908384,
+    "sha256": "9eb9b4de1968f150dfc207eb31c27be9cd9b5666a9a6246bde8a22b184b4bee0",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00005-of-00006.gguf": [
+   {
+    "bytes": 19923784832,
+    "sha256": "7e35f6b4e6fc46f6c4b152b593d84d683c5ece695ae6ad734f556198c041bec1",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf": [
+   {
+    "bytes": 5780589,
+    "sha256": "cc15d470afcb030558bbc4d8e2ccd840182e2e95de1a95198138efe63a5fd99f",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00002-of-00009.gguf": [
+   {
+    "bytes": 50536121984,
+    "sha256": "9cb2047676bd20e448be2377b480080c97fb38fae117f4846e07de2c65bb8522",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00003-of-00009.gguf": [
+   {
+    "bytes": 50536121984,
+    "sha256": "17d398dd327e7ff1991b382677814db75d970b074661757564b6f2ac3d0c8d95",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00004-of-00009.gguf": [
+   {
+    "bytes": 50536122016,
+    "sha256": "7ea8da1143b9a6bf1424a361eb1b0d6f66c7ce79eac9711162f212cc4f39c319",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00005-of-00009.gguf": [
+   {
+    "bytes": 50536122016,
+    "sha256": "1952da19a841176b46f9681c99ea57c674f8a8861e16d76fb35cec4befe039b2",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00006-of-00009.gguf": [
+   {
+    "bytes": 50536122016,
+    "sha256": "d6711781d8effab79b410af9c40920bffcc0c28976e509bc1227ff0c6669c33a",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00007-of-00009.gguf": [
+   {
+    "bytes": 36097230048,
+    "sha256": "2ebc8d198d03a14865e8a85df637285ceb5dd79b1ffc78424bd3c3e06df57823",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00008-of-00009.gguf": [
+   {
+    "bytes": 202758032592,
+    "sha256": "12df293355efbd104b088a77e13ee22410fb1ec3f7ab3863947f09896e64bec7",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00009-of-00009.gguf": [
+   {
+    "bytes": 16835109952,
+    "sha256": "df33722d1dcf5ffe0347ed8406f7acb3b18061f4ded2c13c2b0a184b8d41c9ea",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-Engram-IQ4_NL.gguf": [
+   {
+    "bytes": 110595290720,
+    "sha256": "ddac0174e07f396ddf1933e651b6e595681cadee1bb8719179ccae79fd3c214a",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_M-00001-of-00005.gguf": [
+   {
+    "bytes": 5779749,
+    "sha256": "d382675d3c36746e39bc332d8917df124b4f27c8383c4ae3700cf436d4dcbf60",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_M-00002-of-00005.gguf": [
+   {
+    "bytes": 39906244064,
+    "sha256": "733b153bb47ba1e4e988f0ce4e293a2181c76379cdd8987342ef5aa204dc43e8",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_M-00003-of-00005.gguf": [
+   {
+    "bytes": 39052700384,
+    "sha256": "d1847b0e7cffc0fca110de5107ecb17055c06dcce3140e84b30e28ad301291ca",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_M-00004-of-00005.gguf": [
+   {
+    "bytes": 39715165312,
+    "sha256": "ce383262780b36df5e2ab1f0395b4c0eb0f95d37d1c722dfd5b543ab71f34665",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_M-00005-of-00005.gguf": [
+   {
+    "bytes": 2359809152,
+    "sha256": "9d989b9513fee606692b72cbcd64ea443d99fec89cd634074c1beaa5f35fa105",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_S-00001-of-00005.gguf": [
+   {
+    "bytes": 5779749,
+    "sha256": "ff517301221edbf118db71da53ac416d99e2b0de1222eab9d75d633e1b44e3f2",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_S-00002-of-00005.gguf": [
+   {
+    "bytes": 20674880256,
+    "sha256": "57b587cdfea6fcb396cd8935a9accc7d696a062d7cf8c90e1861d28b364a806e",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_S-00003-of-00005.gguf": [
+   {
+    "bytes": 19119145088,
+    "sha256": "5579211f9f7efe8cbdeac62a7ddf322b614a2600f0dffb8a740be216036e30fe",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_S-00004-of-00005.gguf": [
+   {
+    "bytes": 39443632000,
+    "sha256": "888a290b3c3462187c3bd5ea44bc19c90c54f9e8decd8ebe8dad27ce1ec2e564",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ1_S-00005-of-00005.gguf": [
+   {
+    "bytes": 24596993728,
+    "sha256": "d7b32ac2e780d6fe4ccd9785c41d380df6c7b003d7d737f4f72c301152a15db8",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00001-of-00005.gguf": [
+   {
+    "bytes": 5779751,
+    "sha256": "821a0a6fed78fd0e20cddb78a2fca1b48279dc68041f0d7d15b6b25dad69cbbf",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00002-of-00005.gguf": [
+   {
+    "bytes": 39822993184,
+    "sha256": "735a420392c1d334efeeb51d6e419aae7ddd8ed72489c8d2f9f35293933db723",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00003-of-00005.gguf": [
+   {
+    "bytes": 39185697280,
+    "sha256": "d1e2283185acfb61d0829f524f5397dbbdbdffaadd0491705c7b8415847099d7",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00004-of-00005.gguf": [
+   {
+    "bytes": 38856356416,
+    "sha256": "440ee858b909d66a2e1cb09a39dbda60901ad2a25ce2d919e777ff4249988735",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-1214-GSQ-RCO-IQ2_XXS-00005-of-00005.gguf": [
+   {
+    "bytes": 20934862400,
+    "sha256": "d94ab5ae0c9d0ec6807d1c47b485c1afd6af512b7202835c7ac459b63b4f4f5d",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf": [
+   {
+    "bytes": 110595290816,
+    "sha256": "3dac4c54893ad7aa89103c0028500eadc78e74112cef3a2930a97e67dc9fb4f3",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 110595290816,
+    "sha256": "eb19f30d368d393784e1fc54fdfaffc427ebb2110bf3762fdf5a8fbb9a2d740a",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ2_XXS-00001-of-00004.gguf": [
+   {
+    "bytes": 9429984,
+    "sha256": "337870cefce5fb34b2aa3ade54a0fbf61676697f7f9a906670c20edde74561f4",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ2_XXS-00002-of-00004.gguf": [
+   {
+    "bytes": 49896298080,
+    "sha256": "d51a3d9ca05022d53e71753df75ee64ed5fd4e47655650ae023e9717b3ec158d",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ2_XXS-00003-of-00004.gguf": [
+   {
+    "bytes": 49248507840,
+    "sha256": "89180f13784dc1128586b98adf1ca876279881a20bc4f01747703ce352563372",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ2_XXS-00004-of-00004.gguf": [
+   {
+    "bytes": 2690716000,
+    "sha256": "9e0ef47daa1fdffce3cf2ac1594ce4634d176ad018be6e692729757f38d5fbf6",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ3_XXS-00001-of-00004.gguf": [
+   {
+    "bytes": 9429984,
+    "sha256": "632f4fabe03ea73d20c299c8ef00c4a16e47dd9ab3f1750a8585b92eb70dfa74",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ3_XXS-00002-of-00004.gguf": [
+   {
+    "bytes": 49261511584,
+    "sha256": "a4dba331fe92ffbd71317839cc1452c57f0b5b3f971a9e96ee5107f9a615cdac",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ3_XXS-00003-of-00004.gguf": [
+   {
+    "bytes": 49075832480,
+    "sha256": "5b728b5b263c662201ef4a4a2b12fb509fe230d012418d0ed37c220a8a5aa230",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ3_XXS-00004-of-00004.gguf": [
+   {
+    "bytes": 22020797792,
+    "sha256": "4b6d16e0d1381e1b4b7eeb6c9799671bf98153a995be12e75e3da93cd97981d2",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ4_XS-00001-of-00005.gguf": [
+   {
+    "bytes": 9429984,
+    "sha256": "c2f3b6ab98d3df844f322ea376059202d2eaeedcee1f0eff455345b86a137dbd",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ4_XS-00002-of-00005.gguf": [
+   {
+    "bytes": 49989334176,
+    "sha256": "7d64cf0395672c4322012841abec502ea7e20518299bb5e3069003f06f9e6de9",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ4_XS-00003-of-00005.gguf": [
+   {
+    "bytes": 49607025280,
+    "sha256": "7c2c63c9c30f8060428fdf2ac935dbf2ee9ad8f771d62b6ae47a7f7f2c1520e7",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ4_XS-00004-of-00005.gguf": [
+   {
+    "bytes": 49486530144,
+    "sha256": "06c90f191871317c92dd9d25a353b687aed44c50f3ac6c713e9fe410bc2d26dd",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-IQ4_XS-00005-of-00005.gguf": [
+   {
+    "bytes": 7729791616,
+    "sha256": "66ebf9ec85e04d3f44af674ae4f694acbc89cc53db75e42f2f4d3646bf321c0d",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-Q3_K_XL-00001-of-00004.gguf": [
+   {
+    "bytes": 9429984,
+    "sha256": "be89305a221c1449cf9a5a84b5c492520a7fb23a3af1b2178a20ecf0b6ecae76",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-Q3_K_XL-00002-of-00004.gguf": [
+   {
+    "bytes": 49609243584,
+    "sha256": "310b5bef056c5cc61d98e1845feac97e35d0a5aa412fca354b6cd597d66b486e",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-Q3_K_XL-00003-of-00004.gguf": [
+   {
+    "bytes": 49623486016,
+    "sha256": "eacaab11505a25f00e78b4dce64795cc38bc25839372ec586745af0261673a0c",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GLM-5.3-Flash-UD-Q3_K_XL-00004-of-00004.gguf": [
+   {
+    "bytes": 48293762496,
+    "sha256": "c650640c9f94f5f1662ac84b803405db3265ee9fc24ffe56670bb0eafd632d00",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GigaChat4-37B-A4B-Q4_K_M.gguf": [
+   {
+    "bytes": 23253070016,
+    "sha256": "336fd6c4e50494aa24f38efb50bee76a08052e664b691df67bc068eecbf6c80a",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GigaChat4-37B-A4B-Q6_K.gguf": [
+   {
+    "bytes": 31483633856,
+    "sha256": "3b0fe6573f2e4051ff10f30e5e5f01c900afc36359f3a31f0694320cee9f51e0",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "GigaChat4-37B-A4B-Q8_0.gguf": [
+   {
+    "bytes": 40737835200,
+    "sha256": "7ad7fcf484bc02059e553128a99a0233d3a2dd16c93046c7307dd267dc8a1eac",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Hy4-Flash-Maya-L-IQ4_XS-00001-of-00002.gguf": [
+   {
+    "bytes": 89512229920,
+    "sha256": "5f47ce10c0cb6186ec34036cd5eae47b662b780933abca9f1db0db2770799c17",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Hy4-Flash-Maya-L-IQ4_XS-00002-of-00002.gguf": [
+   {
+    "bytes": 63360616160,
+    "sha256": "5819578b52eb1cda0945a716e0575331406d976b6eebc74db8544b3d478ad244",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Hy4-Flash-Maya-M-IQ3_XXS-00001-of-00002.gguf": [
+   {
+    "bytes": 68391812128,
+    "sha256": "9ef12ab340a06b631069f99b9faccc9e99b686cf9d98b74bb872c4923e4732af",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Hy4-Flash-Maya-M-IQ3_XXS-00002-of-00002.gguf": [
+   {
+    "bytes": 63360616160,
+    "sha256": "5819578b52eb1cda0945a716e0575331406d976b6eebc74db8544b3d478ad244",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Hy4-Flash-Maya-S-IQ2_S-00001-of-00002.gguf": [
+   {
+    "bytes": 52970756096,
+    "sha256": "80843b8df8e6ce4c1f4d768b42b717a6862ef1d91c06ae9083411b537d6b816e",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Hy4-Flash-Maya-S-IQ2_S-00002-of-00002.gguf": [
+   {
+    "bytes": 63360616160,
+    "sha256": "5819578b52eb1cda0945a716e0575331406d976b6eebc74db8544b3d478ad244",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Hy4-Flash-Maya-XS-IQ2_XXS-00001-of-00002.gguf": [
+   {
+    "bytes": 44786173984,
+    "sha256": "18fcc5224d5f882ed3f6e6619b508b9eeec87e88cb714557091bf6baf64e7d4d",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Hy4-Flash-Maya-XS-IQ2_XXS-00002-of-00002.gguf": [
+   {
+    "bytes": 63360616160,
+    "sha256": "5819578b52eb1cda0945a716e0575331406d976b6eebc74db8544b3d478ad244",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Hy4-flash-Q4_K_M_MTP_Q8_0-00001-of-00002.gguf": [
+   {
+    "bytes": 101480367104,
+    "sha256": "7885e381b4b226e2bd7e709e3fd49685d24202f0836df83f5d0c43fd879cf4b0",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Inkling-2-Mini-UD-IQ3_XXS.gguf": [
+   {
+    "bytes": 11663310784,
+    "sha256": "fd9ccedae17c1bb89744612fbb46730b5275f2a342133d0419776bd1ae311657",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Inkling-2-Mini-UD-IQ4_XS.gguf": [
+   {
+    "bytes": 15733756512,
+    "sha256": "374970bf6f151fc50da49419751c3e77b82e373a3b9445ded617bd386cd12163",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Inkling-2-Mini-UD-Q2_K_XL.gguf": [
+   {
+    "bytes": 9138716608,
+    "sha256": "b42841608ea380ddde5a3f1125081357128a3c71b80d006246de4e31292fc6c1",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Inkling-2-Mini-UD-Q4_K_XL.gguf": [
+   {
+    "bytes": 17629760736,
+    "sha256": "e64276656f072e9b2197a61723667cbdb71da66a716ffd966e572c21088f3cd3",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Inkling-2-Mini-UD-Q8_K_XL.gguf": [
+   {
+    "bytes": 22867452896,
+    "sha256": "2da51788d43a17e1f033bec420fa83ba9cb87ac1f0130dc9135a4d2ed2678b68",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Inkling-2-Mini-Vision.strata": [
+   {
+    "bytes": 636526592,
+    "sha256": "6589eff47f9c20bc3a032faa3d449f10bf4f04a84cc6b2ee8a44d51d2b6fc677",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "KAT-Coder-V2.5-Dev-MTP-APEX-i-quality-v2.gguf": [
+   {
+    "bytes": 20666451296,
+    "sha256": "f4501b4f54577da43a1d088bd3b81ce4df900a553f5407bc5d29bcbe54af66ef",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "KAT-Coder-V2.5-Dev-MTP-APEX-i-quality.gguf": [
+   {
+    "bytes": 20724843904,
+    "sha256": "16fd4d26da3ac67957c2b785973654c3c78b8ea91fce350d18a8cad7675379e9",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "LFM2.5-24B-A2B-UD-IQ2_M.gguf": [
+   {
+    "bytes": 7535313152,
+    "sha256": "54d861a1245d460389e971112e07f9313d75778ba96e12880594f2352a83a992",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "LFM2.5-24B-A2B-UD-IQ3_XXS.gguf": [
+   {
+    "bytes": 8959328480,
+    "sha256": "e06694b1f0bb322ecfde6bf9af260d2f2047ed1b30bbfdd04d97bf55472bfeec",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "LFM2.5-24B-A2B-UD-Q4_K_XL.gguf": [
+   {
+    "bytes": 14876901632,
+    "sha256": "a235d23638cc5549cb1ff61da7522c8a7e97f056f27093462a1e56f35aba91d8",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "LFM2.5-8B-A1B-Q8_0.gguf": [
+   {
+    "bytes": 9010196064,
+    "sha256": "ec11666b6129f0b4fe893760b66797f22e1c478a561b40e365f2b6930729b8d2",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "LFM2.5-8B-A1B-UD-IQ3_XXS.gguf": [
+   {
+    "bytes": 3272339040,
+    "sha256": "f460496b7cf64a2cadc951e89884eb7509c0aae32f9f62062d42ebb415cfa675",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "LFM2.5-8B-A1B-UD-Q4_K_XL.gguf": [
+   {
+    "bytes": 5351583328,
+    "sha256": "ee7c5e925a04cd672868959e48d199b66d6dcb9f90afe64f219856189e83b27e",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ling-3.0-flash-IQ3_XXS-00001-of-00002.gguf": [
+   {
+    "bytes": 39875464736,
+    "sha256": "047ab76de550f1b589278c5f0d2e7904f1f5f94a9d31188ab67f1e0185362a37",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ling-3.0-flash-IQ3_XXS-00002-of-00002.gguf": [
+   {
+    "bytes": 14243040800,
+    "sha256": "a72b6c41b0e7b9606612459d7d30d790e315c9840d130c624e2733811dff673d",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ling-3.0-flash-Sante-IQ3_XXS-00001-of-00002.gguf": [
+   {
+    "bytes": 39474010144,
+    "sha256": "f5a7840771378e541981ea5250d0de0900b58413c3f5d653fcaf6a142c53a6b1",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ling-3.0-flash-Sante-IQ3_XXS-00002-of-00002.gguf": [
+   {
+    "bytes": 16195273472,
+    "sha256": "3e086f29e8c0e72f2e78653c41fbbdd4574c2cb978ec67d965711dd812e85966",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ling-3.2-air-IQ2_M.gguf": [
+   {
+    "bytes": 47052940608,
+    "sha256": "00cfc0a9c1560ce54078eb115bc338b94a4234a28cfd831b7331f58c6a53aa13",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ling-3.2-air-IQ3_XXS-00001-of-00002.gguf": [
+   {
+    "bytes": 39474012960,
+    "sha256": "27d38237f31e73f4b0d15fd064f7a54d3a8c7ea671e41390bab7bd32341515c4",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ling-3.2-air-IQ3_XXS-00002-of-00002.gguf": [
+   {
+    "bytes": 16195273472,
+    "sha256": "c2bb553b4e924aa3af5cad1348e9a11af9109342c610c0fed7c644e2cb3ef05e",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ling-3.2-air-IQ4_XS-00001-of-00002.gguf": [
+   {
+    "bytes": 40000056512,
+    "sha256": "b95da42626fd27d1b872ff96ee5f5ab21c5db060e9a4eb9536682140fb797050",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ling-3.2-air-IQ4_XS-00002-of-00002.gguf": [
+   {
+    "bytes": 31106890048,
+    "sha256": "268e750401618ef7cabe88fab747f3e61873d235103ddfaa245519a4a0d4330c",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ling-3.2-air-Q4_K_M-00001-of-00003.gguf": [
+   {
+    "bytes": 39487785152,
+    "sha256": "ff8db6ab125f99429e8b71b2deea8e7f874665bc0ac1d2f433bae0e26d645106",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ling-3.2-air-Q4_K_M-00002-of-00003.gguf": [
+   {
+    "bytes": 39759067840,
+    "sha256": "eb9d2589ed048177effddf9e81e8cdd396626f826871c269e610692b094bf1f5",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ling-3.2-air-Q4_K_M-00003-of-00003.gguf": [
+   {
+    "bytes": 1147331328,
+    "sha256": "a23be9904fc1186cd025801a6ac3877e5a478a93b2d743b4b5040308c6b7774f",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "MiMo-V2.5-UD-IQ2_XXS-00001-of-00003.gguf": [
+   {
+    "bytes": 5953760,
+    "sha256": "361f5fbffbff4b5273a3984f1a488ba8160adc4a0879420a2495b66f17d59f84",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "MiMo-V2.5-UD-IQ2_XXS-00002-of-00003.gguf": [
+   {
+    "bytes": 49525684032,
+    "sha256": "e67f0ccf61539d5ba21a9c60fd8c37cff9e58eda129d97a9f2ac53d99872ecf4",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "MiMo-V2.5-UD-IQ2_XXS-00003-of-00003.gguf": [
+   {
+    "bytes": 46948527360,
+    "sha256": "35a32af82acc03ef94c0baf9e8c1f21c2eb9a1ba13f2991162e9fb134acaba3b",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "MiMo-V2.6-Flash-MOPD-BPW2.5-00001-of-00003.gguf": [
+   {
+    "bytes": 5948960,
+    "sha256": "6df053289eda85149e675c9fea9ba4af686cc65d222c7aed32908b34ce046b07",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "MiMo-V2.6-Flash-MOPD-BPW2.5-00002-of-00003.gguf": [
+   {
+    "bytes": 49505244992,
+    "sha256": "d9f0aaa92061139854a8b2d08efa1a02f468ba19aae11a762487f4111679d9c5",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "MiMo-V2.6-Flash-MOPD-BPW2.5-00003-of-00003.gguf": [
+   {
+    "bytes": 47228677376,
+    "sha256": "b85b2fc09303ad08fb48137da832700f0bcf8e557fb8d09c0504fa1c167eb10b",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "MiniMax-M3.1-Flash-UD-IQ2_XXS-00001-of-00004.gguf": [
+   {
+    "bytes": 8243332,
+    "sha256": "1a8b46c0e135e72dfc38771f2391fee00e6b5450c968ad7c4798950be9f7e65a",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "MiniMax-M3.1-Flash-UD-IQ2_XXS-00002-of-00004.gguf": [
+   {
+    "bytes": 49926404000,
+    "sha256": "c6d04777476984e6b616f3a62c21f63e350ff7883dbbb9630fc04e847e4f04d7",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "MiniMax-M3.1-Flash-UD-IQ2_XXS-00003-of-00004.gguf": [
+   {
+    "bytes": 49118488576,
+    "sha256": "422869dd95af1dca6a91dc2a8d0f11da4e9b12a879cd3922dea241bf8c10b097",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "MiniMax-M3.1-Flash-UD-IQ2_XXS-00004-of-00004.gguf": [
+   {
+    "bytes": 35894753536,
+    "sha256": "bdb64203901f69cb706867e1b8f299169bb95cda0db7970876e9fe7d76f8275a",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "NVIDIA-Nemotron-3.5-Bolt-74B-A9B-UD-IQ3_XXS.gguf": [
+   {
+    "bytes": 31561116672,
+    "sha256": "ab8be730b85721d32aca61a81252cc95e682efd93cb8363fee425e4a90bc5cf5",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "NVIDIA-Nemotron-3.5-Bolt-74B-A9B-UD-Q3_K_XL.gguf": [
+   {
+    "bytes": 39027158016,
+    "sha256": "51077d511c769efb299073cc7b33d31bb007eb4fdaed60938dc1133146b708e3",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-IQ3_XXS.gguf": [
+   {
+    "bytes": 19758307392,
+    "sha256": "f3e042bb0e6c0081d37b87aa97f24b645b20cd80459dc629ea1b71b5bb46bd10",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "NVIDIA-Nemotron-3.5-Lightning-30B-A3B-UD-Q4_K_XL.gguf": [
+   {
+    "bytes": 25505724480,
+    "sha256": "112bf957489a497c18f60bf8bd44ee1dfa05e87368b8ed7f68998a4e38f275c9",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "NemoChonk-Nano-95B-A7B-Preview-UD-IQ2_XXS.gguf": [
+   {
+    "bytes": 26760020512,
+    "sha256": "72a642e0b534291b6af359d08813d31d674d33cd0c5312ee035c0dc081b55839",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "NemoChonk-Nano-95B-A7B-Preview-UD-IQ3_XXS.gguf": [
+   {
+    "bytes": 41400149536,
+    "sha256": "188ff74867fc4e4658269c961164232537bb8a7bc1666b6d91a780c1a5861e29",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "NemoChonk-Nano-95B-A7B-Preview-UD-Q2_K_XL.gguf": [
+   {
+    "bytes": 38325811744,
+    "sha256": "fd09188dc98e3e33729367362be9d7287440c0c5a727de7b8f621d54efbad329",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "NemoChonk-Nano-95B-A7B-Preview-UD-Q3_K_XL.gguf": [
+   {
+    "bytes": 49906151968,
+    "sha256": "47fc2bff47fa9bfa7298aac15229bb436e843fd4d1340b29928a1d7f48687821",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf": [
+   {
+    "bytes": 49524185280,
+    "sha256": "acaa1922b5c5ec587179a7781ae1d144a985b7929406e9a21c4d59dc0a594c8d",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00002-of-00002.gguf": [
+   {
+    "bytes": 3858659584,
+    "sha256": "c874ab8b2eac25887ac94889ef1bf966f91945e35f107f020d1f1b84b94ff5c4",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ornith-1.5-122B-UD-IQ3_XXS.gguf": [
+   {
+    "bytes": 49515667712,
+    "sha256": "027a9a480e8bcc6079fcf834e368467a169953561fb4b98dc9528d6185c8a438",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ornith-1.5-35B-A3B-IQ3_XXS.gguf": [
+   {
+    "bytes": 15340447392,
+    "sha256": "8918ccb9ee29abe3875efec0c3e86f0e35ef0b8a03e3f0e1c422869859a518d0",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Ornith-1.5-35B-A3B-IQ4_XS.gguf": [
+   {
+    "bytes": 19278554784,
+    "sha256": "d6aef57fa948e9bba3ca4959b3c237ed898c605471f48c73a32cedbd24aabe70",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-MXFP4_MOE.gguf": [
+   {
+    "bytes": 22182574368,
+    "sha256": "e1a4925d2ea132576daa9cb980b1102b970d919d896936b7b6e681ef5bc3d3f6",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-Q8_0.gguf": [
+   {
+    "bytes": 37801097504,
+    "sha256": "c1283d8b80c3e38b2735ddbc9766d3b3126f44d6c484be419d4e101d09a76131",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-IQ1_M.gguf": [
+   {
+    "bytes": 11366414624,
+    "sha256": "223db8b347ebe3d75f43a0fd998eb86148c9744635066c6782662208ddc14867",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-IQ2_M.gguf": [
+   {
+    "bytes": 11882969376,
+    "sha256": "b989da14b63b29bd469cb1fab5bd16b422ab921787569b4b2bb4fd61e26129b8",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-IQ2_XXS.gguf": [
+   {
+    "bytes": 11819399456,
+    "sha256": "627e2b05f83088448e27861ec392d56efc2b178783cae5adfa4ad2d988441203",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-IQ3_S.gguf": [
+   {
+    "bytes": 15346432288,
+    "sha256": "ab639a7f330f96c47d3e6c2dd2d6445182e7b763e17e6048dc850a71bbc9f27f",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-IQ3_XXS.gguf": [
+   {
+    "bytes": 14069266720,
+    "sha256": "36f9ec0e4c775f6efd3a61c1ea76f0875128469c3d012e3d9e2495a90e7a7150",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-IQ4_NL.gguf": [
+   {
+    "bytes": 18536192288,
+    "sha256": "d0ad78047bd0a583bfcb484e9defc63112c5f1f856e310dcf88dc48f2ebeae5b",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-IQ4_XS.gguf": [
+   {
+    "bytes": 18209036576,
+    "sha256": "df27a780435b7b45c2597536112ea3cb091f8544c3d0c3318d9f4258b31f7adf",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-Q2_K_XL.gguf": [
+   {
+    "bytes": 12574128416,
+    "sha256": "ed7cda7e38985b4fcff76475865135039641d2bfbac3c169df15ca770f37fb0c",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-Q3_K_M.gguf": [
+   {
+    "bytes": 17104402720,
+    "sha256": "8966dd0cd8c543c4228490a2a8b0e0814fc4f1e6a8e199ceed4de6754ae7b8e1",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-Q3_K_XL.gguf": [
+   {
+    "bytes": 17227569440,
+    "sha256": "3fba9ab57290b34726837521335bf9268397174f3dd662880e2d0c5264d17b81",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-Q4_K_M.gguf": [
+   {
+    "bytes": 22663387424,
+    "sha256": "0b21525e972670ed59e1812e170b27c26355381f0656ecc4e25617ece7dac58b",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-Q4_K_S.gguf": [
+   {
+    "bytes": 21388319008,
+    "sha256": "2bee952b218e4a481430c59d8d3bdc7bae20bed0eb501326340c5fca7ae95d42",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-Q4_K_XL.gguf": [
+   {
+    "bytes": 22853663008,
+    "sha256": "55983c5a75a1ab969824077b3bb3de4146e82a9234072b48ad4e8f92ad3fe9f1",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-Q5_K_M.gguf": [
+   {
+    "bytes": 27087812896,
+    "sha256": "8ca8224c5519b50f286b9739f9ab1c2bc0759e02cfb6cbf48a09f0759eb2d319",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-Q5_K_S.gguf": [
+   {
+    "bytes": 25538017568,
+    "sha256": "b773526fab7e47cd2da8f51c20f986f7912f0aee56811265839650c4bfd1a098",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-Q5_K_XL.gguf": [
+   {
+    "bytes": 27159116064,
+    "sha256": "9de9a9420f61a0bb59bb2ca1ea170a6a57f6821fa1deec915bcaef523730a919",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-Q6_K.gguf": [
+   {
+    "bytes": 30011242784,
+    "sha256": "49935b04ad883c2f3d4da61f65b609d447dad67d0b08453b90abb09a1bb35464",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.6-35B-A3B-UD-Q6_K_XL.gguf": [
+   {
+    "bytes": 32611711264,
+    "sha256": "35fce994cd36104a7dc1bd8a4bdf13778145664c00fdef6773aebc9246e5019c",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-DFlash2-Q4_K_M.gguf": [
+   {
+    "bytes": 362124704,
+    "sha256": "2f174e593998c77df0eb7ca13961915a26f25f7944d784a1838e1856e857ff0d",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-Q8_0-00001-of-00006.gguf": [
+   {
+    "bytes": 10946624,
+    "sha256": "2dabcbb53ca537a7947bc7d20414fd464eeaf4d66d43021b5b2556cc87544ad2",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-Q8_0-00002-of-00006.gguf": [
+   {
+    "bytes": 682434912,
+    "sha256": "494ca4ed3dbf97bc28da88af3890b8877b9032f909812d00c0526a9ca5e91d2e",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-Q8_0-00003-of-00006.gguf": [
+   {
+    "bytes": 54400261312,
+    "sha256": "34efd79a80a1ce540a517a5d56171924b66ce1c38b04c904f17ad6d8ef17cf20",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-Q8_0-00004-of-00006.gguf": [
+   {
+    "bytes": 49446841216,
+    "sha256": "bfa634025fabbd2658bf7694bc80b90e571699c768723f844c934c7ef06c691a",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-Q8_0-00005-of-00006.gguf": [
+   {
+    "bytes": 49668930400,
+    "sha256": "232a8f14cc0fa4262e7efe8593774b136fe40909e39c7a020342ddaa27259a97",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-Q8_0-00006-of-00006.gguf": [
+   {
+    "bytes": 34015618784,
+    "sha256": "538a93bca918064983409a41187ad4c68640f9aced6f29564da8f551bf86d7a5",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-IQ4_XS-00001-of-00003.gguf": [
+   {
+    "bytes": 10946624,
+    "sha256": "5ce89370720f8bf90890f439361282104c1aa1482d4013bb9a50923e758e71a4",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-IQ4_XS-00002-of-00003.gguf": [
+   {
+    "bytes": 49835229856,
+    "sha256": "577a38a2392b40ca2193cea502e1d92f60b8cd370675d308e0ec21885d9daaa7",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-IQ4_XS-00003-of-00003.gguf": [
+   {
+    "bytes": 43836407744,
+    "sha256": "d4634e6d84f0ebb0940be15c90d3790bf6464e3dea3a1cddc567dc0e83ad8833",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q4_K_XL-00001-of-00004.gguf": [
+   {
+    "bytes": 10946624,
+    "sha256": "4448186216b3af4cc558bbce2c3213f01608f8f8b2e5267a9767971dd3ec8082",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q4_K_XL-00002-of-00004.gguf": [
+   {
+    "bytes": 49859583136,
+    "sha256": "3f342f1c1580473f1ee94ddd5b28206e8c07a70fa1a366f59d1d6c922919a6c9",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q4_K_XL-00003-of-00004.gguf": [
+   {
+    "bytes": 49376141504,
+    "sha256": "56758f40269cad5cd9b0d3d6fbae0f40f6d5be6de49e4ab392dbe83157d9cbd3",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q4_K_XL-00004-of-00004.gguf": [
+   {
+    "bytes": 12087983520,
+    "sha256": "753bda48b98ba4f1636134a90a967de1b2d3908a236c026e464777342e53510a",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q5_K_XL-00001-of-00006.gguf": [
+   {
+    "bytes": 10946618,
+    "sha256": "610922cdb1afe1094e95d7a3e86b12ee33317ebbf7320ac9344e21b6ae4bb69f",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q5_K_XL-00002-of-00006.gguf": [
+   {
+    "bytes": 682434912,
+    "sha256": "494ca4ed3dbf97bc28da88af3890b8877b9032f909812d00c0526a9ca5e91d2e",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q5_K_XL-00003-of-00006.gguf": [
+   {
+    "bytes": 54400261312,
+    "sha256": "34efd79a80a1ce540a517a5d56171924b66ce1c38b04c904f17ad6d8ef17cf20",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q5_K_XL-00004-of-00006.gguf": [
+   {
+    "bytes": 49990245824,
+    "sha256": "9ee6bbe462e6830864382d629101490625b1c95afa15492b7ad550c7bed2dd13",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q5_K_XL-00005-of-00006.gguf": [
+   {
+    "bytes": 49882416192,
+    "sha256": "0b2437f661f584030cb5aeb8fb1bb70f6422518a6746bfcc0304167c7b6b8beb",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q5_K_XL-00006-of-00006.gguf": [
+   {
+    "bytes": 3320101792,
+    "sha256": "55dd96c5ad0863b06b6393151b9ad0ac727b8d58a62e02a296ca5d5ddbfee4a3",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q6_K_XL-00001-of-00006.gguf": [
+   {
+    "bytes": 10946624,
+    "sha256": "8bdc6bad55b6699f46f60708829932ff4018d7ac9bd309c388534fa31753bdb7",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q6_K_XL-00002-of-00006.gguf": [
+   {
+    "bytes": 682434912,
+    "sha256": "494ca4ed3dbf97bc28da88af3890b8877b9032f909812d00c0526a9ca5e91d2e",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q6_K_XL-00003-of-00006.gguf": [
+   {
+    "bytes": 54400261312,
+    "sha256": "34efd79a80a1ce540a517a5d56171924b66ce1c38b04c904f17ad6d8ef17cf20",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q6_K_XL-00004-of-00006.gguf": [
+   {
+    "bytes": 49814108512,
+    "sha256": "0ea4b599880a5a52fcd9c188ba1443f646c69c96571904ddbd6a79246a01a997",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q6_K_XL-00005-of-00006.gguf": [
+   {
+    "bytes": 49419317344,
+    "sha256": "9948e81ae8368144b135a7403d8c0f2cf9a6c2f9f692313865855b2832e696c9",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen3.8-Flash-Next-UD-Q6_K_XL-00006-of-00006.gguf": [
+   {
+    "bytes": 14838313984,
+    "sha256": "e4ae255234f42b18012f6d6eec5bf615b57479b7e0a0233c47436a321ffeec3f",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen4-35B-A3B-UD-IQ3_XXS-00001-of-00002.gguf": [
+   {
+    "bytes": 17214963808,
+    "sha256": "5dd9d1b30830d9573649aa1d2d2e5a6533e2f6c8eba27bd6e042c6a2adb50ecb",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 17301864544,
+    "sha256": "0a55bfdb706aef740d138c4d1c4c0ac19ca4d715eaf5c37523bb0a028edc20e4",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen4-35B-A3B-UD-IQ3_XXS-00002-of-00002.gguf": [
+   {
+    "bytes": 11520258240,
+    "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf": [
+   {
+    "bytes": 20516282464,
+    "sha256": "513d029c8c267ee07c9d6742dd9958629bb73d4046604524ce3a6734b813120c",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 20516282464,
+    "sha256": "9ac1d6d207656af457571f7acd06896f0af1a71c40cd14ea1c99d2c1d2bd1832",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen4-35B-A3B-UD-IQ4_XS-00002-of-00002.gguf": [
+   {
+    "bytes": 11520258240,
+    "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf": [
+   {
+    "bytes": 24719106144,
+    "sha256": "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 25096552544,
+    "sha256": "a890a0e126b81d9718d67d35f848c6e92d63d25e34984d4d2d663cedb40fd9ce",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen4-35B-A3B-UD-Q4_K_XL-00002-of-00002.gguf": [
+   {
+    "bytes": 11520258240,
+    "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-IQ2_M.gguf": [
+   {
+    "bytes": 12964402816,
+    "sha256": "faae766ad5d1e09551a0f4deff9a3e8aa49618515d10e9fcae79f4e96ad4c178",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-IQ2_XS.gguf": [
+   {
+    "bytes": 11694831232,
+    "sha256": "a873df6cd354f49c87d4ab0382d5301b3fe9bb16ba68577a70efe6a57a2bd23d",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-IQ3_M.gguf": [
+   {
+    "bytes": 17791661696,
+    "sha256": "aedaa7010e09065d3a4129a624e45804ccfa1950838e67ee935b87d1e71a3d1f",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-IQ3_XS.gguf": [
+   {
+    "bytes": 17110087296,
+    "sha256": "815607fc5ce720f30552d6aa901633629560daaeb76dc14ddaab3c14628559e7",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-IQ3_XXS.gguf": [
+   {
+    "bytes": 15761446528,
+    "sha256": "4eb30af2df0dde76fe8d0a60f0e88f285ee668dcb1b8da892ee5c13dd6b00399",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-IQ4_NL.gguf": [
+   {
+    "bytes": 20754978432,
+    "sha256": "41e9f836690bde9619928538cb4dd170472d2e851243637f7092937a151297ad",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-IQ4_XS.gguf": [
+   {
+    "bytes": 19699553920,
+    "sha256": "afc7238af403ed454b7846454091b5e38b07575bdbb64c3e86777414dde4193c",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-Q2_K.gguf": [
+   {
+    "bytes": 13506778752,
+    "sha256": "673142cca6255bbb19774c8d438220d9ecfc3c8b215bc619d5e801bc37a35405",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-Q3_K_M.gguf": [
+   {
+    "bytes": 17117951616,
+    "sha256": "17350b1355d32397cffe7d4b446fd9361dbb01aa26bbf41fc950aa595033794f",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-Q3_K_XL.gguf": [
+   {
+    "bytes": 18222888576,
+    "sha256": "1451710903a99bfe99edb7b4de3f12ae80e0ef4d90cd6c64c774a4bde8b7f8ad",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-Q4_0.gguf": [
+   {
+    "bytes": 20836243072,
+    "sha256": "52312daa5b2190c1f5723d33c3315c01c55af4206f6c6e6eb63f3d8dd52bb85e",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-Q4_1.gguf": [
+   {
+    "bytes": 22868448896,
+    "sha256": "8babe2c6f46b43815cae7ec2b970be8508d6867234ebf16c376bd9cc79477354",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-Q4_K_M.gguf": [
+   {
+    "bytes": 22285080192,
+    "sha256": "b46fedd33e0bfb0cae308aa3c158d0a4b2c4a1d2185a1ed6f093cdaf39064772",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-Q5_K_M.gguf": [
+   {
+    "bytes": 25913185920,
+    "sha256": "ec438d1326eb11d8bb94785c54739cd4b60b01ae32bd8532e232a046b19d296d",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-Q6_K.gguf": [
+   {
+    "bytes": 30947309184,
+    "sha256": "a97ef79439194d8ec722bc0b6c316f0c41c0b477b35bbae8177c772ecbb0eb91",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "Qwen_Qwen3.6-35B-A3B-Q8_0.gguf": [
+   {
+    "bytes": 37812647552,
+    "sha256": "bc57de096ec30e45773aa86103f35a8a32cea01f2193a53a3c636d618e4434e9",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "chat_template.jinja": [
+   {
+    "bytes": 8952,
+    "sha256": "c3cf9e34abf4f9e36c2d72165aa9c132d3e2a725b6c2586aaa3a8af9d7a81041",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "dense.bin": [
+   {
+    "bytes": 1538035200,
+    "sha256": "974df6dcefcae85e3fd2c19fcc12eeaacaadde8261ab732d5af5af6ce2e25a7a",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 1538625024,
+    "sha256": "1f1c2422069de292673ae6cee7d69f7090732dec69f3f125612a0de456279714",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "dspark-DeepSeek-V4.1-Flash-1017-Q8_0.gguf": [
+   {
+    "bytes": 7976914240,
+    "sha256": "6ba6ac1b331c540691a209e7fc97dec2a24e295acb1e755c84c7d24a4373927a",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "dspark-DeepSeek-V4.1-Flash-1214-MXFP4.gguf": [
+   {
+    "bytes": 8506280032,
+    "sha256": "f8ce47f0f921eadd18993bfbbefb90d8382b47fc18e2379a487473035adb9bdd",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "experts.bin": [
+   {
+    "bytes": 67948118016,
+    "sha256": "325e5e0d85c262a8d8278daf73b20696ec877d9a3ff584e57391fa69ad10bc64",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 67948118016,
+    "sha256": "bb42080bb7585505b64d091d5a734c05376bbd6171406fa9688a46fbc261b957",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "flint-UD-IQ3_XXS.gguf": [
+   {
+    "bytes": 14535427520,
+    "sha256": "7a0a095dde1d931063a5d571e19497d997edbc783eb1ed6b86529bfab9d94804",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "flint-UD-Q4_K_XL.gguf": [
+   {
+    "bytes": 25054688704,
+    "sha256": "63c2ecc461ca545134b670c660e76fa20f47240f8d39b6510bfd21c4dd6e072f",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "gemma-4-26B-A4B-it-UD-IQ3_XXS.gguf": [
+   {
+    "bytes": 11416548832,
+    "sha256": "3b7aec683e176e1d957d007e0fb590611d82aec4db358d99b7f9714b6bc7bfc2",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "gemma-4-26B-A4B-it-UD-Q4_K_XL.gguf": [
+   {
+    "bytes": 17010980576,
+    "sha256": "ef728c8e0c337fd1067b947af006e38a9ef2419e56feced4fd29b4bf0636e30c",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "index.txt": [
+   {
+    "bytes": 93663,
+    "sha256": "f62dc71e1c74a72794db54d3917bc71131cc6eae6f3dcdc3fdada48ff70f93ab",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 117490,
+    "sha256": "17793d1c5b187a73d3c1dc1677af4d4c9b23845394dd7e88bfa53396b41b77e3",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "merges.txt": [
+   {
+    "bytes": 3600844,
+    "sha256": "080cf95432173729d160346b7882bd2a644b07f7a3813a3eb73f4e66787bfde9",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "mmproj-BF16.gguf": [
+   {
+    "bytes": 902822144,
+    "sha256": "db3ccef727493272bd338ca87a3e186caaf5fe442118de1c561f7e07ac15a70e",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 912263488,
+    "sha256": "a5ff159216cd31b8f0c034cae37fb875b6480bd96c62433b6a4109f6ed273904",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 1164010176,
+    "sha256": "82b7adb44411dbb298b1c689567804e5ed0790d80f308ed8b5b6b8ac0527d2ac",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 1194828256,
+    "sha256": "41926ed5f1403cf5add23b0684992805ea6f97253096132e769e65646b8cef9d",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 1733692672,
+    "sha256": "acad03175d80ce7caea6854795e9ecc978e86d4b4caae0125efba5f970216f4f",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "mmproj-DeepSeek-V4.1-Flash-1214-Q8_0.gguf": [
+   {
+    "bytes": 518043616,
+    "sha256": "56150486a6f469ffc780d11fe75a2f6b506e632889c1b46176823ba7bcf3091d",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "mmproj-F16.gguf": [
+   {
+    "bytes": 899283584,
+    "sha256": "71f3cbc1f7cc0f30d09d41cfa924c0060827ebc33bf15ace7e86661e856f0160",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "mmproj-Ornith-1.5-35B-A3B-bf16.gguf": [
+   {
+    "bytes": 902822240,
+    "sha256": "eef27583f74f2990b7a3d97119a0b67c05aeb48c92dde9466f050e30bf1a3595",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "mmproj-Qwen3.8-Flash-Next-BF16.gguf": [
+   {
+    "bytes": 907543008,
+    "sha256": "b1a82259702816a5330d7bd7607cd9676b11780e79ff7348c21103ff3ce49bd0",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "mmproj-Qwen_Qwen3.6-35B-A3B-bf16.gguf": [
+   {
+    "bytes": 902822240,
+    "sha256": "1c625f05cd52e90abc76a5f756226c3a5fe279593379c22f6c6846c970a0cd18",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "mmproj-Swift-Qwen3.8-Flash-Next-BF16.gguf": [
+   {
+    "bytes": 907543520,
+    "sha256": "cd1140f4abba943ce8d9fa92fed8407e389954d26907efde7b72153c75bd8a60",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "mtp-Qwen4-35B-A3B-Q8_0.gguf": [
+   {
+    "bytes": 2006805984,
+    "sha256": "09ee7bbed8eb6e8108c4d5eadbfb34f24e899a74ebae65a6675e7b0d660d7cf6",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 2006805984,
+    "sha256": "397b01d27efe1fc0f3f53bafb33f9d4f065cb1c22d7e4b5d042823e03b571f89",
+    "offered_now": false,
+    "releases": [
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "native_experts.txt": [
+   {
+    "bytes": 1590,
+    "sha256": "d7f8b4372bb122f3d711030e5d522bff1c8746ac7d133a59a2cc7277283e59b6",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   },
+   {
+    "bytes": 1599,
+    "sha256": "615f655fb28bf60b243664860b135710bf4177b111c6be89073e780a35de1018",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "ple-fp8.gguf": [
+   {
+    "bytes": 51200246176,
+    "sha256": "37f89b8ce5a3425932763257c40229ec02723ad2ab14b4bbfc26a486f4725c9c",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "qwen-nvfp4-gptq-dense.gguf": [
+   {
+    "bytes": 5991569472,
+    "sha256": "abdf74336b53d8f7ca3d99947f1eac8f19b8a544966750127cb61e561b127e3b",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "qwen-nvidia-nvfp4-dense.gguf": [
+   {
+    "bytes": 5992176896,
+    "sha256": "0f795ca0cbb908e0cf2b894b30103e21455b5a05346a7ef79da208540cfd2be3",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "token-embd-bf16.gguf": [
+   {
+    "bytes": 1271398656,
+    "sha256": "386203af9070c7b43acb24ded8922876721d97bbad1a709b25cb49d694a7f51d",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "token_type.json": [
+   {
+    "bytes": 744960,
+    "sha256": "5088c8c298fc06af8382ddb3b76c888703ac2634e82263b97eedcc2ad202738b",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "tokenizer.json": [
+   {
+    "bytes": 554,
+    "sha256": "87be2ac47d8bc7393b7435df6ccd276740019a393941a2585d5edce59f450c54",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ],
+  "vocab.json": [
+   {
+    "bytes": 5737005,
+    "sha256": "4ba64f0332abcfb0b600b7df1537d1e836e68009d5fb7cdb77339738dc6365c4",
+    "offered_now": true,
+    "releases": [
+     "momoe-0.1.0",
+     "momoe-0.1.1",
+     "momoe-0.1.2",
+     "momoe-0.1.3",
+     "momoe-0.1.4",
+     "momoe-0.1.5",
+     "momoe-0.1.6",
+     "momoe-0.1.7",
+     "momoe-0.1.8",
+     "momoe-0.1.9"
+    ]
+   }
+  ]
+ }
+}

@@ -37,6 +37,14 @@ commit=$(git rev-list -n 1 "$TAG")
 git merge-base --is-ancestor "$commit" origin/main 2>/dev/null || git merge-base --is-ancestor "$commit" main || \
     die "$TAG ($commit) is not on main"
 
+# ---- upgrades: every file the tag's setup pins is in its record of released files (data/released_files.json), so
+# a version that changed a pin still takes the earlier file where a user already has it (tools/released_files.py)
+chk=$(mktemp -d)
+git archive "$commit" setup.py tools data strata_control serve | tar -x -C "$chk" || die "cannot unpack $TAG to check it"
+(cd "$chk" && "${PYTHON:-python3}" tools/released_files.py --check) || \
+    { rm -rf "$chk"; die "$TAG pins a file its data/released_files.json does not hold: run python tools/released_files.py, commit it, and tag again"; }
+rm -rf "$chk"
+
 # ---- the files: one per build, built from that commit, each matching its .sha256
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT INT TERM

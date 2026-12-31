@@ -28,11 +28,12 @@ offers on this machine (`--all`: also those it does not, with `runs_here: false`
   `files`. Each file has `role` (`model`, `mmproj`, `draft`, `table`), `repo`, `revision`, `path`, `bytes` and
   `sha256`, the way setup downloads it. A drafter file says whether it is `used_here`. The GSQ-RCO files have no pinned
   size or SHA-256: setup checks them against their own tensor directories (`checked_by`). A file a newer pin replaced
-  lists the earlier versions under `previous` (`bytes`, `sha256`, `about`, `kept`): one already on a disk with `kept`
-  true is used as it is, so keep it rather than download the new one; with `kept` false setup downloads the current one
-  in its own folders and uses the earlier one only in a folder of your own (`--gguf-dir`). So far: Qwen4-35B-A3B's
-  model files of 2026-12-04 (kept) and its MTP file of that date (not kept: the retrained layer drafts three tokens
-  ahead, the old one one).
+  lists the earlier versions under `previous` (`bytes`, `sha256`, `about`, `kept`, `kept_in_your_folder`): every
+  version any MoMoE commit pinned that setup does not offer now (data/released_files.json). One already on a disk is
+  used as it is: keep it, do not download the current one, and do not read its other hash as a damaged file. `kept`
+  false (Qwen4's MTP file of 2026-12-04 so far): setup downloads the current one in its own folders, where it is
+  faster; in a folder of your own (`--gguf-dir`, `--gguf`, `--draft FILE`) it is kept too (`kept_in_your_folder`),
+  with the settings that suit it.
 
 Download a size's files by repository, revision and path, then set it up with `momoe setup --gguf` on its first model
 file. A listed model's files are recognised by their names and sizes, and set up with that model's own settings.

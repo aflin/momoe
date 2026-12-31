@@ -91,7 +91,10 @@ needs on the PC, then installs NVIDIA's pip packages, then says what to install.
 
 ## Making a release
 
-1. Tag the main commit to release: `git tag momoe-0.1.0`.
+1. Record the files this version pins: `python tools/released_files.py`, then commit `data/released_files.json`. setup
+   takes every version in it that it no longer offers as an earlier version of that file, so a user who upgrades keeps
+   what is already on the drive (`tools/test_setup_upgrade.py` checks it; `publish-release.sh` refuses a tag whose
+   record misses a pinned file). Then tag the main commit to release: `git tag momoe-0.1.0`.
 2. Build every file from that commit with its name (`MOMOE_VERSION=0.1.0`): the three Linux files with
    `release/build.sh build` then `package` (`MOMOE_CU=13` and `12` on firefly; `MOMOE_CU=13` on mo, ARM,
    `OVEN_NETWORK=host`), the Mac file with `release/build-macos.sh` on en, and the two Windows files with

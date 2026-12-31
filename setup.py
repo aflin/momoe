@@ -842,8 +842,21 @@ PREVIOUS_FILES = {
     "Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf": [(24719106144, "c70ce391c1a6bb464837e52c5c5648292cb48b7ab38fb01b2238ed0676b97cb8", "Unsloth's 2026-12-04 file")],
     "mtp-Qwen4-35B-A3B-Q8_0.gguf": [(2006805984, "397b01d27efe1fc0f3f53bafb33f9d4f065cb1c22d7e4b5d042823e03b571f89", "Unsloth's 2026-12-04 MTP layer")],
 }
-REPLACE_PREVIOUS = {"mtp-Qwen4-35B-A3B-Q8_0.gguf"}
-QWEN4_OLD_MTP = "1"                                    # (the old layer's own drafts: --mtp 2 and 3 measured no faster)    # (downloaded again where setup downloaded it)
+# ...and every other file any MoMoE commit pinned (data/released_files.json, tools/released_files.py) whose version
+# setup does not offer now: an earlier version of that file, used as it is where it is already on a disk.  (A version
+# another family offers now is never taken for an earlier one: five families' image encoders are all mmproj-BF16.gguf)
+RELEASED_FILES = ROOT / "data" / "released_files.json"
+try:
+    for _n, _vs in json.loads(RELEASED_FILES.read_text(encoding="utf-8")).get("files", {}).items():
+        _have = {(x[0], x[1]) for x in PREVIOUS_FILES.get(_n, ())}
+        _old = [(v["bytes"], v["sha256"], "an earlier MoMoE version's file") for v in _vs
+                if v.get("offered_now") is False and (v["bytes"], v["sha256"]) not in _have]
+        if _old:
+            PREVIOUS_FILES[_n] = [*PREVIOUS_FILES.get(_n, ()), *_old]
+except (OSError, ValueError, KeyError, TypeError):
+    pass                                               # (a copy without the record: the families' own allowances only)
+REPLACE_PREVIOUS = {"mtp-Qwen4-35B-A3B-Q8_0.gguf"}    # (downloaded again where setup downloaded it)
+QWEN4_OLD_MTP = "1"                                    # (the old layer's own drafts: --mtp 2 and 3 measured no faster)
 
 
 def previous_by_hash(f: Path) -> tuple | None:
@@ -3693,6 +3706,9 @@ def range_total(url: str) -> int:
         return 0
 
 
+FROM_MAIN = "from-main"      # a finish mark's note: the repository's current file, the pinned revision no longer has it
+
+
 def download(url, dst: Path, what=None, pin=None):
     """Resumable HTTP(S) download with a progress line; `file://` and plain paths are copied (tests, mirrors).
     A finished file gets a <name>.done mark, so a later run skips it without asking the server.  `pin`: the file's
@@ -3701,6 +3717,11 @@ def download(url, dst: Path, what=None, pin=None):
     if dst.exists() and done(dst):
         ok(f"{what or dst.name} already downloaded")
         return
+    if dst.exists() and dst.name not in REPLACE_PREVIOUS and dst.stat().st_size in [p[0] for p in PREVIOUS_FILES.get(dst.name, ())]:
+        p = previous_by_hash(dst)                      # (an earlier version, no mark yet: kept, not downloaded over)
+        if p is not None:
+            ok(f"{what or dst.name}: {p[2]}, used as it is")
+            return
     if not url.startswith(("http://", "https://")):
         src = Path(url[7:] if url.startswith("file://") else url)
         if not src.exists():
@@ -3718,6 +3739,7 @@ def download(url, dst: Path, what=None, pin=None):
             ms = None
     part = dst.with_name(dst.name + ".part")
     total = 0
+    unpinned = False
     for attempt in range(5):
         try:
             req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": "strata-setup"})
@@ -3728,7 +3750,7 @@ def download(url, dst: Path, what=None, pin=None):
                 warn(f"{what or dst.name}: not at the pinned revision any more; downloading the repository's "
                      "current file")
                 url = hf_unpinned(url)
-                pin = None
+                pin, unpinned = None, True
                 continue
             if attempt == 4:
                 fail(f"cannot reach {url.split('/')[2]} ({e})",
@@ -3772,6 +3794,8 @@ def download(url, dst: Path, what=None, pin=None):
         verify_sha256(dst, *pin, repair=again)         # the fixed hash: a wrong file is repaired, else deleted and setup stops
     elif meta is not None and meta[1]:
         verify_sha256(dst, meta[0], meta[1], repair=again)   # ModelScope's published hash; kept in the finish mark
+    elif unpinned:                                     # (its own hash, said: the caller's pinned check takes it, #214)
+        mark(dst, f"sha256 {_hash_file(dst, dst.stat().st_size)} {FROM_MAIN}")
     else:
         if ms is not None:
             warn(f"{what or dst.name}: ModelScope publishes no SHA-256 for it: the file is not verified")
@@ -3901,6 +3925,10 @@ def verify_sha256(s: Path, size: int, sha: str, own: bool = False, repair=None, 
     m = mark_file(s)
     if m.exists() and any(f"sha256 {x}" in m.read_text(encoding="utf-8", errors="replace") for x in (sha, *also)):
         return
+    if m.exists() and FROM_MAIN in m.read_text(encoding="utf-8", errors="replace"):
+        warn(f"{s.name}: the repository's current file (the pinned revision no longer has it), used as it is; "
+             "a newer Momoe pins it again")
+        return
     prev = PREVIOUS_FILES.get(s.name, ())
     if previous_version(s) and (own or s.name not in REPLACE_PREVIOUS):
         return                                         # (a file of an earlier pin, checked before: used as it is)
@@ -3928,6 +3956,11 @@ def verify_sha256(s: Path, size: int, sha: str, own: bool = False, repair=None, 
         fail(f"{s.name} is {have:,} bytes, not {size:,}", "delete it and run setup again (the download restarts)")
     say(f"  checking {s.name} (SHA-256, {size / 1e9:.1f} GB) ...")
     digest = _hash_file(s, size)
+    p = next((p for p in prev if p[1] == digest and p[0] == size), None)   # (an earlier version of the same size: kept,
+    if digest != sha and p and (own or s.name not in REPLACE_PREVIOUS):   # not "repaired" into the new one)
+        say(f"  {s.name} is {p[2]}: it is used as it is")
+        mark(s, f"sha256 {digest}")
+        return
     if digest != sha and repair is not None and not own:
         say(f"  Some parts of {s.name} were damaged; downloading only those parts again.")
         res = repair()
@@ -7137,11 +7170,41 @@ def own_path_config(cfg: dict) -> bool:
     return cfg.get("arch") in {d["arch"] for d in OWN_PATH_FAMILIES.values()}
 
 
+def adopted_family(tag: str, flash_tag: str):
+    """The (family, size) of a config's tag when a family outside FAMILIES (Momoe's ggml families, DeepSeek, Inkling)
+    owns a longer prefix of it than the Flash-Next family config_family found; the size None when the rest of the
+    tag is none of that family's (then nothing is adopted).  None: a Flash-Next family's tag."""
+    best = None
+    for fam, d in {**GGML_FAMILIES, **MULTI_FILE_FAMILIES, **INKLING_FAMILIES}.items():
+        t = d.get("tag")
+        if t and tag.lower().startswith(t.lower()) and len(t) > len(flash_tag) and (best is None or len(t) > len(best[1])):
+            best = (fam, t)
+    if best is None:
+        return None
+    fam, t = best
+    rest = tag[len(t):].lower()
+    sizes = (list(INKLING_FAMILIES[fam]["models"]) if fam in INKLING_FAMILIES else
+             list(MULTI_FILE_FAMILIES[fam]["models"]) if fam in MULTI_FILE_FAMILIES and fam not in GGML_FAMILIES else
+             list(momoe_sizes(fam)))
+    return fam, next((q for q in sizes if size_of(q).lower() == rest or q.lower() == rest), None)
+
+
+def _choices_common(cfg: dict) -> dict:
+    """The answers every family's config holds alike (the network, the card)."""
+    return {"context": None, "kv": None, "vision": ("gpu" if (cfg.get("vision") or {}).get("gpu") else "cpu")
+            if isinstance(cfg.get("vision"), dict) else "none", "esp": "off", "host": cfg.get("host"),
+            "api_key": cfg.get("api_key"), "port": cfg.get("port"), "gpu": cfg.get("gpu"),
+            "layer_split": cfg.get("layer_split"), "cuda": None, "vram_reserve_mib": None}
+
+
 def choices_from_config(cfg_path: Path) -> dict:
     """The setup answers a config was written with (family, size, context, KV, images, projection, network)."""
     cfg = json.loads(cfg_path.read_text(encoding="utf-8-sig"))
     tag = config_tag(cfg_path)
     family = config_family(cfg_path)
+    other = adopted_family(tag, FAMILIES[family]["tag"] if tag.startswith(FAMILIES[family]["tag"] or "\0") else "")
+    if other is not None:                              # (a ggml family's, DeepSeek's, Inkling's: never a Flash-Next size
+        return {**_choices_common(cfg), "family": other[0], "model": other[1]}   # by its tag's last part, 0.1.9)
     model = (tag[len(FAMILIES[family]["tag"]):] if tag.startswith(FAMILIES[family]["tag"]) else tag).upper()
     if model_key(family, model) is None and model not in MODELS:   # (sizes have no dash except UD-*: the old rule)
         model = tag.split("-")[-1].upper()
@@ -8612,7 +8675,9 @@ def momoe_vision(a, family: str, fam: dict, folder: Path, model: Path, cuda: tup
         fail(f"{f} is missing (the image encoder)", f"put {name} in {folder}, or drop --gguf-dir to download it")
     if not own and not (f.exists() and done(f)):
         download(url, f, pin=(size, sha) if size and sha else None)
-    if sha:
+    if sha and name in OWN_FILES:                      # (--mmproj FILE: checked to belong to the model, companion_check;
+        say(f"  {f.name}: your own image encoder, used as it is")   # another quantization than the one setup pins is fine)
+    elif sha:
         verify_sha256(f, size, sha, own=bool(own))
     enc = build_momoe_vision(cuda)
     ok("images: on (the encoder on the " + ("GPU)" if on_gpu else "CPU)"))
@@ -8976,14 +9041,26 @@ def momoe_setup(a, data: Path, port: int, family: str | None = None) -> int:
             if not mine and not f.exists():
                 fail(f"{name} is missing", f"put it beside the model's files ({folder}), or drop --gguf-dir to download it")
             f = mine[0] if mine else f
-        elif f.exists() and f.name in REPLACE_PREVIOUS and previous_version(f):
-            say(f"  {f.name} is {previous_version(f)[2]}; downloading the current one")
-            f.unlink()
-            mark_file(f).unlink(missing_ok=True)
+        url = (hf(EXTRA_FILES[name][0]) if name in EXTRA_FILES else dsv41_hf(name) if name in DSV41_ALL_FILES
+               else fam["hf"]) + name
+        if not own and f.exists() and f.name in REPLACE_PREVIOUS and previous_by_hash(f):
+            # an earlier version setup replaces in its own folders: the current one downloaded beside it first, and put
+            # in its place once checked - if that fails (offline), the earlier one is used as it is (its own settings)
+            say(f"  {f.name} is {previous_by_hash(f)[2]}; downloading the current one")
+            new = f.with_name(f.name + ".new")
+            try:
+                download(url, new, pin=(size, sha))
+                os.replace(new, f)
+                mark_file(new).unlink(missing_ok=True)
+                mark(f, f"sha256 {sha}")
+            except SystemExit:
+                warn(f"{f.name}: the current one could not be downloaded; the earlier one is used as it is")
+                return f
         if not own and not (f.exists() and done(f)):
-            download((hf(EXTRA_FILES[name][0]) if name in EXTRA_FILES else dsv41_hf(name) if name in DSV41_ALL_FILES
-                      else fam["hf"]) + name, f, pin=(size, sha))
-        verify_sha256(f, size, sha, own=bool(own) and f.parent != Path(a.models_dir) / sub, also=DSV41_SHA_ALSO.get(name, ()))
+            download(url, f, pin=(size, sha))
+        # (with --gguf-dir a file found only in setup's own folder is checked as yours too: --gguf-dir never downloads,
+        # so a file deleted there would only be missing on the next run)
+        verify_sha256(f, size, sha, own=bool(own), also=DSV41_SHA_ALSO.get(name, ()))
         ok(f"{name}: {f.parent}")
         return f
 
@@ -9901,10 +9978,10 @@ def dsv41_shared_dir(a, fam: dict) -> Path:
 def dsv41_find_shared(a, name: str, folder: Path, shared: Path) -> Path:
     """A shared file the person already has, at its pinned size: in the shared folder, beside the shards, or (--gguf-dir)
     the folder above them; else where it is downloaded to (the shared folder)."""
-    size = DSV41_ALL_FILES[name][0]
+    sizes = [DSV41_ALL_FILES[name][0], *[p[0] for p in PREVIOUS_FILES.get(name, ())]]   # (an earlier version's too)
     for d in (shared, folder, *([folder.parent] if a.gguf_dir else [])):
         f = d / name
-        if f.is_file() and f.stat().st_size == size:
+        if f.is_file() and f.stat().st_size in sizes:
             return f
     return shared / name
 
@@ -11300,7 +11377,7 @@ def family_entry(family: str, pc: dict) -> dict:
                 f["checked_by"] = "its own tensor directory (setup pins no size or SHA-256 for it)"
             if f["name"] in PREVIOUS_FILES:                # (a file of an earlier pin already on a disk: see PREVIOUS_FILES)
                 f["previous"] = [{"bytes": n, "sha256": h, "about": why,
-                                  "kept": f["name"] not in REPLACE_PREVIOUS}
+                                  "kept": f["name"] not in REPLACE_PREVIOUS, "kept_in_your_folder": True}
                                  for n, h, why in PREVIOUS_FILES[f["name"]]]
     with_images = engine_here(family, pc, images=True)[0]
     return {"id": family, "title": fam.get("title"), "by": fam.get("by"), "about": fam.get("about"),
@@ -11350,6 +11427,13 @@ def listed_match(names: list, sizes: list):
                                              [p[0] for p in PREVIOUS_FILES.get(n, ())]))
                                              for (n, s), (gn, gs) in zip(want, got)):
                 return family, q
+    for family in DSV41_FAMILIES:                      # (DeepSeek's sets in either layout: 1017's four-shard files too)
+        for q, md in MULTI_FILE_FAMILIES[family]["models"].items():
+            for layout in (md.get("shards") or [], md.get("shards6") or []):
+                if layout and [n for n, _ in want] == list(layout) and all(
+                        s == DSV41_ALL_FILES.get(n, (None,))[0] or s in [p[0] for p in PREVIOUS_FILES.get(n, ())]
+                        for n, s in want):
+                    return (family if family in GGML_FAMILIES else family), q
     for q in INKLING_FAMILIES["inkling2"]["models"]:
         n = inkling_file(q)
         if want == [(n, INKLING_FILES.get(n, (None,))[0])]:
