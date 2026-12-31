@@ -7069,6 +7069,46 @@ def rerun_args(cfg_path: Path) -> list[str]:
     return out
 
 
+POOL_ARG = None                                        # --pool-gib: a number, "setup" (forget a kept one), or None
+
+
+def pool_gib_arg(v: str):
+    """--pool-gib's value: GiB above 0 (as a number), or "setup"."""
+    if v.strip().lower() in ("setup", "default"):
+        return "setup"
+    try:
+        n = float(v)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{v!r}: a size in GiB (10, 7.5) or 'setup'") from None
+    if not 0 < n < 4096:
+        raise argparse.ArgumentTypeError(f"{v}: a size in GiB above 0")
+    return int(n) if n == int(n) else n
+
+
+def apply_pool_gib(cfg: dict, given) -> None:
+    """A pool of the user's own ("pool_gib" in the config: --pool-gib now, else kept from an earlier config) put in
+    the engine's args in place of setup's.  Only MoMoE's ggml engine takes it (momoe-metal, momoe-cuda)."""
+    n = cfg.get("pool_gib")
+    if n is None:
+        return
+    if not ggml_engine(cfg):
+        if given is not None:
+            warn(f"--pool-gib {n}: only MoMoE's own engine (momoe-metal, momoe-cuda) has an expert pool to size; this "
+                 f"model runs on {Path(str(cfg.get('exe', ''))).name}, which sizes its own (not used)")
+        return
+    args = cfg["args"]
+    was = args[args.index("--pool-gib") + 1] if "--pool-gib" in args[:-1] else None
+    if was is not None:
+        args[args.index("--pool-gib") + 1] = str(n)
+    else:
+        args += ["--pool-gib", str(n)]
+        if Path(str(cfg.get("exe", ""))).name == "momoe-metal" and "--nocache" not in args:
+            args.append("--nocache")                   # (as setup writes a Mac's pool: the experts read past the cache)
+    ok(f"expert pool: {n} GiB, your own (--pool-gib; setup chose "
+       f"{was + ' GiB' if was is not None else 'every expert in memory' if Path(str(cfg.get('exe', ''))).name == 'momoe-metal' else 'the engine fits it to the card'})"
+       + ("" if given is not None else ", kept from the earlier config"))
+
+
 def write_setup_config(cfg_path: Path, cfg: dict, source: Path | None = None) -> None:
     """#629: setup's run config, written over an earlier one for the same model without losing what the user added
     to it: the keys setup does not write are carried over (carry_over), and the earlier file is kept as
@@ -7087,7 +7127,14 @@ def write_setup_config(cfg_path: Path, cfg: dict, source: Path | None = None) ->
             pass
         if not isinstance(old, dict):
             old = None
+    if POOL_ARG is not None:                           # --pool-gib now: a number, or "setup" (none kept)
+        cfg["pool_gib"] = None if POOL_ARG == "setup" else POOL_ARG
     kept = carry_over(old, cfg) if old is not None else []
+    apply_pool_gib(cfg, POOL_ARG)
+    if cfg.get("pool_gib", 0) is None:
+        cfg.pop("pool_gib")
+        if old is not None and old.get("pool_gib") is not None:
+            ok(f"expert pool: setup's choice again (the earlier config's own {old['pool_gib']} GiB dropped)")
     if old is not None and isinstance(old.get("restore_thinking"), bool) and "restore_thinking" not in cfg:
         cfg["restore_thinking"] = old["restore_thinking"]      # (--restore-thinking, when given, wins below)
     if "sampling" in kept and cfg["sampling"] == recommended_sampling(cfg.get("model_name")):
@@ -11909,6 +11956,12 @@ def main() -> int:
                     help="how many requests are answered at the same time (default 1: the others wait their turn). Each "
                          "one takes graphics memory from the expert cache; setup says what it recommends. On a Mac or "
                          "the DGX Spark: the Qwen3.6, Ornith, KAT-Coder, Flash-Next and Qwen4 families")
+    ap.add_argument("--pool-gib", metavar="N|setup", type=pool_gib_arg,
+                    help="the expert pool's size in GiB on MoMoE's own engine (momoe-metal on a Mac, momoe-cuda): the "
+                         "experts kept in memory, the rest read when a token needs them. Default: setup's choice, from "
+                         "the memory free while it runs. Kept in the config, also when setup runs again (an upgrade); "
+                         "--pool-gib setup goes back to setup's choice. On a Mac the engine still cuts it to the GPU's "
+                         "working set")
     ap.add_argument("--replicas", type=int, metavar="N",
                     help="with several cards: run N copies of the model, each on its own equal group of cards (2 on 4 "
                          "cards = two 2-card copies), requests shared between them: more requests at once for a model "
@@ -11935,6 +11988,8 @@ def main() -> int:
             sys.exit(2)
         ap.error = json_error
     a = ap.parse_args()
+    global POOL_ARG
+    POOL_ARG = a.pool_gib
     if a.json:                                         # stdout for the result only; nothing asked
         global JSON_STDOUT
         sys.stdout.flush()                             # (the tools setup runs write to fd 1: it goes to stderr too)

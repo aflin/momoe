@@ -91,6 +91,7 @@ its question. "Engine" says which engine's setup uses it: **Strata** (Strata's e
 | `--kv-streaming auto\|on\|off` | Strata | from a 64K context: keep the conversation's memory in RAM and only the part being read on the graphics card, which leaves room for more experts there (default `auto`) |
 | `--parallel N` | Strata; Momoe on a Mac or the Spark | how many requests are answered at the same time (default 1; each takes graphics memory from the expert cache). On a Mac or the DGX Spark: the Qwen3.6, Ornith, KAT-Coder, Flash-Next and Qwen4 families |
 | `--replicas N` | Strata | with several cards: N copies of the model, each on its own group of cards, sharing the requests |
+| `--pool-gib N\|setup` | Momoe | the expert pool's size in GiB: the experts kept in memory, the rest read when a token needs them. Default: setup's choice, which on a Mac depends on the memory free while setup runs. Kept in the config (`pool_gib`) and over a later setup, an upgrade's too; `--pool-gib setup` goes back to setup's choice. On a Mac the engine still cuts a pool that does not fit the GPU's working set |
 
 ### The server and the files
 
@@ -169,6 +170,7 @@ Each is at the default given here unless set.
 | Key | Values | What |
 | --- | --- | --- |
 | `reasoning_effort` | `none`, `low`, `medium`, `high` | the thinking level for requests that give none |
+| `pool_gib` | GiB | Momoe's engine: the expert pool, in place of setup's choice. setup `--pool-gib` writes it and a later setup keeps it; it is put into `args` when setup writes the config (one added by hand counts from the next setup) |
 | `reasoning_budget_tokens` | tokens; 0 (default): no limit | the most thinking tokens a reply takes; a request can set its own |
 | `preserve_thinking` | `true` / `false`; default: the chat template's | keep earlier turns' thinking in the prompt |
 | `restore_thinking` | `true` / `false`; default `false` | give an earlier answer the client sent back without its thinking the server's own back (and keep it), so the conversation cache reuses the prompt |
