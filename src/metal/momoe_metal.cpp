@@ -1421,10 +1421,18 @@ static void load_mtp_qwen4(Engine & e) {
         {"mtp.hyper_connection_mixer.input_mix_weight_down.weight", &m.mtp_head_down, 0},
         {"mtp.hyper_connection_mixer.input_mix_weight_up.weight", &m.mtp_head_up, 0},
     };
+    // its QSA indexer (the block is a full-attention QSA layer, as the trunk's): its own pooled keys and selection, so
+    // its attention reads the selected positions alone as the trunk's do.  MOMOE_MTP_DENSE=1: left out, every position
+    std::vector<Want> wanted = want;
+    if (gguf_names && gguf_find_tensor(g, (b + "indexer.k_proj.weight").c_str()) >= 0 && m.kpool &&
+        !getenv("MOMOE_MTP_DENSE"))
+        for (const char * n : {"indexer.q_proj.weight", "indexer.k_proj.weight", "indexer.q_norm.weight", "indexer.k_norm.weight"})
+            wanted.push_back({b + n, !strcmp(n, "indexer.q_proj.weight") ? &L.idx_q : !strcmp(n, "indexer.k_proj.weight") ? &L.idx_k
+                                     : !strcmp(n, "indexer.q_norm.weight") ? &L.idx_q_norm : &L.idx_k_norm, 0});
     ggml_init_params ip = {ggml_tensor_overhead() * 64, nullptr, true};
     ggml_context * cm = ggml_init(ip);
     std::vector<std::pair<ggml_tensor *, size_t>> src;
-    for (const Want & w : want) {
+    for (const Want & w : wanted) {
         const int64_t id = gguf_find_tensor(g, w.name.c_str());
         if (id < 0) die("the MTP file has no %s", w.name.c_str());
         ggml_tensor * s = ggml_get_tensor(meta, w.name.c_str());
@@ -3450,6 +3458,10 @@ static void load(Engine & e, const char * path, double pool_gib, int slots_arg) 
     } else if (m.has_mtp) {
         m.mtp.k_cache = ggml_new_tensor_3d(cs, GGML_TYPE_F16, m.head_dim, m.n_head_kv, e.n_ctx);
         m.mtp.v_cache = ggml_new_tensor_3d(cs, GGML_TYPE_F16, m.head_dim, m.n_head_kv, e.n_ctx);
+        if (m.mtp.idx_k && m.kpool) {                        // (qwen4exp: its QSA indexer's raw and pooled keys)
+            m.mtp.idx_raw = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx);
+            m.mtp.idx_pool = ggml_new_tensor_2d(cs, GGML_TYPE_F16, m.idx_dim, e.n_ctx / m.kpool + 64);
+        }
     }
     for (int d = 0; d < nc; ++d) {
         if (!ggml_get_first_tensor(css[d])) continue;
@@ -4610,6 +4622,8 @@ struct Inputs {
     ggml_tensor *pool_mask = nullptr;                        // F16 [n_pool, T]: blocks finished at or before a token
     ggml_tensor *tail_idxs = nullptr;                        // F32 [kpool - 1, T]: its unfinished block (n_kv: none)
                                                              // (cell numbers as f32: Metal casts f32 -> i32, not back)
+    ggml_tensor *pool_idxs_i = nullptr, *tail_idxs_i = nullptr;   // the same as I32: ggml_top_k_mask's (QSA)
+    ggml_tensor *pool_nv = nullptr;                          // F32 [1, T]: the blocks each token sees (pool_mask made from it)
     int j_first = 0, n_new = 0, n_pool = 0;
     bool sel = false;
     ggml_tensor *pool_src = nullptr;                         // a reused graph: I32 [kpool * n_new], the new blocks' rows
@@ -4651,11 +4665,19 @@ static ggml_tensor * l2_norm(ggml_context * c, ggml_tensor * x, float eps) {   /
     return ggml_scale(c, ggml_rms_norm(c, x, eps / n), 1.0f / sqrtf(n));
 }
 
+// QSA's selection mask by ggml_top_k_mask (llama.cpp's fused_top_k_mask path): one op writes each token's [n_kv] row,
+// 0 at the cells of its live picked blocks and its tail, else -inf - in place of a fill, a repeat, a scatter and the
+// causal mask's add over [n_kv, T] (every kept cell is one the token may see).  MOMOE_QSA_GENERIC=1: those ops
+static bool qsa_fused() {
+    static const bool on = getenv("MOMOE_QSA_GENERIC") == nullptr;
+    return on;
+}
+
 // QSA's indexer (llama.cpp's build_qsa_sel): this batch's raw keys into the cache, the blocks it completes pooled
 // (mean of the raw keys, normed, rotated to the block's first position); with sel, the attention mask that keeps each
 // token's top_k / kpool best scoring blocks and its unfinished block
 static ggml_tensor * qsa_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, Layer & L, ggml_tensor * x,
-                               const Inputs & in, int p0, int T, int n_kv) {
+                               const Inputs & in, int p0, int T, int n_kv, int64_t * n_sel_out = nullptr) {
     Model & m = e.m;
     const int64_t D = m.idx_dim, kp = m.kpool;
     int sections[4] = {m.sections[0], m.sections[1], m.sections[2], m.sections[3]};
@@ -4697,6 +4719,11 @@ static ggml_tensor * qsa_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, L
     ggml_tensor * sel_f = ggml_get_rows(c, in.pool_idxs, ggml_reshape_1d(c, top, n_top * T));
     sel_f = ggml_concat(c, ggml_reshape_2d(c, sel_f, kp * n_top, T), in.tail_idxs, 0);     // [n_sel, T] cells
     const int64_t n_sel = sel_f->ne[0];
+    if (n_sel_out) *n_sel_out = n_sel;
+    if (in.pool_idxs_i) {
+        ggml_tensor * keep = ggml_fill(c, ggml_new_tensor_1d(c, GGML_TYPE_F16, n_kv), 0.0f);
+        return ggml_top_k_mask(c, keep, top, score, in.pool_idxs_i, in.tail_idxs_i);   // [n_kv, T]
+    }
     // zeros for the selected cells in an all -inf row; a dead slot (an invisible block, a missing tail cell) goes to
     // its own dump row n_kv + slot, so no two slots write one cell
     ggml_tensor * mask_all = ggml_fill(c, ggml_new_tensor_4d(c, GGML_TYPE_F16, n_kv + n_sel, 1, 1, 1), -INFINITY);
@@ -4720,7 +4747,8 @@ static ggml_tensor * attn_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, 
                                 const Inputs & in, int p0, int T, int n_kv) {
     Model & m = e.m;
     const int hd = m.head_dim;
-    ggml_tensor * qsa_mask = L.idx_k ? qsa_layer(e, c, gf, L, x, in, p0, T, n_kv) : nullptr;
+    int64_t qsa_n = 0;                                               // (the cells each token's selection keeps)
+    ggml_tensor * qsa_mask = L.idx_k ? qsa_layer(e, c, gf, L, x, in, p0, T, n_kv, &qsa_n) : nullptr;
     ggml_tensor * qf = ggml_mul_mat(c, L.wq, x);                       // [hd*2*n_head, T]: query and gate
     ggml_tensor * kc = ggml_mul_mat(c, L.wk, x);
     ggml_tensor * vc = ggml_mul_mat(c, L.wv, x);
@@ -4754,6 +4782,11 @@ static ggml_tensor * attn_layer(Engine & e, ggml_context * c, ggml_cgraph * gf, 
     ggml_tensor * vp = ggml_permute(c, kv_v, 0, 2, 1, 3);
     ggml_tensor * o = ggml_flash_attn_ext(c, qp, kp, vp, qsa_mask ? qsa_mask : in.mask, 1.0f / sqrtf((float) hd), 0.0f, 0.0f);
     ggml_prec_set_acc(o, GGML_PREC_F32);
+    // QSA (Qwen4): the selection's cells are the mask's finite entries, at most qsa_n a token: the kernel reads those
+    // alone (llama.cpp's build_attn_mha with n_sel), not every position up to n_kv - the same sum over the same cells
+    // (the others are -inf), its cost the selection's size instead of the context's.  MOMOE_QSA_DENSE=1: every position
+    static const bool qsa_dense = getenv("MOMOE_QSA_DENSE") != nullptr;
+    if (qsa_mask && qsa_n > 0 && !qsa_dense) ggml_flash_attn_ext_set_n_kv_max(o, (int32_t) qsa_n);
     o = ggml_reshape_2d(c, o, (int64_t) hd * m.n_head, T);
     o = ggml_mul(c, o, ggml_sigmoid(c, gate));
     return ggml_mul_mat(c, L.wo, o);
@@ -7357,6 +7390,25 @@ static void kpool_new(Engine & e, ggml_context * c, Inputs & in, int p0, int T) 
             ggml_set_input(in.pool_idxs);
             ggml_set_input(in.pool_mask);
             ggml_set_input(in.tail_idxs);
+            if (!m.glm5 && qsa_fused()) {                    // (QSA: the selection mask in one op, as llama.cpp's)
+                in.pool_idxs_i = ggml_new_tensor_2d(c, GGML_TYPE_I32, kp, in.n_pool);
+                in.tail_idxs_i = ggml_new_tensor_2d(c, GGML_TYPE_I32, kp - 1, T);
+                ggml_set_input(in.pool_idxs_i);
+                ggml_set_input(in.tail_idxs_i);
+                // the blocks a token may see, made on the GPU from its count of them (nv): log(1 - step(j - nv + 1/2))
+                // is 0 for a block j < nv and -inf past it. In place of [n_pool, T] filled on the CPU and copied for
+                // every graph (100 MB at 198K, 1 GB a chunk at 1M: 15 -> 73 ms of a Spark chunk's inputs at 197K).
+                // MOMOE_QSA_CPU_MASK=1: the CPU's
+                static const bool cpu_mask = getenv("MOMOE_QSA_CPU_MASK") != nullptr;
+                if (!cpu_mask) {
+                    in.pool_nv = ggml_new_tensor_2d(c, GGML_TYPE_F32, 1, T);
+                    ggml_set_input(in.pool_nv);
+                    ggml_tensor * j = ggml_reshape_2d(c, ggml_arange(c, 0.0f, (float) in.n_pool, 1.0f), in.n_pool, 1);
+                    j = ggml_repeat(c, j, ggml_new_tensor_2d(c, GGML_TYPE_F32, in.n_pool, T));
+                    ggml_tensor * past = ggml_step(c, ggml_scale_bias(c, ggml_sub(c, j, in.pool_nv), 1.0f, 0.5f));
+                    in.pool_mask = ggml_cast(c, ggml_log(c, ggml_scale_bias(c, past, -1.0f, 1.0f)), GGML_TYPE_F16);
+                }
+            }
             if (m.glm5) {
                 in.sel_mask = ggml_new_tensor_2d(c, GGML_TYPE_F32, in.n_sel, T);
                 ggml_set_input(in.sel_mask);
@@ -7389,16 +7441,36 @@ static void kpool_set(Engine & e, const Inputs & in, int p0, int T, int n_kv) {
         std::vector<float> pi((size_t) kp * in.n_pool);
         for (int j = 0; j < in.n_pool; ++j)
             for (int k = 0; k < kp; ++k) pi[(size_t) j * kp + k] = (float) (j < n_real ? j * kp + k : n_kv);
-        ggml_backend_tensor_set(in.pool_idxs, pi.data(), 0, pi.size() * sizeof(float));
-        std::vector<ggml_fp16_t> pm((size_t) in.n_pool * T);
-        std::vector<float> ti((size_t) (kp - 1) * T);
+        if (in.pool_idxs->buffer)                            // (unused, so not allocated, with ggml_top_k_mask)
+            ggml_backend_tensor_set(in.pool_idxs, pi.data(), 0, pi.size() * sizeof(float));
+        // each token's row: 0 for the blocks it may see, then -inf - two fills a row into one buffer kept between calls
+        // (an element at a time into a new zeroed vector was the most of a Qwen4 chunk's CPU time at long contexts: at
+        // 198K on the Spark, 50 million entries, 100 MB, for the trunk's chunk and again for the MTP layer's)
+        static thread_local std::vector<ggml_fp16_t> pm;
+        pm.resize(in.pool_nv ? 0 : (size_t) in.n_pool * T); // (pool_nv: the GPU makes the rows from each token's count)
+        std::vector<float> ti((size_t) (kp - 1) * T), nvs(in.pool_nv ? T : 0);
         for (int i = 0; i < T; ++i) {
-            const int p = p0 + i, nv = (p + 1) / kp, n_tail = (p + 1) % kp;
-            for (int j = 0; j < in.n_pool; ++j) pm[(size_t) i * in.n_pool + j] = j < nv ? zero : ninf;
+            const int p = p0 + i, nv = std::min((p + 1) / kp, in.n_pool), n_tail = (p + 1) % kp;
+            if (in.pool_nv) {
+                nvs[i] = (float) nv;
+            } else {
+                ggml_fp16_t * row = pm.data() + (size_t) i * in.n_pool;
+                std::fill(row, row + nv, zero);
+                std::fill(row + nv, row + in.n_pool, ninf);
+            }
             for (int k = 0; k < kp - 1; ++k) ti[(size_t) i * (kp - 1) + k] = (float) (k < n_tail ? p - k : n_kv);
         }
-        ggml_backend_tensor_set(in.pool_mask, pm.data(), 0, pm.size() * sizeof(ggml_fp16_t));
+        if (in.pool_nv) ggml_backend_tensor_set(in.pool_nv, nvs.data(), 0, nvs.size() * sizeof(float));
+        else ggml_backend_tensor_set(in.pool_mask, pm.data(), 0, pm.size() * sizeof(ggml_fp16_t));
         if (in.tail_idxs->buffer) ggml_backend_tensor_set(in.tail_idxs, ti.data(), 0, ti.size() * sizeof(float));
+        auto set_i32 = [](ggml_tensor * t, const std::vector<float> & v) {
+            if (!t || !t->buffer) return;
+            std::vector<int32_t> iv(v.size());
+            for (size_t i = 0; i < v.size(); ++i) iv[i] = (int32_t) v[i];
+            ggml_backend_tensor_set(t, iv.data(), 0, iv.size() * sizeof(int32_t));
+        };
+        set_i32(in.pool_idxs_i, pi);
+        set_i32(in.tail_idxs_i, ti);
         if (in.sel_mask) {                                   // glm5-next: a token's first min(visible, n_top) pools
             const int n_top = std::min(in.n_pool, m.idx_top_k / kp);   // (ordered by score) are live, then its tail
             std::vector<float> sm((size_t) in.n_sel * T, -INFINITY);
@@ -8517,14 +8589,16 @@ static int forward_once(Engine & e, const int32_t * toks, int T, int p0, Out * o
         ggml_backend_tensor_set(in.img_keep, keep.data(), 0, keep.size() * sizeof(float));
     }
     if (in.pos->buffer) ggml_backend_tensor_set(in.pos, pos.data(), 0, pos.size() * sizeof(int32_t));   // (nemo: NoPE)
-    std::vector<ggml_fp16_t> mask((size_t) n_kv * T);
-    const ggml_fp16_t zero = ggml_fp32_to_fp16(0.0f), ninf = ggml_fp32_to_fp16(-INFINITY);
-    for (int i = 0; i < T; ++i) {
-        int lo, hi;
-        img_span(e, p0 + i, lo, hi);
-        for (int j = 0; j < n_kv; ++j) mask[(size_t) i * n_kv + j] = j <= p0 + i || (j >= lo && j < hi) ? zero : ninf;
-    }
-    if (in.mask->buffer) ggml_backend_tensor_set(in.mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));   // (deepseek41:
+    if (in.mask->buffer) {                                   // (not read - QSA's selection, deepseek41: not filled either;
+        std::vector<ggml_fp16_t> mask((size_t) n_kv * T);    // a 1M context's is 1 GB a 512-token chunk)
+        const ggml_fp16_t zero = ggml_fp32_to_fp16(0.0f), ninf = ggml_fp32_to_fp16(-INFINITY);
+        for (int i = 0; i < T; ++i) {
+            int lo, hi;
+            img_span(e, p0 + i, lo, hi);
+            for (int j = 0; j < n_kv; ++j) mask[(size_t) i * n_kv + j] = j <= p0 + i || (j >= lo && j < hi) ? zero : ninf;
+        }
+        ggml_backend_tensor_set(in.mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
+    }                                                        // (deepseek41:
     if (in.mask_swa) flint_swa_inputs(e, in.mask_swa, in.kv_idx_swa, p0, T);                                   // not read)
     if (in.msa_mask) {                                       // minimax-m3 (llama.cpp's llm_graph_input_msa, one sequence)
         const int B = m.msa_blk, nb = n_kv / B;
@@ -8825,12 +8899,19 @@ static void stage_ahead_rule(Engine & e, double want) {
 }
 #endif
 
+static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T, int p0, std::vector<float> & h_out,
+                       float * prob);
+
 static void fit_pool(Engine & e) {
 #if defined(MOMOE_CUDA)
     const int T = std::min(e.max_batch, e.n_ctx);
     std::vector<int32_t> toks(T, 0);
     e.reserve_only = true;
     forward(e, toks.data(), T, e.n_ctx - T);
+    if (e.m.has_mtp && e.load_mtp && e.m.mtp.k_cache && e.m.mtp.idx_raw) {   // (qwen4exp's QSA MTP block: its largest
+        std::vector<float> hh((size_t) T * e.m.h_dim(), 0.0f), ho;           // graph's buffers too, before the pool)
+        mtp_forward(e, hh.data(), toks.data(), T, e.n_ctx - T, ho, nullptr);
+    }
     e.reserve_only = false;
     size_t fr = 0, tot = 0;
     cudaSetDevice(e.device);
@@ -9198,7 +9279,7 @@ static void ds_rollback(Engine & e, int p, int n) {
 // follow them; returns the greedy token after the last, and its own hidden state for the next draft
 // the MTP layer's graphs, kept as forward()'s are (see GraphCache): by the window's tokens and the attention window
 struct MtpGraph {
-    int T = -1, n_kv = -1;
+    int T = -1, n_kv = -1, kshape = -1;                     // kshape: the k-pool inputs' shapes (QSA), else 0
     bool ready = false;
     ggml_context * c = nullptr;
     ggml_cgraph * gf = nullptr;
@@ -9240,14 +9321,14 @@ static ggml_backend_sched_t mtp_sched(Engine & e) {
     return s;
 }
 
-static MtpGraph * mtp_graph(Engine & e, int T, int n_kv) {
+static MtpGraph * mtp_graph(Engine & e, int T, int n_kv, int kshape = 0) {
     static const bool off = getenv("MOMOE_NO_GRAPH_REUSE") || getenv("MOMOE_FORCE_CB");
     if (off || e.m.glm5 || !e.preloaded || e.pause || e.nostall || debug_on() || T > e.max_window + 1 ||
         !reuse_backend_ok(e)) return nullptr;
     static uint64_t clock = 0;
     MtpGraph * lru = &g_mtpg[0];
     for (MtpGraph & g : g_mtpg) {
-        if (g.ready && g.T == T && g.n_kv == n_kv) {
+        if (g.ready && g.T == T && g.n_kv == n_kv && g.kshape == kshape) {
             g.used = ++clock;
             return &g;
         }
@@ -9260,6 +9341,7 @@ static MtpGraph * mtp_graph(Engine & e, int T, int n_kv) {
                                                    false, true);
     lru->T = T;
     lru->n_kv = n_kv;
+    lru->kshape = kshape;
     lru->used = ++clock;
     return lru;
 }
@@ -9270,7 +9352,13 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
     const double tm0 = now_s();
     Layer & L = m.mtp;
     const int n_kv = std::min(e.n_ctx, ((p0 + T + 255) / 256) * 256);
-    MtpGraph * G = mtp_graph(e, T, n_kv);                   // a graph kept for these shapes (else built here)
+    int kshape = 0;                                          // (QSA: the new blocks, the pool's width, the selection)
+    if (L.idx_raw && !m.glm5 && m.kpool) {
+        Inputs ks{};
+        kpool_shape(e, ks, p0, T);
+        kshape = (ks.sel ? 1 << 30 : 0) | (ks.n_pool << 10) | (ks.n_new & 1023) | 1;   // (n_new < 1024: T <= 4096)
+    }
+    MtpGraph * G = mtp_graph(e, T, n_kv, kshape);             // a graph kept for these shapes (else built here)
     ggml_context * c = nullptr;
     ggml_cgraph * gf = nullptr;
     Inputs in{};
@@ -9337,7 +9425,7 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
     ggml_tensor * hx = hin, * hx_gpu = nullptr;
     if (n_cards(e) == 1 && !getenv("MOMOE_MTP_HIN_CPU")) hx = hx_gpu = ggml_scale(c, hin, 1.0f);
                                                              // hl: the next draft's input; head_in: the head's
-    if (m.glm5) kpool_new(e, c, in, p0, T);                  // (its MLA block's own k-pool selection)
+    if (m.glm5 || L.idx_raw) kpool_new(e, c, in, p0, T);    // (its block's own k-pool selection: glm5-next, qwen4exp)
     if (m.glm5 || m.ling) {
         // llama.cpp's glm5-next graph_mtp: e and h normed, eh_proj of [e ; h], one MLA block (a full indexer of its
         // own) and the MoE (the sigmoid router; its experts whole) with the shared expert; the shared head norm
@@ -9470,6 +9558,11 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         ggml_backend_sched_set_tensor_backend(sc, te_gpu, e.metal);
     }
     if (hx_gpu) ggml_backend_sched_set_tensor_backend(sc, hx_gpu, e.metal);
+    if (e.reserve_only) {                                    // (fit_pool: its largest graph's buffers held from the start,
+        if (!ggml_backend_sched_reserve(sc, gf)) die("cannot reserve the MTP layer's compute buffers");   // as the
+        ggml_free(c);                                        // trunk's: else a prompt's every chunk, a little larger
+        return 0;                                            // than the last, allocated them again - 11 ms at 1K to
+    }                                                        // 55 ms at 197K on the Spark, Qwen4)
     if (!ggml_backend_sched_alloc_graph(sc, gf)) die("cannot allocate the MTP graph");
     if (G) {
         G->c = c;
@@ -9482,31 +9575,35 @@ static int mtp_forward(Engine & e, const float * h, const int32_t * toks, int T,
         G->ready = true;
     }
     }
+    const double tm_built = now_s();                         // (MOMOE_MTP_TIME: the graph made by here)
     ggml_backend_sched_t sched = G ? G->sched : mtp_sched(e);
     ggml_backend_tensor_set(in.tokens, toks, 0, (size_t) T * sizeof(int32_t));
     ggml_backend_tensor_set(hin, h, 0, (size_t) T * m.h_dim() * sizeof(float));
     std::vector<int32_t> pos;
     rope_positions(e, p0, T, pos);                           // (after a picture: the model's positions)
     if (in.pos->buffer) ggml_backend_tensor_set(in.pos, pos.data(), 0, pos.size() * sizeof(int32_t));   // (glm5-next: NoPE)
-    std::vector<ggml_fp16_t> mask((size_t) n_kv * T);
-    const ggml_fp16_t zero = ggml_fp32_to_fp16(0.0f), ninf = ggml_fp32_to_fp16(-INFINITY);
-    for (int i = 0; i < T; ++i)
-        for (int j = 0; j < n_kv; ++j) mask[(size_t) i * n_kv + j] = j <= p0 + i ? zero : ninf;
-    ggml_backend_tensor_set(in.mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
+    if (in.mask->buffer) {                                   // (not read with QSA's selection: qwen4exp's indexer)
+        std::vector<ggml_fp16_t> mask((size_t) n_kv * T);
+        const ggml_fp16_t zero = ggml_fp32_to_fp16(0.0f), ninf = ggml_fp32_to_fp16(-INFINITY);
+        for (int i = 0; i < T; ++i)
+            for (int j = 0; j < n_kv; ++j) mask[(size_t) i * n_kv + j] = j <= p0 + i ? zero : ninf;
+        ggml_backend_tensor_set(in.mask, mask.data(), 0, mask.size() * sizeof(ggml_fp16_t));
+    }
     if (in.kv_idx) {
         std::vector<int64_t> rows(T);
         for (int i = 0; i < T; ++i) rows[i] = p0 + i;
         ggml_backend_tensor_set(in.kv_idx, rows.data(), 0, rows.size() * sizeof(int64_t));
     }
-    if (m.glm5) kpool_set(e, in, p0, T, n_kv);
+    if (m.glm5 || L.idx_raw) kpool_set(e, in, p0, T, n_kv);
     if (m.hy4) hy4_set(e, in, toks, p0, T, n_kv);
     const double tmc = now_s();
     if (ggml_backend_sched_graph_compute(sched, gf) != GGML_STATUS_SUCCESS) die("the MTP graph failed");
     int32_t r = 0;
     ggml_backend_tensor_get(best, &r, 0, sizeof(r));
     static const bool mtp_time = getenv("MOMOE_MTP_TIME") != nullptr;   // (a test: each read's time)
-    if (mtp_time) fprintf(stderr, "mtp T=%d %s: %.2f ms before the graph, %.2f ms in it\n", T, G && G->ready ? "kept" : "built",
-                          1000 * (tmc - tm0), 1000 * (now_s() - tmc));
+    if (mtp_time) fprintf(stderr, "mtp T=%d %s: %.2f ms before the graph, %.2f ms in it (%.2f ms to make it, %.2f setting its "
+                          "inputs)\n", T, G && G->ready ? "kept" : "built", 1000 * (tmc - tm0), 1000 * (now_s() - tmc),
+                          1000 * (tm_built - tm0), 1000 * (tmc - tm_built));
     if (m.dhead) r = m.dvocab[r];
     if (prob) ggml_backend_tensor_get(bp, prob, 0, sizeof(float));
     e.t_mtp += now_s() - tm0;
@@ -10775,7 +10872,12 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
         const bool use_mtp = mtp_k > 0 && !e.ds.on && !e.df.on;         // (the MTP layer: kept in step with every kept position)
         const double t0 = now_s();
         int p = reused, next = 0;
-        std::vector<float> H;                                // the new positions' hidden states (the MTP layer)
+        std::vector<float> H;                                // the new positions' hidden states (MOMOE_MTP_AFTER)
+        // MOMOE_MTP_AFTER=1: the MTP layer over the whole prompt after it is read (0.1.10's way, every state held);
+        // else in step chunk by chunk, pend: the last position's state not yet paired with the token after it
+        static const bool mtp_after = getenv("MOMOE_MTP_AFTER") != nullptr;
+        std::vector<float> pend;
+        if (use_mtp && !mtp_after && reused > 0 && (int) h_before.size() == ne) pend = h_before;
         std::vector<float> lg;
         bool cancelled = false;
         size_t ck_pos = prompt.size();                      // this prompt's checkpoint: in front of its last
@@ -10804,10 +10906,36 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
             Out o;
             o.logits = !greedy && end == prompt.size();
             static const bool pp_time = getenv("MOMOE_PP_TIME") != nullptr;   // (a test: each prompt chunk's time)
-            const double tc = now_s();
+            const double tc = now_s(), pb0 = g_built_s, pt0 = e.t_build, pc0 = e.t_compute;
             next = forward(e, ptoks.data() + i, T, p, &o);
-            if (pp_time) fprintf(stderr, "pp chunk at %d, %d tokens: %.1f ms (built %d)\n", p, T, 1000 * (now_s() - tc), g_built);
-            if (m.has_mtp) H.insert(H.end(), o.hidden.begin(), o.hidden.end());
+            if (pp_time) fprintf(stderr, "pp chunk at %d, %d tokens: %.1f ms (built %d; %.1f ms building the graph, %.1f ms "
+                                 "before it ran, %.1f ms running)\n", p, T, 1000 * (now_s() - tc), g_built,
+                                 1000 * (g_built_s - pb0), 1000 * (e.t_build - pt0), 1000 * (e.t_compute - pc0));
+            if (m.has_mtp && mtp_after) H.insert(H.end(), o.hidden.begin(), o.hidden.end());
+            if (m.has_mtp && !mtp_after) {
+                // the MTP layer kept in step chunk by chunk, as llama.cpp's MTP drafter (process() on every prompt
+                // batch): (the state of position q, token q+1) at MTP position q+1 for this chunk's positions, the
+                // first paired with the state left over from the chunk before (or the conversation's own, h_before);
+                // this chunk's last state waits for the next chunk's first token (or, after the prompt, the token
+                // sampled).  Only a chunk's states are held: the whole prompt's were 32 GB a copy at 989K (Qwen4's
+                // four hyper-connection streams), and the pass after the prompt ran the Spark out of memory
+                if (use_mtp) {
+                    std::vector<float> hh;
+                    std::vector<int32_t> tt;
+                    int q0 = p + 1;
+                    if (!pend.empty()) {
+                        hh = pend;
+                        tt.push_back(ptoks[p]);
+                        q0 = p;
+                    }
+                    for (int r = 0; r + 1 < T; ++r) {
+                        hh.insert(hh.end(), o.hidden.begin() + (size_t) r * ne, o.hidden.begin() + (size_t) (r + 1) * ne);
+                        tt.push_back(ptoks[p + r + 1]);
+                    }
+                    if (!tt.empty()) mtp_forward(e, hh.data(), tt.data(), (int) tt.size(), q0, hc, nullptr);
+                }
+                pend.assign(o.hidden.end() - ne, o.hidden.end());
+            }
             if (o.logits) lg = o.last_logits;
             p += T;
             i = end;
@@ -10815,7 +10943,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
                 Ckpt c;
                 c.toks.assign(prompt.begin(), prompt.begin() + ck_pos);
                 save_state(e, c.st);
-                if (m.has_mtp) c.h.assign(H.end() - ne, H.end());
+                if (m.has_mtp) c.h = mtp_after ? std::vector<float>(H.end() - ne, H.end()) : pend;
                 cks.erase(std::remove_if(cks.begin(), cks.end(), [&](const Ckpt & o) { return o.toks == c.toks; }),
                           cks.end());
                 cks.push_back(std::move(c));
@@ -10846,7 +10974,7 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
         static const bool stop_skip = [] { const char * v = getenv("STRATA_SERVE_STOP_SKIP"); return !v || strcmp(v, "0") != 0; }();
         if (!cancelled) {
             live.assign(prompt.begin(), prompt.end());
-            if (m.has_mtp) last_h.assign(H.end() - ne, H.end());
+            if (m.has_mtp) last_h = mtp_after ? std::vector<float>(H.end() - ne, H.end()) : pend;
             if (!greedy) next = sample(lg, sp, rng);
             finish = "length";
             const double td0 = now_s();
@@ -10864,9 +10992,13 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
                 // state before them when there is one
                 std::vector<float> hh;
                 std::vector<int32_t> tt;
-                const size_t n_new = prompt.size() - reused;
-                int q0 = reused + 1;                         // the MTP position of a pair: its token's
-                if (reused > 0 && (int) h_before.size() == ne && use_mtp) {
+                const size_t n_new = mtp_after ? prompt.size() - reused : 0;   // (else in step with the chunks above:
+                int q0 = reused + 1;                         // the last state and the token sampled left; the MTP
+                if (!mtp_after && use_mtp && !pend.empty()) {   // position of a pair is its token's)
+                    hh = pend;
+                    tt.push_back(next);
+                    q0 = (int) prompt.size();
+                } else if (mtp_after && reused > 0 && (int) h_before.size() == ne && use_mtp) {
                     hh = h_before;                           // (state before the new tokens, the first new token)
                     tt.push_back(ptoks[reused]);
                     q0 = reused;
@@ -11075,7 +11207,8 @@ static int serve_loop(Engine & e, int mtp_k, float spec_min_p, int n_slots = 0) 
                 Ckpt c;
                 c.toks.assign(prompt.begin(), prompt.begin() + p);
                 save_state(e, c.st);
-                if (m.has_mtp && H.size() >= (size_t) ne) c.h.assign(H.end() - ne, H.end());
+                if (m.has_mtp && mtp_after && H.size() >= (size_t) ne) c.h.assign(H.end() - ne, H.end());
+                else if (m.has_mtp && !mtp_after) c.h = pend;
                 cks.erase(std::remove_if(cks.begin(), cks.end(), [&](const Ckpt & o) { return o.toks == c.toks; }),
                           cks.end());
                 cks.push_back(std::move(c));
