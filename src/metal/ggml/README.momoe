@@ -1,8 +1,24 @@
-ggml from llama.cpp b12177 (https://github.com/ggml-org/llama.cpp, MIT, LICENSE beside this file; b11724 before 2026-11-06), with the
-pause points that src/metal/patch_ggml_pause.py adds (build.sh applies it; it does nothing to a copy already patched)
-and Momoe's CUDA additions: the mailbox ops (include/ggml-momoe-mailbox.h, src/ggml-cuda/momoe-mailbox.cu*),
-ggml_backend_cuda_buffer_from_host, GGML_CUDA_DISABLE_GRAPHS read at each call, MOMOE_CUDA_DUMP, a CUDA graph whose
-executable does not fit in the free VRAM freeing the others' (momoe_graph_instantiate; b12177's chunked graphs leave no
-place for the old fallback of running the captured kernels directly), the MUL_MAT_ID ids helper's generic path giving
-every use of an expert its own column when a token uses one more than once (MOMOE_MMID_REPEATS). llama.cpp's mm-small-k (src/ggml-cuda/mm-small-k.cu*, from llama.cpp e251ff1fd; NemoChonk's hyper-connection mixing: a matmul with an inner dimension of at most 8, exact in F32 instead of mmf's TF32). (Metal's kernel_mul_mm_id_map0 for 9 experts a token, Nemotron 3.5 Bolt's, which MoMoE added to b11724: b12177
-has its own.)
+ggml from llama.cpp b13876 (6ea86e841, 2026-12-31; https://github.com/ggml-org/llama.cpp, MIT, LICENSE beside this file;
+b12177 before 2026-12-31, b11724 before 2026-11-06), with the pause points that src/metal/patch_ggml_pause.py adds
+(build.sh applies it; it does nothing to a copy already patched) and Momoe's additions:
+
+CUDA
+- the mailbox ops (include/ggml-momoe-mailbox.h, src/ggml-cuda/momoe-mailbox.cu*), run before upstream's own internal
+  custom ops in GGML_OP_CUSTOM (compute and supports_op), and flint's row factor
+- ggml_backend_cuda_buffer_from_host (pinned host memory the GPU maps: the DGX Spark's pool)
+- GGML_CUDA_DISABLE_GRAPHS read at each call (graph.cuh: momoe-cuda sets it after loading)
+- a CUDA graph whose executable does not fit in the free VRAM frees the other graphs' executables and is made again
+  (momoe_graph_instantiate, at every instantiation)
+- the pool's slot of zeros of a MOMOE_MMID_REPEATS matmul skipped in mmvq (fusion.skip_channel, mm.cuh), through
+  upstream's own skip of a negative id
+- the GB10 (DGX Spark): no fused gate+up of the routed experts in IQ2_XXS, IQ2_XS, IQ4_XS and Q2_K (fusion.cu,
+  ggml_cuda_should_fuse_mul_mat_vec_q; MOMOE_GB10_MOE_FUSE=1 fuses them)
+- pool1d over a whole row as one block a row (flint's max |x| per expert and token)
+
+Dropped at b13876, upstream has them: the MUL_MAT_ID ids helper giving every use of an expert its own column (mmid.cu
+stores every use), mm-small-k, the 16-head lightning indexer (an MMA kernel now), the short-row IQ3 MMVQ path
+(config_small).  Dropped: MOMOE_CUDA_DUMP (the node loop moved), MOMOE_MMVQ_MMID_MAX (a test).
+
+Metal: as at b12177 (three-way merged without conflicts but ggml-metal-device.m's flag, kept).
+
+The whole patch against plain b13876: diff -ru <llama.cpp b13876>/ggml src/metal/ggml.

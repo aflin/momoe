@@ -122,6 +122,35 @@ the Spark and the M1 Ultra are the speed table's. The PC's `momoe-cuda` rows wer
   llama.cpp's reference computed 45 of its MoE layers on its CPU).
   [bench/results/2026-10-22-gemma4-lightning](../bench/results/2026-10-22-gemma4-lightning/README.md).
 
+## Long prompts and ggml b13876 (0.2.0, 2026-12-31)
+
+Qwen4-35B-A3B UD-Q4_K_XL, the engine on its own (`--tokens-file`, greedy), prompts in 1,024-token chunks on the Spark
+and 512 on the M1 Ultra; llama.cpp b13876 (6ea86e841) `llama-bench`, every layer on the GPU, flash attention, the same
+batch sizes.
+
+- **Prompt speed on the Spark, 8,192 tokens:** 0.1.10's engine 1,883 tok/s; with ggml b13876 1,985; with the fixes that
+  let its fused kernels run (the short convolution's state as one kernel, the hyper-connection norm fused with its
+  weight, the linear attention's projection split as views) and a warm-up at the start, 2,384. llama.cpp: 2,719
+  (after its own warm-up run). 98,790 tokens: 1,798 -> 2,052 tok/s.
+- **Writing on the Spark** (no drafting, after a 5-token prompt): 53.8 tok/s; llama.cpp `tg128` 57.9.
+- **Long prompts, QSA:** Qwen4's attention layers each keep 2,048 earlier positions a token (its indexer); 0.1.10
+  computed over every position and masked the rest, so a chunk's cost grew with the context. Now the kernel reads the
+  selected positions alone. A 512-token chunk on the M1 Ultra at 74K deep: 950 ms -> 619 ms (llama.cpp 548 ms).
+  A 99K prompt on the M1 Ultra: 156 s -> 113 s read (llama.cpp's 98,304 tokens: 96 s, without its MTP layer).
+- **The pause after a long prompt:** 0.1.10 ran the MTP draft layer over the whole prompt after reading it, every
+  position's state held: 36 s at 198K and 131-206 s at 397K on the Spark, and at 989K it ran the Spark out of memory
+  (64 GB of states). The layer now runs chunk by chunk with the prompt (as llama.cpp's MTP drafter) and with its own QSA
+  indexer: the first tokens 0.2 s after the prompt at 198K; 989,360 tokens read in 1,461 s (677 tok/s), the engine's
+  host memory 8.5 GB.
+- **A fact planted at the start of the prompt** was found at 26K, 198K, 397K and 989K tokens on the Spark (1M context).
+- **The same on a PC, strata-q4** (the 4070 Ti, int8 cache, 1M context; each run reused the one before's prefix):
+  26K at 3,118 tok/s, 198K at 3,097, the next 201K to 397K at 2,397, the next 596K to 989K at 1,563; the planted fact
+  found each time, no pause after the prompt.
+- **The output:** against 0.1.10's dense attention, 64 steps after 98,790 tokens: mean KL 0.0003 on the Spark (0.1.10
+  against itself 0.0002). ggml b13876's kernels change the numbers a little on other models as well (mean KL 0.0007 to
+  0.0199 against 0.1.10, the same on CUDA and Metal); a real text's perplexity (512 tokens of docs/DETAILS.md after 512)
+  is unchanged within 0.2%: Ornith-35B 5.625 -> 5.615, Qwen4 4.315 -> 4.322 on the M1 Ultra.
+
 ## Drafting per model
 
 \* in the tables: the model's own multi-token-prediction (MTP) layer proposes up to 3 or 4 tokens ahead and the model

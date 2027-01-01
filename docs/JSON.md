@@ -57,6 +57,7 @@ Every option setup takes for that model: `flag`, `label`, `type` (`choice`, `int
 `recommended`, `experimental`, `note`), `default`, `min` and `max`, and `help` (setup's own). An option that does not
 apply here has `applies: false` and `why`; one that depends on another has `applies_if`. Pass the chosen values back
 to `momoe setup`. `--port`, `--host`, `--api-key` and `--gpu` are yours to set.
+`--context` lists sizes up to the model's own trained length: its file's (with `--gguf FILE`), else the family's (Qwen4, GLM-5.3, DeepSeek, MiniMax and others: 1M; LFM2.5: 128K). Sizes past 256K that were not run on this engine are `experimental`, with a `note`; the trained length's own entry says so in its `note`. Strata's engine (Flash-Next on a PC) lists 384K and 512K as before, with rope scaling.
 With drafting off, Strata's engine still gets `--spec 4` (its native pack needs that window to decode), not `--spec-min-p`. `estimate` gives the RAM setup's
 figure. VRAM and speed are not known before setup runs.
 

@@ -91,6 +91,7 @@ its question. "Engine" says which engine's setup uses it: **Strata** (Strata's e
 | `--kv-streaming auto\|on\|off` | Strata | from a 64K context: keep the conversation's memory in RAM and only the part being read on the graphics card, which leaves room for more experts there (default `auto`) |
 | `--parallel N` | Strata; Momoe on a Mac or the Spark | how many requests are answered at the same time (default 1; each takes graphics memory from the expert cache). On a Mac or the DGX Spark: the Qwen3.6, Ornith, KAT-Coder, Flash-Next and Qwen4 families |
 | `--replicas N` | Strata | with several cards: N copies of the model, each on its own group of cards, sharing the requests |
+| `--pool-gib N\|setup` | Momoe | the expert pool's size in GiB: the experts kept in memory, the rest read when a token needs them. Default: setup's choice, which on a Mac depends on the memory free while setup runs. Kept in the config (`pool_gib`) and over a later setup, an upgrade's too; `--pool-gib setup` goes back to setup's choice. On a Mac the engine still cuts a pool that does not fit the GPU's working set |
 
 ### The server and the files
 
@@ -169,6 +170,7 @@ Each is at the default given here unless set.
 | Key | Values | What |
 | --- | --- | --- |
 | `reasoning_effort` | `none`, `low`, `medium`, `high` | the thinking level for requests that give none |
+| `pool_gib` | GiB | Momoe's engine: the expert pool, in place of setup's choice. setup `--pool-gib` writes it and a later setup keeps it; it is put into `args` when setup writes the config (one added by hand counts from the next setup) |
 | `reasoning_budget_tokens` | tokens; 0 (default): no limit | the most thinking tokens a reply takes; a request can set its own |
 | `preserve_thinking` | `true` / `false`; default: the chat template's | keep earlier turns' thinking in the prompt |
 | `restore_thinking` | `true` / `false`; default `false` | give an earlier answer the client sent back without its thinking the server's own back (and keep it), so the conversation cache reuses the prompt |
@@ -297,6 +299,7 @@ whether such a variable is set: any value turns it on, `0` too. Leave it out to 
 | `MOMOE_NO_GRAPH_REUSE` | on / off | both | build each token's graph again instead of keeping it |
 | `MOMOE_NO_METAL_FIT` | on / off | Metal | do not shrink the pool to Metal's working set |
 | `MOMOE_STAGE_NO_POOL` | on / off | CUDA | an expert the pool holds is read again for a prompt chunk instead of copied inside the GPU |
+| `MOMOE_NO_WARMUP` | on / off | CUDA | no warm-up at the start (one prompt chunk of dummy tokens, then the state reset, when every expert is in memory: the GPU libraries' first uses leave the first request; ~0.8 s at start on the Spark) |
 
 ### Environment variables: tests and debugging
 
@@ -304,6 +307,15 @@ These change the output or only print; not for normal use. "On / off" as above.
 
 | Variable | Values | Engines | What |
 | --- | --- | --- | --- |
+| `MOMOE_QSA_DENSE` | on / off | both | Qwen4's QSA attention over every position up to the context, the selection as a mask (0.1.10's way); default: the kernel reads the selected positions alone |
+| `MOMOE_QSA_GENERIC` | on / off | both | QSA's selection mask built by fill, repeat, scatter and the causal mask's add (0.1.10's ops) instead of `ggml_top_k_mask` |
+| `MOMOE_QSA_CPU_MASK` | on / off | both | QSA's block-visibility mask filled on the CPU and copied, instead of made on the GPU from each token's count |
+| `MOMOE_MTP_DENSE` | on / off | both | Qwen4's MTP block without its QSA indexer (every position) |
+| `MOMOE_MTP_AFTER` | on / off | both | the MTP layer run over the whole prompt after it is read (0.1.10's way: every position's state held, a pause before the first token) instead of chunk by chunk |
+| `MOMOE_PP_TIME`, `MOMOE_MTP_TIME` | on / off | both | each prompt chunk's and each MTP call's time, split into making the graph, setting its inputs and running it |
+| `MOMOE_SHOW_MULS` | on / off | both | the largest graph's MUL nodes, by their inputs (which multiplies are not fused) |
+| `MOMOE_NLL` | on / off | both | with `MOMOE_KL_REF`: the fed tokens' perplexity (a real text fed as the reference) |
+| `MOMOE_CLEAN_EXIT` | on / off | both | exit through the normal path, so `nsys` keeps the GPU's records |
 | `MOMOE_DEBUG`, `MOMOE_DEBUG_LAST` | on / off | both | tensor sums, comparable with llama.cpp's `llama-eval-callback` (`_LAST`: the last position only) |
 | `MOMOE_TOP` | on / off | both | the 5 most likely tokens at each step (graphs are not kept) |
 | `MOMOE_KL_DUMP`, `MOMOE_KL_REF` | a file | both | write a run's tokens and log-probabilities; feed them to another run and report KL per step |

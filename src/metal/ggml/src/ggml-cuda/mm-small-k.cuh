@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common.cuh"   // (Momoe: ggml b12177 has the context in common.cuh)
+#include "common-context.cuh"
 
 // matmul with a tiny inner dimension, e.g. the hyper-connection stream mixing of NemoChonk (K = 3)
 #define MM_SMALL_K_MAX_K 8

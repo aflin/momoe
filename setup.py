@@ -7069,6 +7069,46 @@ def rerun_args(cfg_path: Path) -> list[str]:
     return out
 
 
+POOL_ARG = None                                        # --pool-gib: a number, "setup" (forget a kept one), or None
+
+
+def pool_gib_arg(v: str):
+    """--pool-gib's value: GiB above 0 (as a number), or "setup"."""
+    if v.strip().lower() in ("setup", "default"):
+        return "setup"
+    try:
+        n = float(v)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{v!r}: a size in GiB (10, 7.5) or 'setup'") from None
+    if not 0 < n < 4096:
+        raise argparse.ArgumentTypeError(f"{v}: a size in GiB above 0")
+    return int(n) if n == int(n) else n
+
+
+def apply_pool_gib(cfg: dict, given) -> None:
+    """A pool of the user's own ("pool_gib" in the config: --pool-gib now, else kept from an earlier config) put in
+    the engine's args in place of setup's.  Only MoMoE's ggml engine takes it (momoe-metal, momoe-cuda)."""
+    n = cfg.get("pool_gib")
+    if n is None:
+        return
+    if not ggml_engine(cfg):
+        if given is not None:
+            warn(f"--pool-gib {n}: only MoMoE's own engine (momoe-metal, momoe-cuda) has an expert pool to size; this "
+                 f"model runs on {Path(str(cfg.get('exe', ''))).name}, which sizes its own (not used)")
+        return
+    args = cfg["args"]
+    was = args[args.index("--pool-gib") + 1] if "--pool-gib" in args[:-1] else None
+    if was is not None:
+        args[args.index("--pool-gib") + 1] = str(n)
+    else:
+        args += ["--pool-gib", str(n)]
+        if Path(str(cfg.get("exe", ""))).name == "momoe-metal" and "--nocache" not in args:
+            args.append("--nocache")                   # (as setup writes a Mac's pool: the experts read past the cache)
+    ok(f"expert pool: {n} GiB, your own (--pool-gib; setup chose "
+       f"{was + ' GiB' if was is not None else 'every expert in memory' if Path(str(cfg.get('exe', ''))).name == 'momoe-metal' else 'the engine fits it to the card'})"
+       + ("" if given is not None else ", kept from the earlier config"))
+
+
 def write_setup_config(cfg_path: Path, cfg: dict, source: Path | None = None) -> None:
     """#629: setup's run config, written over an earlier one for the same model without losing what the user added
     to it: the keys setup does not write are carried over (carry_over), and the earlier file is kept as
@@ -7087,7 +7127,14 @@ def write_setup_config(cfg_path: Path, cfg: dict, source: Path | None = None) ->
             pass
         if not isinstance(old, dict):
             old = None
+    if POOL_ARG is not None:                           # --pool-gib now: a number, or "setup" (none kept)
+        cfg["pool_gib"] = None if POOL_ARG == "setup" else POOL_ARG
     kept = carry_over(old, cfg) if old is not None else []
+    apply_pool_gib(cfg, POOL_ARG)
+    if cfg.get("pool_gib", 0) is None:
+        cfg.pop("pool_gib")
+        if old is not None and old.get("pool_gib") is not None:
+            ok(f"expert pool: setup's choice again (the earlier config's own {old['pool_gib']} GiB dropped)")
     if old is not None and isinstance(old.get("restore_thinking"), bool) and "restore_thinking" not in cfg:
         cfg["restore_thinking"] = old["restore_thinking"]      # (--restore-thinking, when given, wins below)
     if "sampling" in kept and cfg["sampling"] == recommended_sampling(cfg.get("model_name")):
@@ -8517,6 +8564,38 @@ def model_context_limit(files: list) -> int:
     from gguf_reader import GGUFFile
     md = GGUFFile(files[0]).metadata
     return int(md.get(f"{md.get('general.architecture', '')}.context_length") or 0)
+
+
+# Each family's trained context (its GGUF's <arch>.context_length), for the options list when no file is given
+# (momoe options --family F; with --gguf FILE the file's own).  Read from the files on 2026-12-31; a family not here
+# is taken as 256K.  tools/test_setup_context.py checks them against the files where they are.
+TRAINED_CONTEXT = {
+    "qwen4": 1048576, "glm53": 1048576, "gigachat4": 1048576, "nemochonk": 1048576, "hy4flash": 1048576,
+    "minimax31": 1048576, "mimo26": 1048576, "lightning": 1048576, "deepseek41": 1048576, "deepseek41-1214": 1048576,
+    "lfm25": 131072,
+    "bolt": 262144, "ornith122": 262144, "ling3": 262144, "ling3sante": 262144, "ling32air": 262144, "flint": 262144,
+    "gemma4": 262144, "qwen": 262144, "swift": 262144, "coder": 262144, "qwen36": 262144, "ornith": 262144,
+    "qwen36-bartowski": 262144, "kat-coder": 262144,
+}
+# the engines a family was run on past 256K (a long prompt read and answered); others are offered there as untested.
+# qwen4 on momoe-cuda: the DGX Spark, UD-Q4_K_XL at --ctx 1048576 (57 GB of GPU memory), a fact 397K tokens back found
+# (prompts of 26K, 198K and 397K read at 1271, 982 and 649 tok/s; writing at 397K ~22 tok/s), 2026-12-31
+# strata-q4: the RTX 4070 Ti, UD-Q4_K_XL, --max-context 1048576, int8 cache: the fact found at 26K, 198K, 397K and 989K
+# (the later prompts reusing the earlier's prefix; 3,118 -> 1,563 tok/s), 2026-12-31
+LONG_CONTEXT_TESTED: dict = {"qwen4": ("momoe-cuda", "strata-q4")}
+
+
+def trained_context(family: str, gguf: str | None = None) -> int:
+    """The context a model was trained for: its file's (a local --gguf), else the family's (TRAINED_CONTEXT), else
+    256K."""
+    if gguf and Path(gguf).is_file():
+        try:
+            n = model_context_limit([Path(gguf)])
+            if n:
+                return n
+        except Exception:                              # (a file the reader cannot parse: the family's figure)
+            pass
+    return TRAINED_CONTEXT.get(family, 262144)
 
 
 def ggml_context_choices(limit: int, rec: int) -> list:
@@ -11662,10 +11741,26 @@ def options_json(a, ap) -> dict:
                     **({"why": why} if not applies and why else {}), **kw, "help": helps.get(dest)})
 
     default_ctx = fam.get("context") or 32768
-    opt("--context", "Context length", "choice",
-        choices=[{"value": c, "label": f"{c // 1024}K", **({"recommended": True} if c == default_ctx else {}),
-                  **({"experimental": True, "note": "past the trained 256K: adds rope scaling"} if c > 262144 else {})}
-                 for c in CONTEXTS if c <= 262144 or strata], default=default_ctx, affects=["vram", "ram"])
+    if strata:                                         # (Flash-Next's 256K, past it by rope scaling)
+        ctx_choices = [{"value": c, "label": f"{c // 1024}K", **({"recommended": True} if c == default_ctx else {}),
+                        **({"experimental": True, "note": "past the trained 256K: adds rope scaling"} if c > 262144 else {})}
+                       for c in CONTEXTS]
+    else:                                              # every other engine: up to the model's own trained length
+        limit = trained_context(family, getattr(a, "gguf", None))
+        tested = LONG_CONTEXT_TESTED.get(family, ())
+
+        def ctx_note(c):
+            if c == limit and c > 262144:
+                return {"note": "the model's trained length" + ("" if engine in tested else
+                                                                ": not tested past 256K on this engine"),
+                        **({} if engine in tested else {"experimental": True})}
+            if c > 262144 and engine not in tested:
+                return {"experimental": True, "note": "not tested past 256K on this engine"}
+            return {"note": "the model's trained length"} if c == limit else {}
+        ctx_choices = [{"value": c, "label": f"{c // 1048576}M" if c % 1048576 == 0 else f"{c // 1024}K" if c % 1024 == 0 else f"{c:,}",
+                        **({"recommended": True} if c == default_ctx else {}), **ctx_note(c)}
+                       for c in ggml_context_choices(limit, default_ctx)]
+    opt("--context", "Context length", "choice", choices=ctx_choices, default=default_ctx, affects=["vram", "ram"])
     opt("--kv", "KV cache", "choice", applies=strata, why="Strata's engine only (the ggml engines keep 16-bit keys and values)",
         choices=[{"value": "int8", "recommended": True}, {"value": "q4_0"}, {"value": "k8v4"}], default="int8",
         affects=["vram"])
@@ -11909,6 +12004,12 @@ def main() -> int:
                     help="how many requests are answered at the same time (default 1: the others wait their turn). Each "
                          "one takes graphics memory from the expert cache; setup says what it recommends. On a Mac or "
                          "the DGX Spark: the Qwen3.6, Ornith, KAT-Coder, Flash-Next and Qwen4 families")
+    ap.add_argument("--pool-gib", metavar="N|setup", type=pool_gib_arg,
+                    help="the expert pool's size in GiB on MoMoE's own engine (momoe-metal on a Mac, momoe-cuda): the "
+                         "experts kept in memory, the rest read when a token needs them. Default: setup's choice, from "
+                         "the memory free while it runs. Kept in the config, also when setup runs again (an upgrade); "
+                         "--pool-gib setup goes back to setup's choice. On a Mac the engine still cuts it to the GPU's "
+                         "working set")
     ap.add_argument("--replicas", type=int, metavar="N",
                     help="with several cards: run N copies of the model, each on its own equal group of cards (2 on 4 "
                          "cards = two 2-card copies), requests shared between them: more requests at once for a model "
@@ -11935,6 +12036,8 @@ def main() -> int:
             sys.exit(2)
         ap.error = json_error
     a = ap.parse_args()
+    global POOL_ARG
+    POOL_ARG = a.pool_gib
     if a.json:                                         # stdout for the result only; nothing asked
         global JSON_STDOUT
         sys.stdout.flush()                             # (the tools setup runs write to fd 1: it goes to stderr too)
