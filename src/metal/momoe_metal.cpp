@@ -4800,14 +4800,16 @@ static ggml_tensor * delta_net_layer(Engine & e, ggml_context * c, ggml_cgraph *
     ggml_tensor * qkv0, * z;
     if (L.wqkv_gate) {                                       // Qwen4-35B: one product, the qkv rows then the gate's
         ggml_tensor * qz = ggml_mul_mat(c, L.wqkv_gate, x);  // [conv_ch + ssm_inner, T]
-        qkv0 = ggml_cont(c, ggml_view_2d(c, qz, conv_ch, T, qz->nb[1], 0));
-        z = ggml_cont(c, ggml_view_2d(c, qz, m.ssm_inner, T, qz->nb[1], ggml_row_size(qz->type, conv_ch)));
+        // the two parts as views of the product, as llama.cpp's build_qkvz (no copies: the conv and the gate read rows
+        // with a stride - a copy of each was ~110 ms of an 8K prompt's 3.7 s on the Spark)
+        qkv0 = ggml_view_3d(c, qz, conv_ch, T, 1, qz->nb[1], qz->nb[1] * T, 0);
+        z = ggml_view_2d(c, qz, m.ssm_inner, T, qz->nb[1], ggml_row_size(qz->type, conv_ch));
     } else {
         qkv0 = ggml_mul_mat(c, L.wqkv, x);
         z = ggml_mul_mat(c, L.wgate, x);
     }
     ggml_set_name(qkv0, "linear_attn_qkv_mixed");
-    ggml_tensor * qkv = ggml_reshape_3d(c, qkv0, conv_ch, T, 1);
+    ggml_tensor * qkv = L.wqkv_gate ? qkv0 : ggml_reshape_3d(c, qkv0, conv_ch, T, 1);   // (the view is [conv_ch, T, 1])
     ggml_set_name(z, "z");
     ggml_tensor * beta0, * alpha0;
     if (L.ssm_beta_alpha) {                                  // Qwen4-35B: the beta rows, then alpha's
@@ -4827,7 +4829,13 @@ static ggml_tensor * delta_net_layer(Engine & e, ggml_context * c, ggml_cgraph *
     ggml_tensor * cin = ggml_concat(c, cst, ggml_transpose(c, qkv), 0);     // [conv-1+T, conv_ch, 1]
     ggml_tensor * last = ggml_view_3d(c, cin, m.ssm_conv - 1, conv_ch, 1, cin->nb[1], cin->nb[2],
                                       ggml_row_size(cin->type, T));
-    ggml_build_forward_expand(gf, ggml_cpy(c, last, cst));
+    // the store into a VIEW of the state made here (not the reshape above): CONCAT, VIEW, VIEW, CPY, SSM_CONV, SILU in
+    // a row is ggml-cuda's fused ssm_conv_state (llama.cpp's build_conv_state), one kernel in place of the concat's
+    // copy of every input (~100 ms of an 8K prompt's 3.5 s on the Spark, Qwen4)
+    // (the store's view one row a sequence, [(conv-1) * conv_ch, 1], as the fusion takes it)
+    const size_t cs_row = ggml_row_size(GGML_TYPE_F32, (int64_t) (m.ssm_conv - 1) * conv_ch);
+    ggml_build_forward_expand(gf, ggml_cpy(c, last, ggml_view_2d(c, L.conv_state, (int64_t) (m.ssm_conv - 1) * conv_ch,
+                                                                 1, cs_row, 0)));
     if (snap)                                                // the window's inputs: a rollback cuts the state from them
         ggml_build_forward_expand(gf, ggml_cpy(c, cin, ggml_view_3d(c, L.conv_snap, m.ssm_conv - 1 + T, conv_ch, 1,
                 ggml_row_size(GGML_TYPE_F32, m.ssm_conv - 1 + T), ggml_row_size(GGML_TYPE_F32, (int64_t) (m.ssm_conv - 1 + T) * conv_ch), 0)));
@@ -4866,7 +4874,8 @@ static ggml_tensor * delta_net_layer(Engine & e, ggml_context * c, ggml_cgraph *
         // then writes the state in place, no copy after it)
         ggml_build_forward_expand(gf, ggml_cpy(c, ns, ggml_reshape_4d(c, L.ssm_state, (int64_t) hv * hv * nv, 1, 1, 1)));
     }
-    ggml_tensor * z4 = ggml_reshape_4d(c, z, hv, nv, T, 1);
+    ggml_tensor * z4 = ggml_is_contiguous(z) ? ggml_reshape_4d(c, z, hv, nv, T, 1)   // (a view of the fused product: its rows
+        : ggml_view_4d(c, z->view_src, hv, nv, T, 1, ggml_row_size(z->type, hv), z->nb[1], z->nb[1] * T, z->view_offs);   // strided)
     ggml_tensor * o = ggml_mul(c, norm(c, out, L.ssm_norm, m.rms_eps), m.qwen4 || m.giga ? ggml_sigmoid(c, z4) : ggml_silu(c, z4));
     if (m.giga) o = ggml_scale(c, o, 2.0f);                  // (linear_sigmoid_gate_scale)
     o = ggml_reshape_2d(c, o, (int64_t) hv * nv, T);
@@ -4881,7 +4890,17 @@ static ggml_tensor * hc_mix(Engine & e, ggml_context * c, ggml_tensor * x, ggml_
                             ggml_tensor * w_up, ggml_tensor * w_inject, ggml_tensor ** inject) {
     Model & m = e.m;
     const int64_t T = x->ne[2];
-    ggml_tensor * xn = ggml_mul(c, ggml_rms_norm(c, x, m.rms_eps), ggml_reshape_2d(c, w_norm, m.n_embd, m.hc));
+    if (ggml_n_dims(w_norm) == 1 && w_norm->ne[0] == (int64_t) m.n_embd * m.hc && ggml_is_contiguous(w_norm)) {
+        // the [n_embd, hc] gamma made 2-D in place, once (its data is contiguous; hc_mix is its only reader): no RESHAPE
+        // node between the norm and the mul, so ggml-cuda fuses them into one rms_norm kernel - 160 MULs of [2048, 4,
+        // 1024] a Qwen4 prompt chunk, ~150 ms of an 8K prompt on the Spark
+        w_norm->ne[0] = m.n_embd;
+        w_norm->ne[1] = m.hc;
+        w_norm->nb[1] = w_norm->nb[0] * m.n_embd;
+        w_norm->nb[2] = w_norm->nb[3] = w_norm->nb[1] * m.hc;
+    }
+    ggml_tensor * wn = w_norm->ne[0] == m.n_embd && w_norm->ne[1] == m.hc ? w_norm : ggml_reshape_2d(c, w_norm, m.n_embd, m.hc);
+    ggml_tensor * xn = ggml_mul(c, ggml_rms_norm(c, x, m.rms_eps), wn);
     xn = ggml_reshape_2d(c, xn, (int64_t) m.n_embd * m.hc, T);
     ggml_tensor * lo, * fused_inject = nullptr;
     if (w_down->ne[1] == w_up->ne[0] + m.hc) {               // Qwen4-35B's hc_*_down_inject: the down rows, then the
@@ -8554,6 +8573,20 @@ static int forward_once(Engine & e, const int32_t * toks, int T, int p0, Out * o
 #endif
         if (e.reserve_only) {                                // fit_pool: the compute buffers of the largest graph
             if (!ggml_backend_sched_reserve(sched, gf)) die("cannot reserve the compute buffers: too little VRAM free");
+            if (getenv("MOMOE_SHOW_MULS")) {                 // (a test: the graph's MUL nodes by their inputs)
+                std::map<std::string, int> n_of;
+                for (int i = 0; i < ggml_graph_n_nodes(gf); ++i) {
+                    const ggml_tensor * t = ggml_graph_node(gf, i);
+                    if (t->op != GGML_OP_MUL) continue;
+                    char k[256];
+                    snprintf(k, sizeof k, "[%lld %lld %lld] = %s [%lld %lld %lld] * %s [%lld %lld %lld]", (long long) t->ne[0],
+                             (long long) t->ne[1], (long long) t->ne[2], ggml_op_desc(t->src[0]), (long long) t->src[0]->ne[0],
+                             (long long) t->src[0]->ne[1], (long long) t->src[0]->ne[2], ggml_op_desc(t->src[1]),
+                             (long long) t->src[1]->ne[0], (long long) t->src[1]->ne[1], (long long) t->src[1]->ne[2]);
+                    ++n_of[k];
+                }
+                for (const auto & [k, n] : n_of) fprintf(stderr, "momoe-metal: MUL x%d %s\n", n, k.c_str());
+            }
             if (getenv("MOMOE_SHOW_BUFFERS")) {              // (each backend's compute buffer, the largest tensors)
                 std::vector<ggml_tensor *> big;
                 for (int i = 0; i < ggml_graph_n_nodes(gf); ++i) big.push_back(ggml_graph_node(gf, i));
@@ -12129,6 +12162,22 @@ int main(int argc, char ** argv) {
         }
     }
 
+#if defined(MOMOE_CUDA)
+    // a warm-up before the first request, as llama.cpp's server does: one prompt chunk of dummy tokens, then the state
+    // reset - cuBLAS's and CUTLASS's first uses (~370 ms of the first Qwen4 chunk on the Spark) leave the first prompt.
+    // Only with every expert in memory (with a partial pool a chunk would read experts from the SSD).  Its positions'
+    // cache rows are written again by the prompt that reaches them; MOMOE_NO_WARMUP=1: none
+    if (e.preloaded && !getenv("MOMOE_NO_WARMUP")) {
+        const double tw = now_s();
+        const int T = std::min(e.max_batch, e.n_ctx);
+        std::vector<int32_t> toks(T, 0);
+        forward(e, toks.data(), T, 0, nullptr);
+        forward(e, toks.data(), 1, T, nullptr);
+        reset_state(e);
+        e.tok_at.clear();                                    // (qwen4exp's PLE history: the dummy tokens)
+        fprintf(stderr, "momoe-cuda: warmed up (%d tokens) in %.2f s\n", T, now_s() - tw);
+    }
+#endif
     if (serve) {
         const int r = serve_loop(e, mtp_k, spec_min_p, n_slots_arg);
 #if defined(MOMOE_CUDA)
@@ -12375,16 +12424,22 @@ int main(int argc, char ** argv) {
     };
     std::vector<float> lp;
     std::vector<ggml_fp16_t> h16;
+    static const bool nll_on = getenv("MOMOE_NLL") != nullptr;   // (a test: the fed tokens' perplexity)
+    std::vector<float> lp_prev;
+    double nll_sum = 0;
+    int nll_n = 0;
     for (int i = 0; i < n_gen; ++i) {
         if (i == n_gen / 2) { t_half = now_s(); cb_half = e.pool.cb_s; b_half = e.t_build; built_half = g_built; built_s_half = g_built_s; c_half = e.t_compute; w_half = e.t_wait; }
         int32_t fed = next;
         if (kl_ref && fread(&fed, 4, 1, kl_ref) != 1) die("the KL reference is shorter than -n");
+        if (nll_on && !lp_prev.empty() && fed >= 0 && (size_t) fed < lp_prev.size()) { nll_sum -= lp_prev[fed]; ++nll_n; }
         out.push_back(fed);
         Out o;
         o.logits = kl_dump || kl_ref;
         next = forward(e, &out.back(), 1, p++, o.logits ? &o : nullptr);
         if (!o.logits) continue;
         logsm(o.last_logits, lp);
+        if (nll_on) lp_prev = lp;
         const size_t V = lp.size();
         if (kl_dump) {
             h16.resize(V);
@@ -12411,6 +12466,8 @@ int main(int argc, char ** argv) {
         }
     }
     if (kl_dump) fclose(kl_dump);
+    if (nll_on && nll_n) fprintf(stderr, "momoe-metal: perplexity of the fed tokens: %.4f over %d (mean -log p %.5f)\n",
+                                 exp(nll_sum / nll_n), nll_n, nll_sum / nll_n);
     if (kl_ref) {
         fclose(kl_ref);
         std::sort(kl_all.begin(), kl_all.end());

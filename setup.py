@@ -8580,7 +8580,9 @@ TRAINED_CONTEXT = {
 # the engines a family was run on past 256K (a long prompt read and answered); others are offered there as untested.
 # qwen4 on momoe-cuda: the DGX Spark, UD-Q4_K_XL at --ctx 1048576 (57 GB of GPU memory), a fact 397K tokens back found
 # (prompts of 26K, 198K and 397K read at 1271, 982 and 649 tok/s; writing at 397K ~22 tok/s), 2026-12-31
-LONG_CONTEXT_TESTED: dict = {"qwen4": ("momoe-cuda",)}
+# strata-q4: the RTX 4070 Ti, UD-Q4_K_XL, --max-context 1048576, int8 cache: the fact found at 26K, 198K, 397K and 989K
+# (the later prompts reusing the earlier's prefix; 3,118 -> 1,563 tok/s), 2026-12-31
+LONG_CONTEXT_TESTED: dict = {"qwen4": ("momoe-cuda", "strata-q4")}
 
 
 def trained_context(family: str, gguf: str | None = None) -> int:
